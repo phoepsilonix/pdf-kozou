@@ -7290,6 +7290,16 @@ typedef struct {
     int                  depth_mask;
     unsigned char       *clip_fwd;   /* クリップ系コンテナ毎: 1=inner へ転送済み 0=転送していない(テキストクリップ) */
     int                  clip_n, clip_cap;
+    /* inner が pdf_device のとき (ベクターの覆い層) に、正しく書き出せない描画を転送した印。
+     * pdf_device は、画像マスク (ステンシル) の塗りに対応せず、画像マスクのクリップ・不透明度が 1
+     * でない／ブレンドモードが通常でない透明グループを、再現できない (実測で確認)。
+     * 通したい塗りが、そのクリップ・グループの内側にあるときだけ、印を立てる (無関係な箇所に
+     * あるだけなら問題ない)。立っていれば、ベクターの覆いを諦めて、従来のラスタの覆いにする。 */
+    int                  vec_unsupported;
+    int                  unsup_open;                 /* 開いている「再現できない」クリップ・グループの数 */
+    fz_image            *last_clip_mask;             /* 直前の画像マスクのクリップの画像 (SMask 付き画像の組を見分ける) */
+    unsigned char       *grp_unsup;                  /* グループ毎: 1=再現できないグループ */
+    int                  grp_n, grp_cap;
 } KozouFilterDevice;
 
 static int kozou_fd_pass(KozouFilterDevice *f)
@@ -7299,6 +7309,14 @@ static int kozou_fd_pass(KozouFilterDevice *f)
     int in = (f->sbits && sq < f->nseq && f->sbits[sq]) ? 1 : 0;
     return f->mode == 0 ? !in : in;
 }
+/* 塗りを通すか。通すとき、再現できないクリップ・グループの内側なら、ベクター覆いの不可の印を立てる */
+static int kozou_fd_pass_paint(KozouFilterDevice *f)
+{
+    int pass = kozou_fd_pass(f);
+    if (pass && f->unsup_open > 0) f->vec_unsupported = 1;
+    return pass;
+}
+/* fwd: bit0 = inner へ転送済み, bit1 = 再現できないクリップ (画像マスク) */
 static void kozou_fd_clip_push(fz_context *ctx, KozouFilterDevice *f, int fwd)
 {
     if (f->clip_n == f->clip_cap) {
@@ -7307,38 +7325,52 @@ static void kozou_fd_clip_push(fz_context *ctx, KozouFilterDevice *f, int fwd)
         f->clip_cap = nc;
     }
     f->clip_fwd[f->clip_n++] = (unsigned char)fwd;
+    if (fwd & 2) f->unsup_open++;
 }
 
 static void kozou_fd_fill_path(fz_context *ctx, fz_device *d, const fz_path *path, int eo,
     fz_matrix ctm, fz_colorspace *cs, const float *color, float alpha, fz_color_params cp)
 {
     KozouFilterDevice *f = (KozouFilterDevice *)d;
-    if (kozou_fd_pass(f)) fz_fill_path(ctx, f->inner, path, eo, ctm, cs, color, alpha, cp);
+    if (kozou_fd_pass_paint(f)) fz_fill_path(ctx, f->inner, path, eo, ctm, cs, color, alpha, cp);
 }
 static void kozou_fd_stroke_path(fz_context *ctx, fz_device *d, const fz_path *path,
     const fz_stroke_state *st, fz_matrix ctm, fz_colorspace *cs, const float *color,
     float alpha, fz_color_params cp)
 {
     KozouFilterDevice *f = (KozouFilterDevice *)d;
-    if (kozou_fd_pass(f)) fz_stroke_path(ctx, f->inner, path, st, ctm, cs, color, alpha, cp);
+    if (kozou_fd_pass_paint(f)) fz_stroke_path(ctx, f->inner, path, st, ctm, cs, color, alpha, cp);
 }
 static void kozou_fd_fill_shade(fz_context *ctx, fz_device *d, fz_shade *shade,
     fz_matrix ctm, float alpha, fz_color_params cp)
 {
     KozouFilterDevice *f = (KozouFilterDevice *)d;
-    if (kozou_fd_pass(f)) fz_fill_shade(ctx, f->inner, shade, ctm, alpha, cp);
+    if (kozou_fd_pass_paint(f)) fz_fill_shade(ctx, f->inner, shade, ctm, alpha, cp);
 }
 static void kozou_fd_fill_image(fz_context *ctx, fz_device *d, fz_image *img,
     fz_matrix ctm, float alpha, fz_color_params cp)
 {
     KozouFilterDevice *f = (KozouFilterDevice *)d;
-    if (kozou_fd_pass(f)) fz_fill_image(ctx, f->inner, img, ctm, alpha, cp);
+    /* SMask 付き画像は、MuPDF のインタプリタが「画像の SMask でクリップ + 同じ画像を塗る」の 2 命令で出す
+     * (pdf-op-run.c の pdf_show_image)。pdf_device は、クリップ (画像マスク) を無視するが、塗る画像
+     * 自身が持つ SMask を /SMask として書き出すので、見た目は同じになる (実測で確認)。
+     * 直前のクリップが、この画像自身の SMask なら、再現できるものとして印を外す。 */
+    if (f->clip_n > 0 && (f->clip_fwd[f->clip_n - 1] & 2) && img && img->mask &&
+        img->mask == f->last_clip_mask) {
+        f->clip_fwd[f->clip_n - 1] = (unsigned char)(f->clip_fwd[f->clip_n - 1] & ~2);
+        f->unsup_open--;
+        f->last_clip_mask = NULL;
+    }
+    if (kozou_fd_pass_paint(f)) fz_fill_image(ctx, f->inner, img, ctm, alpha, cp);
 }
 static void kozou_fd_fill_image_mask(fz_context *ctx, fz_device *d, fz_image *img,
     fz_matrix ctm, fz_colorspace *cs, const float *color, float alpha, fz_color_params cp)
 {
     KozouFilterDevice *f = (KozouFilterDevice *)d;
-    if (kozou_fd_pass(f)) fz_fill_image_mask(ctx, f->inner, img, ctm, cs, color, alpha, cp);
+    if (kozou_fd_pass(f)) {
+        f->vec_unsupported = 1; /* pdf_device は画像マスクの塗りに対応しない */
+        fz_fill_image_mask(ctx, f->inner, img, ctm, cs, color, alpha, cp);
+    }
 }
 static void kozou_fd_clip_path(fz_context *ctx, fz_device *d, const fz_path *path,
     int eo, fz_matrix ctm, fz_rect scissor)
@@ -7359,7 +7391,8 @@ static void kozou_fd_clip_image_mask(fz_context *ctx, fz_device *d, fz_image *im
 {
     KozouFilterDevice *f = (KozouFilterDevice *)d;
     fz_clip_image_mask(ctx, f->inner, img, ctm, scissor);
-    kozou_fd_clip_push(ctx, f, 1);
+    kozou_fd_clip_push(ctx, f, 1 | 2);
+    f->last_clip_mask = img;
 }
 /* テキストのクリップは転送しない (背景のテキスト除外描画と同じ扱い)。ただし
  * 後の pop_clip との対応を取るため、転送していない印を積む。 */
@@ -7380,7 +7413,8 @@ static void kozou_fd_pop_clip(fz_context *ctx, fz_device *d)
     KozouFilterDevice *f = (KozouFilterDevice *)d;
     int fwd = 1;
     if (f->clip_n > 0) fwd = f->clip_fwd[--f->clip_n];
-    if (fwd) fz_pop_clip(ctx, f->inner);
+    if (fwd & 2) f->unsup_open--;
+    if (fwd & 1) fz_pop_clip(ctx, f->inner);
 }
 static void kozou_fd_begin_mask(fz_context *ctx, fz_device *d, fz_rect area, int lum,
     fz_colorspace *cs, const float *bc, fz_color_params cp)
@@ -7399,11 +7433,22 @@ static void kozou_fd_end_mask(fz_context *ctx, fz_device *d, fz_function *fn)
 static void kozou_fd_begin_group(fz_context *ctx, fz_device *d, fz_rect area,
     fz_colorspace *cs, int isolated, int knockout, int blendmode, float alpha)
 {
-    fz_begin_group(ctx, ((KozouFilterDevice *)d)->inner, area, cs, isolated, knockout, blendmode, alpha);
+    KozouFilterDevice *f = (KozouFilterDevice *)d;
+    int unsup = (blendmode != 0 || alpha < 1.0f) ? 1 : 0;
+    if (f->grp_n == f->grp_cap) {
+        int nc = f->grp_cap ? f->grp_cap * 2 : 16;
+        f->grp_unsup = (unsigned char *)fz_realloc(ctx, f->grp_unsup, (size_t)nc);
+        f->grp_cap = nc;
+    }
+    f->grp_unsup[f->grp_n++] = (unsigned char)unsup;
+    if (unsup) f->unsup_open++;
+    fz_begin_group(ctx, f->inner, area, cs, isolated, knockout, blendmode, alpha);
 }
 static void kozou_fd_end_group(fz_context *ctx, fz_device *d)
 {
-    fz_end_group(ctx, ((KozouFilterDevice *)d)->inner);
+    KozouFilterDevice *f = (KozouFilterDevice *)d;
+    if (f->grp_n > 0 && f->grp_unsup[--f->grp_n]) f->unsup_open--;
+    fz_end_group(ctx, f->inner);
 }
 static void kozou_fd_set_default_cs(fz_context *ctx, fz_device *d, fz_default_colorspaces *dcs)
 {
@@ -7430,6 +7475,7 @@ static void kozou_fd_drop(fz_context *ctx, fz_device *d)
     KozouFilterDevice *f = (KozouFilterDevice *)d;
     fz_drop_device(ctx, f->inner);
     fz_free(ctx, f->clip_fwd);
+    fz_free(ctx, f->grp_unsup);
 }
 
 /* inner の参照は、成功時にフィルタデバイスが引き取る (失敗時は呼び出し側が解放) */
@@ -8889,6 +8935,106 @@ static void kozou_bleed_transparent_rgb(
  * (例: 複数行の文字にまたがる帯) が、たまたま文字ごとに複数の領域に分かれて
  * いる場合に特に目立つ。近接する領域を1枚の画像にまとめ、画像同士の境界を
  * 減らすことでこれを避ける。 */
+/* ------------------------------------------------------------------ */
+/* 覆い層をベクター (元の部品のまま) で出力する                          */
+/*                                                                     */
+/* 従来の覆い層 (kozou_keeptext_emit_overlays) は、覆いを RGBA の画像に   */
+/* 描いて重ねる。これだと、覆いが 144dpi 前後の画素に量子化され、拡大しても */
+/* 鮮明にならず、画素格子と文字の位置のずれも出うる。lopdf・hayro の実装は */
+/* 覆いを元の部品 (画像・図形) のまま文字層の上に残すので、拡大しても鮮明で */
+/* 元と同じ合成になる。ここでは MuPDF の pdf_device (描画命令を PDF の内容   */
+/* ストリームに書き出すデバイス) を使って、同じことを MuPDF の機能だけで行う。 */
+/*                                                                     */
+/*   元ページ --(フィルタデバイス: 覆い層に回す塗り S だけを通す)--> pdf_device */
+/*                                                                     */
+/* 生成した内容は Form XObject にして、背景の穴 (層分割する塗りの外接矩形)   */
+/* の範囲にクリップして、テキストの上に重ねる。穴の外は、背景のラスタに      */
+/* もともと同じ塗りが入っているので、二重に描かない (半透明の塗りが濃くなる  */
+/* のを避ける)。                                                         */
+/*                                                                     */
+/* pdf_device は「全ての描画に対応しているとは限らない」(MuPDF の注意書き)    */
+/* ので、失敗 (例外) したときは 0 を返し、呼び出し側が従来のラスタ覆いで    */
+/* 出力する。KOZOU_KEEPTEXT_VECTOR_COVER=1 のときだけ使う (試験的)。        */
+/* ------------------------------------------------------------------ */
+static int kozou_keeptext_vector_cover_enabled(void)
+{
+    const char *e = getenv("KOZOU_KEEPTEXT_VECTOR_COVER");
+    return e && e[0] && e[0] != '0';
+}
+
+static int kozou_keeptext_emit_vector_cover(
+    fz_context *ctx, pdf_document *dst, fz_page *render_page, fz_rect bounds,
+    KozouScale scale, const KozouLayerPlan *pl, int page_index,
+    int W, int H, float mb_x0, float mb_y0,
+    pdf_obj *xobj_dict, fz_buffer *content_out)
+{
+    if (!pl || !pl->cover_layer || !pl->regions.sbits || pl->regions.nseq <= 0 ||
+        pl->regions.n_paint_clusters <= 0)
+        return 0;
+
+    pdf_obj   *res  = NULL;
+    fz_buffer *buf  = NULL;
+    fz_device *pdev = NULL;
+    fz_device *fdev = NULL;
+    pdf_obj   *form = NULL;
+    int        added = 0;
+    fz_var(res); fz_var(buf); fz_var(pdev); fz_var(fdev); fz_var(form); fz_var(added);
+
+    fz_try(ctx) {
+        /* pdf_page_write の変換 (デバイス座標 = 左上原点・y 下向き → PDF の y 上向き) の
+         * 内容ができる。ページの範囲は bounds (原点 0,0 を想定)。 */
+        pdev = pdf_page_write(ctx, dst, bounds, &res, &buf);
+
+        /* 背景の穴と同じ範囲 (層分割する塗りの外接矩形 + 縁取り) にクリップする。
+         * 内容ストリームの先頭 (pdf_page_write の cm の直後) に、デバイス座標 (pt) で書く。
+         * pdf_device 自身の q/Q は釣り合っているので、このクリップは最後まで残る。 */
+        for (int ci = 0; ci < pl->regions.n_paint_clusters; ci++) {
+            fz_irect r = kozou_irect_bleed(pl->regions.paint_clusters[ci],
+                                           KOZOU_LAYER_BLEED_PX, W, H);
+            if (r.x1 <= r.x0 || r.y1 <= r.y0) continue;
+            fz_append_printf(ctx, buf, "%g %g %g %g re\n",
+                             (double)r.x0 / (double)scale.x, (double)r.y0 / (double)scale.y,
+                             (double)(r.x1 - r.x0) / (double)scale.x,
+                             (double)(r.y1 - r.y0) / (double)scale.y);
+        }
+        fz_append_string(ctx, buf, "W n\n");
+
+        /* 層分割する塗り S だけを通す (mode 1)。クリップ・グループ・マスクは常に転送する。
+         * 描画の数え方は、背景・覆い層のラスタ描画 (kozou_render_page_filtered) と同じ。 */
+        fdev = kozou_new_filter_device(ctx, pdev, pl->regions.sbits, pl->regions.nseq, 1);
+        pdev = NULL; /* fdev が所有 */
+        fz_run_page(ctx, render_page, fdev, fz_identity, NULL);
+        fz_close_device(ctx, fdev);
+        if (((KozouFilterDevice *)fdev)->vec_unsupported)
+            fz_throw(ctx, FZ_ERROR_GENERIC,
+                     "pdf_device cannot reproduce image masks / non-normal transparency groups");
+
+        /* ページ全体の大きさの Form XObject にして、背景と同じ位置 (ページの左下) に置く。
+         * 背景は上端をページの上端にそろえて置くので、ページの高さのフォームも上端がそろう。 */
+        fz_rect bbox = fz_make_rect(0, 0, bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+        form = pdf_new_xobject(ctx, dst, bbox, fz_identity, res, buf);
+        char name[64];
+        snprintf(name, sizeof(name), "KzVCov%d", page_index);
+        pdf_dict_puts(ctx, xobj_dict, name, form);
+        fz_append_printf(ctx, content_out,
+            "q\n1 0 0 1 %.4f %.4f cm\n/%s Do\nQ\n", (double)mb_x0, (double)mb_y0, name);
+        added = 1;
+    }
+    fz_always(ctx) {
+        fz_drop_device(ctx, fdev);
+        fz_drop_device(ctx, pdev);
+        pdf_drop_obj(ctx, form);
+        pdf_drop_obj(ctx, res);
+        fz_drop_buffer(ctx, buf);
+    }
+    fz_catch(ctx) {
+        fz_warn(ctx, "compose_image_pdf_keep_text: vector cover failed (%s), using raster cover",
+                fz_caught_message(ctx));
+        added = 0;
+    }
+    return added;
+}
+
 static int kozou_keeptext_emit_overlays(
     fz_context *ctx, pdf_document *dst, const KozouLayerPlan *pl, int page_index,
     int W, int H, float mb_x0, float mb_y0, float pw_pt, float ph_pt,
@@ -8996,11 +9142,21 @@ static int kozou_keeptext_add_partial_covers(
         if (!plan)
             kozou_collect_partial_cover_regions(ctx, render_page, scale,
                                                 nt_pix->w, nt_pix->h, 0, &own_regions);
-        else
-            /* 層分割する領域: 覆い層 (RGBA) をテキストの上に重ねる */
-            added += kozou_keeptext_emit_overlays(
-                ctx, dst, plan, page_index, nt_pix->w, nt_pix->h,
-                mb_x0, mb_y0, pw_pt, ph_pt, xobj_dict, content_out);
+        else {
+            /* 層分割する領域: 覆いをテキストの上に重ねる。ベクター (元の部品のまま) を試し、
+             * 使わない設定・失敗したときは、従来の覆い層 (RGBA の画像) */
+            int vec = 0;
+            if (kozou_keeptext_vector_cover_enabled())
+                vec = kozou_keeptext_emit_vector_cover(
+                    ctx, dst, render_page, bounds, scale, plan, page_index,
+                    nt_pix->w, nt_pix->h, mb_x0, mb_y0, xobj_dict, content_out);
+            if (vec)
+                added += vec;
+            else
+                added += kozou_keeptext_emit_overlays(
+                    ctx, dst, plan, page_index, nt_pix->w, nt_pix->h,
+                    mb_x0, mb_y0, pw_pt, ph_pt, xobj_dict, content_out);
+        }
 
         int n_old = 0;
         for (int i = 0; i < regions->n; i++) if (!regions->v[i].elig) n_old++;
