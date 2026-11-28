@@ -2,21 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // -------------------------------------------------------------------------
 
-// src/lib/keepTextMode.ts — MuPDF エンジンのテキスト保持版の判定方式の永続化とコアへの反映
+// src/lib/keepTextMode.ts — MuPDF 実装のテキスト保持版の、覆い層の出力方式の永続化とコアへの反映
 //
-//   classic : 従来の MuPDF 実装。隠れた文字の部分を、文字つきの背景画素のパッチで覆い直す (既定)
-//   lopdf   : lopdf・hayro と同じ判定 (試験的)。覆いは元の部品のまま文字層の上に重ね、文字を背景・
-//             パッチに焼き込まない。描画だけ MuPDF。失敗したときは従来の実装へフォールバックする
+//   classic : 覆い層を RGBA の画像にして、テキストの上に重ねる (従来。既定)
+//   vector  : 覆い層を、元の部品 (画像・図形・シェーディング) のまま (ベクターで) テキストの上に重ねる
+//             (試験的)。拡大しても鮮明で、SMask 付きの画像 (キラキラなど) も元の合成のまま残る。
+//             再現できない描画や失敗のときは、その領域だけ classic で出力する
 //
-// 描画エンジンが MuPDF のときだけ効く (hayro・auto は、これまでどおり lopdf の判定)。
+// 描画エンジンが MuPDF のとき (auto の MuPDF への切り替え時を含む) の、テキスト保持版に効く。
 
 import { useSyncExternalStore } from "react";
 import { getKeepTextModeInfo, setKeepTextModeCore } from "./tauri";
 
-export type KeepTextMode = "classic" | "lopdf";
+export type KeepTextMode = "classic" | "vector";
 
 const STORAGE_KEY = "pdf-kozou-keeptext-mode";
-const ALL: KeepTextMode[] = ["classic", "lopdf"];
+const ALL: KeepTextMode[] = ["classic", "vector"];
 
 function isMode(v: unknown): v is KeepTextMode {
   return typeof v === "string" && (ALL as string[]).includes(v);

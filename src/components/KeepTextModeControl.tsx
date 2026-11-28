@@ -3,20 +3,20 @@
 // -------------------------------------------------------------------------
 
 // src/components/KeepTextModeControl.tsx
-// MuPDF エンジンのテキスト保持版の判定方式 (従来 / lopdf 方式) の切替。
-// 描画エンジンが MuPDF で、このビルドに hayro (= lopdf 方式) があるときだけ表示する。
+// MuPDF 実装のテキスト保持版の、覆い層の出力方式 (従来 / ベクター) の切替。
+// 描画エンジンが hayro のみのときは、MuPDF 実装を使わないので表示しない。
 import { useI18n } from "../lib/i18n";
 import { changeKeepTextMode, type KeepTextMode, useKeepTextMode } from "../lib/keepTextMode";
 import { useRenderEngine } from "../lib/renderEngine";
 import { EngineDropdown } from "./EngineDropdown";
 
-const MODES: KeepTextMode[] = ["classic", "lopdf"];
+const MODES: KeepTextMode[] = ["classic", "vector"];
 
 export function KeepTextModeControl() {
   const { t } = useI18n();
   const { mode } = useKeepTextMode();
-  const { engine, available } = useRenderEngine();
-  if (engine !== "mupdf" || !available.includes("hayro")) return null;
+  const { engine } = useRenderEngine();
+  if (engine === "hayro") return null;
   return (
     <EngineDropdown
       title={t("keeptext_mode.title")}
