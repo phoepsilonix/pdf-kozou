@@ -927,6 +927,14 @@
     "lopdf": "lopdfのみ",
     "lopdf_desc": "lopdfだけを使う（MuPDFに切り替えず、失敗はエラーにする）。検証用"
   },
+  "keeptext_mode": {
+    "title": "テキスト保持版の判定",
+    "short": "保持",
+    "classic": "従来（MuPDF）",
+    "classic_desc": "隠れた文字の部分を、文字つきの背景画素のパッチで覆い直す。従来の実装（既定）",
+    "lopdf": "lopdf方式（試験的）",
+    "lopdf_desc": "lopdf・hayro と同じ判定。覆いは元の部品のまま文字層の上に重ね、文字を背景やパッチに焼き込まない。描画だけMuPDF。失敗したときは従来の実装に切り替える"
+  },
   "gid_fix": {
     "title": "フォント補正（GID）",
     "short": "補正",

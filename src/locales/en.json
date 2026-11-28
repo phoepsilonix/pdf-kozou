@@ -927,6 +927,14 @@
     "lopdf": "lopdf only",
     "lopdf_desc": "Use lopdf only, never fall back to MuPDF (errors are reported). For testing"
   },
+  "keeptext_mode": {
+    "title": "Keep-text method",
+    "short": "Keep",
+    "classic": "Classic (MuPDF)",
+    "classic_desc": "Cover hidden text with background pixel patches that include the text. The original implementation (default)",
+    "lopdf": "lopdf method (experimental)",
+    "lopdf_desc": "Same logic as lopdf/hayro: covers stay as original parts over the text layer, and text is never baked into the background or patches. Only rendering uses MuPDF. Falls back to classic on failure"
+  },
   "gid_fix": {
     "title": "Font fix (GID-coded CID fonts)",
     "short": "Fix",

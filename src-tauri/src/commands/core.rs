@@ -139,6 +139,21 @@ pub fn get_gid_fix_info() -> Value {
     })
 }
 
+/// MuPDF 実装のテキスト保持版の、覆い層の出力方式の状態。
+/// `current`: "classic" (覆い層を RGBA の画像にして重ねる。従来) | "vector" (覆い層を元の部品のまま重ねる)。
+#[tauri::command]
+pub fn get_keeptext_mode_info() -> Value {
+    serde_json::json!({
+        "current": pdf_kozou_core::keeptext_mode::current_name(),
+    })
+}
+
+/// MuPDF 実装のテキスト保持版の、覆い層の出力方式を設定する ("classic" | "vector")。
+#[tauri::command]
+pub fn set_keeptext_mode(mode: String) -> Result<()> {
+    pdf_kozou_core::keeptext_mode::set_mode(&mode).map_err(Error::Core)
+}
+
 /// GID 補正が必要なフォントの数 (補正のオン・オフにかかわらず数える)。PDF でない・読めないときは 0。
 /// 補正がオフのときに、必要なファイルを知らせ、出力前に確認するために使う。
 /// 初めて数えるときは PDF を読むので、別スレッドで実行する。

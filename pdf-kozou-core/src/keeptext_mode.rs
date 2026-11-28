@@ -1,0 +1,83 @@
+// Copyright (C) 2026 Masato TOYOSHIMA <phoepsilonix at gmail dot com>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// -------------------------------------------------------------------------
+
+// pdf-kozou-core/src/keeptext_mode.rs
+// MuPDF 実装 (C: mupdf_safe.c) のテキスト保持版 (キープテキスト) の、覆い層の出力方式の切り替え。
+//
+//   classic : 覆い層を RGBA の画像 (KzOv) に描いて、テキストの上に重ねる (従来。既定)。
+//   vector  : 覆い層を、元の部品 (画像・図形・シェーディング) のまま (ベクターで) テキストの上に重ねる。
+//             lopdf・hayro の実装と同じ考え方で、拡大しても鮮明になり、SMask 付きの画像 (キラキラ
+//             など) も元の合成のまま残る。MuPDF の pdf_device (描画命令を PDF の内容ストリームへ
+//             書き出すデバイス) を使い、lopdf の実装には頼らない。pdf_device が再現できない描画
+//             (画像マスクの塗り、不透明度が 1 でない・ブレンドモードが通常でない透明グループの内側の
+//             覆い) や失敗のときは、その領域だけ classic で出力する。 (試験的)
+//
+// 設定の優先順位: set_mode (GUI) → 環境変数 KOZOU_KEEPTEXT_VECTOR_COVER (1 | 0) → classic (既定)
+// 設定は、C 側の mupdf_safe.c の kozou_keeptext_set_vector_cover へ渡す。
+
+use std::sync::atomic::{AtomicU8, Ordering};
+
+/// GUI 等から設定するプロセス全体の指定 (0 = 未設定, 1 = classic, 2 = vector)
+static OVERRIDE: AtomicU8 = AtomicU8::new(0);
+
+fn parse_env(v: &str) -> Option<bool> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "1" | "on" | "true" | "yes" | "vector" => Some(true),
+        "0" | "off" | "false" | "no" | "classic" => Some(false),
+        _ => None,
+    }
+}
+
+/// ベクターの覆い層を使うか (set_mode → 環境変数 → 使わない)
+pub fn vector_cover() -> bool {
+    match OVERRIDE.load(Ordering::Relaxed) {
+        1 => return false,
+        2 => return true,
+        _ => {}
+    }
+    if let Ok(v) = std::env::var("KOZOU_KEEPTEXT_VECTOR_COVER")
+        && !v.trim().is_empty()
+        && let Some(b) = parse_env(&v)
+    {
+        return b;
+    }
+    false
+}
+
+/// 現在の設定の名前 ("classic" | "vector")
+pub fn current_name() -> &'static str {
+    if vector_cover() { "vector" } else { "classic" }
+}
+
+/// プロセス全体の指定を設定する ("classic" | "vector" | "default" (未設定に戻す))。
+/// 以降のテキスト保持版から反映される。
+pub fn set_mode(spec: &str) -> Result<(), String> {
+    let (ov, c_value): (u8, i32) = match spec.trim().to_ascii_lowercase().as_str() {
+        "" | "default" => (0, -1),
+        "classic" => (1, 0),
+        "vector" => (2, 1),
+        _ => {
+            return Err(format!(
+                "unknown keep-text mode {spec:?} (use classic|vector|default)"
+            ));
+        }
+    };
+    OVERRIDE.store(ov, Ordering::Relaxed);
+    // C 側 (mupdf_safe.c) は、-1 = 未設定 (環境変数に従う)、0 = 使わない、1 = 使う
+    unsafe { crate::ffi::kozou_keeptext_set_vector_cover(c_value) };
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_env_values() {
+        assert_eq!(parse_env("1"), Some(true));
+        assert_eq!(parse_env("ON"), Some(true));
+        assert_eq!(parse_env("off"), Some(false));
+        assert_eq!(parse_env("bogus"), None);
+    }
+}

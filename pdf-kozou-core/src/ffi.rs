@@ -513,3 +513,9 @@ pub fn kozou_new_context() -> *mut fz_context {
 pub fn kozou_fz_new_context() -> *mut fz_context {
     unsafe { mupdf::new_context() }
 }
+
+unsafe extern "C" {
+    /// テキスト保持版の覆い層を、ベクター (元の部品のまま) で出力するかを設定する。
+    /// -1 = 未設定 (環境変数 KOZOU_KEEPTEXT_VECTOR_COVER に従う)、0 = 使わない、1 = 使う。
+    pub fn kozou_keeptext_set_vector_cover(value: c_int);
+}

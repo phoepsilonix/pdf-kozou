@@ -1706,6 +1706,22 @@ export async function setPdfBackendCore(backend: string): Promise<void> {
 
 // ── GID 補正 (文字コードが GID の CID キー付き CFF フォントの charset を直す) ─────────
 
+// ── MuPDF エンジンのテキスト保持版の判定方式 ─────────────────────────────────
+
+export interface KeepTextModeInfo {
+  /** "classic" | "lopdf" */
+  current: string;
+}
+
+export async function getKeepTextModeInfo(): Promise<KeepTextModeInfo> {
+  return invoke<KeepTextModeInfo>("get_keeptext_mode_info");
+}
+
+/** テキスト保持版の判定方式を設定する ("classic" | "lopdf") */
+export async function setKeepTextModeCore(mode: string): Promise<void> {
+  await invoke<void>("set_keeptext_mode", { mode });
+}
+
 /** 出力の種類: "pdf" = フォントを持ち込む PDF の出力、"image" = 画像 (画像 PDF を含む) の出力 */
 export type OutputGuardKind = "pdf" | "image";
 

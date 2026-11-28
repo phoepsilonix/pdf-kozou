@@ -31,6 +31,7 @@ pub mod info;
 pub mod jpeg_lossless;
 #[cfg(feature = "jpeg-optimize")]
 pub mod jpeg_optimize;
+pub mod keeptext_mode;
 pub mod merge;
 pub mod pixmap;
 pub mod render;

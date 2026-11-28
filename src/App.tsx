@@ -34,6 +34,7 @@ import { GidFixNotice } from "./components/GidFixNotice";
 import { HayroJpegControl } from "./components/HayroJpegControl";
 import { HayroStrokeControl } from "./components/HayroStrokeControl";
 import { JumpButton } from "./components/JumpNav";
+import { KeepTextModeControl } from "./components/KeepTextModeControl";
 import { LayoutModeControl } from "./components/LayoutModeControl";
 import { LazyBoundary } from "./components/LazyBoundary";
 import { PageSizeSelector } from "./components/PageSizeSelector";
@@ -62,6 +63,7 @@ import { installGidFixGuard } from "./lib/gidFixGuard";
 import { initHayroJpeg } from "./lib/hayroJpeg";
 import { initHayroStroke } from "./lib/hayroStroke";
 import { useI18n } from "./lib/i18n";
+import { initKeepTextMode } from "./lib/keepTextMode";
 import { loadLastTool, saveLastTool } from "./lib/lastTool";
 import { initPdfBackend } from "./lib/pdfBackend";
 import { initRenderEngine } from "./lib/renderEngine";
@@ -251,6 +253,7 @@ export default function App() {
     void initHayroJpeg();
     void initPdfBackend();
     void initGidFix();
+    void initKeepTextMode();
     return installGidFixGuard();
   }, []);
 
@@ -821,6 +824,7 @@ export default function App() {
                   <PdfBackendControl />
                   <RenderEngineControl />
                   <GidFixControl />
+                  <KeepTextModeControl />
                   <HayroStrokeControl />
                   <HayroJpegControl />
                   <LayoutModeControl
@@ -854,6 +858,7 @@ export default function App() {
               <PdfBackendControl />
               <RenderEngineControl />
               <GidFixControl />
+              <KeepTextModeControl />
               <HayroStrokeControl />
               <HayroJpegControl />
               <LayoutModeControl
@@ -1614,6 +1619,7 @@ function ToolShell({
       <PdfBackendControl />
       <RenderEngineControl />
       <GidFixControl />
+      <KeepTextModeControl />
       <HayroStrokeControl />
       <HayroJpegControl />
       <LayoutModeControl
