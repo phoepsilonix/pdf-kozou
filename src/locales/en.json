@@ -933,7 +933,7 @@
     "classic": "Classic (image)",
     "classic_desc": "Overlay the cover layer as an image above the text. The original method (default)",
     "vector": "Vector (experimental)",
-    "vector_desc": "Overlay the cover layer as the original parts (images, shapes) above the text, so it stays sharp when zoomed in. Translucent images such as sparkles keep their original compositing. Falls back to classic for what cannot be reproduced"
+    "vector_desc": "Overlay the cover layer as the original parts (images, shapes) above the text, so it stays sharp when zoomed in. Overlapping translucent images such as sparkles are also treated as covers, which reduces text-baking patches. Falls back to classic for what cannot be reproduced"
   },
   "gid_fix": {
     "title": "Font fix (GID-coded CID fonts)",

@@ -4,7 +4,7 @@
 
 // src/components/KeepTextModeControl.tsx
 // MuPDF 実装のテキスト保持版の、覆い層の出力方式 (従来 / ベクター) の切替。
-// 描画エンジンが hayro のみのときは、MuPDF 実装を使わないので表示しない。
+// 描画エンジンが MuPDF のときだけ表示する (hayro・auto は、lopdf の実装で作るため、この設定は使わない)。
 import { useI18n } from "../lib/i18n";
 import { changeKeepTextMode, type KeepTextMode, useKeepTextMode } from "../lib/keepTextMode";
 import { useRenderEngine } from "../lib/renderEngine";
@@ -16,7 +16,7 @@ export function KeepTextModeControl() {
   const { t } = useI18n();
   const { mode } = useKeepTextMode();
   const { engine } = useRenderEngine();
-  if (engine === "hayro") return null;
+  if (engine !== "mupdf") return null;
   return (
     <EngineDropdown
       title={t("keeptext_mode.title")}
