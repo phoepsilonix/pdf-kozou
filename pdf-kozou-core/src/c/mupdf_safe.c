@@ -7989,6 +7989,15 @@ static KozouTextEvt *kozou_text_grid_match(
 /*       (全領域で1組の S を共有するため、矛盾があれば領域を外す)            */
 /*   (4) 層分割する領域同士、および層分割しない領域 (パッチ) と重ならない     */
 /* 満たさない領域は、従来のマスク付きパッチにする。                          */
+/*                                                                     */
+/* (2) と (3) は、次のように緩めてある (lopdf・hayro は、覆いを元の描画順のまま  */
+/* 文字層に残すので、これらの制約が無い):                                   */
+/*   - (3) の逆転 (覆いに回す p の後に描かれて p と重なる塗り q) は、q も覆い   */
+/*     に加える (閉包。kozou_layer_close_s)。q が標準でない合成のときだけ、     */
+/*     領域を層分割しない。                                                 */
+/*   - (2) の文字との衝突は、外接矩形ではなく、覆い層の実際の不透明度で判定する */
+/*     (kozou_layer_pixel_check)。半透明の画像 (キラキラ) は外接矩形が大きく、 */
+/*     ほとんどが透明なので、矩形だけでは近くの文字を過剰に衝突と見なす。       */
 /* ------------------------------------------------------------------ */
 static int kozou_frect_overlap(float ax0, float ay0, float ax1, float ay1,
                                float bx0, float by0, float bx1, float by1)
@@ -8021,117 +8030,125 @@ static int kozou_layer_has_text_after(
     return 0;
 }
 
-static void kozou_layer_eligibility(
-    KozouBuriedList *L, fz_stext_page *stext, const int *g_head, const int *g_next,
-    KozouCoverRegionList *out, KozouScale scale)
+static int kozou_keeptext_vector_cover_enabled(void); /* 定義は後方 (ベクターの覆い層) */
+
+/* 領域の矩形 (デバイス座標 pt) */
+static void kozou_layer_region_rect(const KozouCoverRegion *g, KozouScale scale,
+                                    float *rx0, float *ry0, float *rx1, float *ry1)
 {
-    int n = out->n, np = L->paint_count;
-    if (n <= 0 || np <= 0 || L->paint_overflow || !L->paints) return;
-    unsigned char *sb = (unsigned char *)calloc((size_t)np, 1);
-    if (!sb) return;
+    *rx0 = g->r.x0 / scale.x; *ry0 = g->r.y0 / scale.y;
+    *rx1 = g->r.x1 / scale.x; *ry1 = g->r.y1 / scale.y;
+}
 
-    /* (1)(2) 領域ごとの判定 */
-    for (int i = 0; i < n; i++) {
-        KozouCoverRegion *g = &out->v[i];
-        float rx0 = g->r.x0 / scale.x, ry0 = g->r.y0 / scale.y;
-        float rx1 = g->r.x1 / scale.x, ry1 = g->r.y1 / scale.y;
-        int cnt = 0, bad = 0, min_s = 0x7fffffff;
-        /* 覆い層に回す塗り自体の外接矩形 (検出領域とは別)。覆い層は塗りの範囲全体を
-         * 画像にするため、領域の外でも塗りの上に重ねて描かれる文字は覆われてしまう。 */
-        float ux0 = rx0, uy0 = ry0, ux1 = rx1, uy1 = ry1;
-        for (int k = 0; k < np; k++) {
-            const KozouPaintRec *p = &L->paints[k];
-            /* g->min_ev ではなく g->max_ev: 領域が複数行をまとめたものである
-             * 場合、「本当にこの領域の(全)文字を覆っているpaint」かどうかは、
-             * 領域内で最も遅く描かれた文字より後かどうかで判定する必要がある。
-             * min_ev基準だと、先頭行より後・後続行より前に描かれた「後続行
-             * 自身の背景」を誤って覆いだと判定してしまう。 */
-            if (p->ev <= g->max_ev) continue;
-            if (!kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, rx0, ry0, rx1, ry1)) continue;
-            cnt++;
-            if (p->bad) bad = 1;
-            if (p->ev < min_s) min_s = p->ev;
-            if (p->x0 < ux0) ux0 = p->x0;
-            if (p->y0 < uy0) uy0 = p->y0;
-            if (p->x1 > ux1) ux1 = p->x1;
-            if (p->y1 > uy1) uy1 = p->y1;
-        }
-        if (cnt == 0 || bad) continue;
-        /* 検出領域だけでなく、塗り全体の範囲で「塗りより後に描かれる文字」を調べる
-         * (例: 吹き出しの白い塗りの一部だけが隠れ文字にかかり、同じ吹き出しの上に
-         * 後から描かれた見えている文字「フレンチ」が覆い層の下になって消える不具合)。 */
-        if (kozou_layer_has_text_after(L, stext, g_head, g_next, ux0, uy0, ux1, uy1, min_s)) continue;
-        g->elig = 1;
+/* 領域 g の文字より後に描かれ、領域に重なる塗り (覆い層に回す塗りの種) を sb に加える */
+static void kozou_layer_seed(const KozouBuriedList *L, const KozouCoverRegion *g,
+                             KozouScale scale, int np, unsigned char *sb)
+{
+    float rx0, ry0, rx1, ry1;
+    kozou_layer_region_rect(g, scale, &rx0, &ry0, &rx1, &ry1);
+    for (int k = 0; k < np; k++) {
+        const KozouPaintRec *p = &L->paints[k];
+        if (p->ev > g->max_ev &&
+            kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, rx0, ry0, rx1, ry1))
+            sb[k] = 1;
     }
+}
 
-    /* (3) 全領域で共有する S の矛盾解消 */
-    for (int iter = 0; iter < 64; iter++) {
-        memset(sb, 0, (size_t)np);
-        for (int i = 0; i < n; i++) {
-            if (!out->v[i].elig) continue;
-            const KozouCoverRegion *g = &out->v[i];
-            float rx0 = g->r.x0 / scale.x, ry0 = g->r.y0 / scale.y;
-            float rx1 = g->r.x1 / scale.x, ry1 = g->r.y1 / scale.y;
-            for (int k = 0; k < np; k++) {
-                const KozouPaintRec *p = &L->paints[k];
-                if (p->ev > g->max_ev &&
-                    kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, rx0, ry0, rx1, ry1))
-                    sb[k] = 1;
-            }
-        }
+/* 覆い層に回す塗り S の閉包。S の塗り p より後に描かれて p と重なる塗り q は、背景 (文字の下) に
+ * 残すと、合成したときに p の下になり描画順が逆転する (例: 赤い円の上に描かれた円形写真が、円の
+ * 下に回り、赤い円盤だけが前面に出る)。そこで q も S に加える (q から先も、推移的に)。
+ * 従来は、q が S に無ければ、その領域を層分割しなかった。lopdf・hayro の実装は、覆いを元の描画順のまま
+ * 文字層に残すので、この逆転は起きない。
+ * q が再現できない合成 (bad) の塗りのとき、または S が大きくなりすぎたときは、阻まれたとして 1 を返す
+ * (その領域は層分割しない)。 */
+#define KOZOU_LAYER_S_MAX 4096
+static int kozou_layer_close_s(const KozouBuriedList *L, unsigned char *sb, int np, int grow)
+{
+    int count = 0, blocked = 0;
+    long work = 0; /* 比較の回数の上限 (病的なページで時間がかからないように) */
+    for (int k = 0; k < np; k++) if (sb[k]) count++;
+    for (int pass = 0; pass < 64; pass++) {
         int changed = 0;
-        /* (3b) 前面(覆い層)に回す塗り p について、p より後に描かれて p と重なる塗り q が
-         * 前面に含まれていない場合、合成すると q が p の下になり描画順が逆転する
-         * (例: 赤い円の上に描かれた円形写真が、円の下に回り赤い円盤だけが前面に出る)。
-         * その p を選んだ領域は層分割しない (従来のマスク付きパッチに戻す)。 */
-        unsigned char *inv = (unsigned char *)calloc((size_t)np, 1);
-        if (inv) {
-            for (int k = 0; k < np; k++) {
-                if (!sb[k]) continue;
-                const KozouPaintRec *p = &L->paints[k];
-                for (int j = k + 1; j < np; j++) {
-                    const KozouPaintRec *q = &L->paints[j];
-                    if (sb[j] || q->ev <= p->ev) continue;
-                    if (kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, q->x0, q->y0, q->x1, q->y1)) {
-                        inv[k] = 1;
-                        break;
-                    }
-                }
+        for (int k = 0; k < np; k++) {
+            if (!sb[k]) continue;
+            const KozouPaintRec *p = &L->paints[k];
+            work += np - k;
+            if (work > 50000000L) return 1;
+            for (int j = k + 1; j < np; j++) {
+                if (sb[j]) continue;
+                const KozouPaintRec *q = &L->paints[j];
+                if (q->ev <= p->ev) continue;
+                if (!kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, q->x0, q->y0, q->x1, q->y1))
+                    continue;
+                /* grow = 0 (従来の判定): q が S に無ければ、描画順が逆転するので阻まれたことにする */
+                if (!grow || q->bad || count >= KOZOU_LAYER_S_MAX) { blocked = 1; continue; }
+                sb[j] = 1; count++; changed = 1;
             }
-            for (int i = 0; i < n; i++) {
-                if (!out->v[i].elig) continue;
-                const KozouCoverRegion *g = &out->v[i];
-                float rx0 = g->r.x0 / scale.x, ry0 = g->r.y0 / scale.y;
-                float rx1 = g->r.x1 / scale.x, ry1 = g->r.y1 / scale.y;
-                for (int k = 0; k < np; k++) {
-                    const KozouPaintRec *p = &L->paints[k];
-                    if (inv[k] && p->ev > g->max_ev &&
-                        kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, rx0, ry0, rx1, ry1)) {
-                        out->v[i].elig = 0; changed = 1; break;
-                    }
-                }
-            }
-            free(inv);
         }
+        if (!changed) break;
+    }
+    return blocked;
+}
+
+/* 領域の組 (elig) から、全領域で共有する S (sb) を決める。次を満たさない領域は外す:
+ *   - 領域の S (閉包) が、再現できない合成の塗りに阻まれていない
+ *   - S に、領域の文字より前に描かれた塗りで、領域に重なるものが含まれない
+ *     (全領域で 1 組の S を共有するため、矛盾があれば領域を外す)
+ *   - 他の領域と重ならない
+ * 外した領域があれば、安定するまで繰り返す。最後に、残った領域の S を sb に作る。
+ * 領域ごとの S (閉包) の最小の描画順 (mins) と外接矩形 (u: x0,y0,x1,y1 の順) を返す。 */
+static void kozou_layer_resolve(const KozouBuriedList *L, KozouCoverRegionList *out,
+                                KozouScale scale, int np, unsigned char *sb,
+                                int *mins, float *u, int grow)
+{
+    int n = out->n;
+    unsigned char *tmp = (unsigned char *)malloc((size_t)np);
+    if (!tmp) {
+        for (int i = 0; i < n; i++) out->v[i].elig = 0;
+        memset(sb, 0, (size_t)np);
+        return;
+    }
+    for (int iter = 0; iter < 64; iter++) {
+        int changed = 0;
+        /* 領域ごとの S (閉包)。阻まれる領域は外す。範囲と最小の描画順も控える */
         for (int i = 0; i < n; i++) {
             if (!out->v[i].elig) continue;
-            const KozouCoverRegion *g = &out->v[i];
-            float rx0 = g->r.x0 / scale.x, ry0 = g->r.y0 / scale.y;
-            float rx1 = g->r.x1 / scale.x, ry1 = g->r.y1 / scale.y;
+            memset(tmp, 0, (size_t)np);
+            kozou_layer_seed(L, &out->v[i], scale, np, tmp);
+            if (kozou_layer_close_s(L, tmp, np, grow)) { out->v[i].elig = 0; changed = 1; continue; }
+            int ms = 0x7fffffff;
+            float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+            for (int k = 0; k < np; k++) {
+                if (!tmp[k]) continue;
+                const KozouPaintRec *p = &L->paints[k];
+                if (p->ev < ms) ms = p->ev;
+                if (p->x0 < x0) x0 = p->x0;
+                if (p->y0 < y0) y0 = p->y0;
+                if (p->x1 > x1) x1 = p->x1;
+                if (p->y1 > y1) y1 = p->y1;
+            }
+            mins[i] = ms;
+            u[i * 4 + 0] = x0; u[i * 4 + 1] = y0; u[i * 4 + 2] = x1; u[i * 4 + 3] = y1;
+        }
+        /* 全領域で共有する S */
+        memset(sb, 0, (size_t)np);
+        for (int i = 0; i < n; i++)
+            if (out->v[i].elig) kozou_layer_seed(L, &out->v[i], scale, np, sb);
+        kozou_layer_close_s(L, sb, np, grow);
+        /* S に、領域の文字より前に描かれた塗りで、領域に重なるものがあれば、その領域を外す */
+        for (int i = 0; i < n; i++) {
+            if (!out->v[i].elig) continue;
+            float rx0, ry0, rx1, ry1;
+            kozou_layer_region_rect(&out->v[i], scale, &rx0, &ry0, &rx1, &ry1);
             for (int k = 0; k < np; k++) {
                 const KozouPaintRec *p = &L->paints[k];
-                if (sb[k] && p->ev <= g->max_ev &&
+                if (sb[k] && p->ev <= out->v[i].max_ev &&
                     kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, rx0, ry0, rx1, ry1)) {
                     out->v[i].elig = 0; changed = 1; break;
                 }
             }
         }
-        if (!changed) break;
-    }
-
-    /* (4) 領域同士の重なり: 層分割する領域は、他の領域と重ならないようにする */
-    for (int iter = 0; iter < 64; iter++) {
-        int changed = 0;
+        /* 領域同士の重なり: 層分割する領域は、他の領域と重ならないようにする */
         for (int i = 0; i < n; i++) {
             if (!out->v[i].elig) continue;
             for (int j = 0; j < n; j++) {
@@ -8144,23 +8161,148 @@ static void kozou_layer_eligibility(
         }
         if (!changed) break;
     }
-
-    /* 最終の S */
+    /* 最後の組での S */
     memset(sb, 0, (size_t)np);
-    int any = 0;
-    for (int i = 0; i < n; i++) {
-        if (!out->v[i].elig) continue;
-        any = 1;
-        const KozouCoverRegion *g = &out->v[i];
-        float rx0 = g->r.x0 / scale.x, ry0 = g->r.y0 / scale.y;
-        float rx1 = g->r.x1 / scale.x, ry1 = g->r.y1 / scale.y;
-        for (int k = 0; k < np; k++) {
-            const KozouPaintRec *p = &L->paints[k];
-            if (p->ev > g->max_ev &&
-                kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, rx0, ry0, rx1, ry1))
-                sb[k] = 1;
+    for (int i = 0; i < n; i++)
+        if (out->v[i].elig) kozou_layer_seed(L, &out->v[i], scale, np, sb);
+    kozou_layer_close_s(L, sb, np, grow);
+    free(tmp);
+}
+
+/* 覆い層 S の実際の透明度で、S の塗りより後に描かれる文字との衝突を判定する。
+ * 外接矩形だけで判定すると、半透明の画像 (キラキラなど) は、外接矩形が大きく、ほとんどが透明なので、
+ * 近くの文字を過剰に「覆いの下になる」と見なして、層分割できなかった。ここでは、文字の矩形のうち、
+ * 覆い層の不透明度が十分ある画素が、ある程度 (4 画素かつ矩形の 1/16 以上) あるときだけ、衝突とする。
+ * 衝突する領域は外す。外した領域の数を返す。 */
+static int kozou_layer_pixel_check(
+    fz_context *ctx, fz_page *page, int W, int H, KozouScale scale,
+    const KozouBuriedList *L, KozouCoverRegionList *out, const unsigned char *sb, int np,
+    const unsigned char *defer, const int *mins, const float *u)
+{
+    int n = out->n, dropped = 0;
+    if ((double)W * (double)H > 64e6) { /* 大きすぎて判定できない: 保守的に外す */
+        for (int i = 0; i < n; i++)
+            if (out->v[i].elig && defer[i]) { out->v[i].elig = 0; dropped++; }
+        return dropped;
+    }
+    fz_pixmap *pix = NULL;
+    fz_device *inner = NULL, *fdev = NULL;
+    fz_var(pix); fz_var(inner); fz_var(fdev);
+    fz_try(ctx) {
+        pix = fz_new_pixmap_with_bbox(ctx, fz_device_rgb(ctx), fz_make_irect(0, 0, W, H), NULL, 1);
+        fz_clear_pixmap(ctx, pix);
+        inner = kozou_new_page_draw_device(ctx, fz_scale(scale.x, scale.y), pix);
+        fdev  = kozou_new_filter_device(ctx, inner, sb, np, 1);
+        inner = NULL; /* fdev が所有 */
+        fz_run_page(ctx, page, fdev, fz_identity, NULL);
+        fz_close_device(ctx, fdev);
+        const unsigned char *a = fz_pixmap_samples(ctx, pix);
+        int stride = fz_pixmap_stride(ctx, pix);
+        int comp = fz_pixmap_components(ctx, pix); /* RGBA: alpha は最後 */
+        for (int i = 0; i < n; i++) {
+            if (!out->v[i].elig || !defer[i]) continue;
+            int conflict = 0;
+            for (int t = 0; t < L->text_count && !conflict; t++) {
+                const KozouTextEvt *te = &L->texts[t];
+                if (te->event_index <= mins[i]) continue;
+                if (!kozou_frect_overlap(te->x0, te->y0, te->x1, te->y1,
+                                         u[i * 4], u[i * 4 + 1], u[i * 4 + 2], u[i * 4 + 3]))
+                    continue;
+                int px0 = (int)floorf(te->x0 * scale.x), py0 = (int)floorf(te->y0 * scale.y);
+                int px1 = (int)ceilf(te->x1 * scale.x),  py1 = (int)ceilf(te->y1 * scale.y);
+                if (px0 < 0) px0 = 0;
+                if (py0 < 0) py0 = 0;
+                if (px1 > W) px1 = W;
+                if (py1 > H) py1 = H;
+                if (px1 <= px0 || py1 <= py0) continue;
+                long area = (long)(px1 - px0) * (long)(py1 - py0), cnt = 0;
+                for (int y = py0; y < py1; y++) {
+                    const unsigned char *row = a + (size_t)y * (size_t)stride;
+                    for (int x = px0; x < px1; x++)
+                        if (row[(size_t)x * (size_t)comp + (size_t)(comp - 1)] >= 40) cnt++;
+                }
+                if (cnt >= 4 && cnt * 16 >= area) conflict = 1;
+            }
+            if (conflict) { out->v[i].elig = 0; dropped++; }
         }
     }
+    fz_always(ctx) {
+        fz_drop_device(ctx, fdev);
+        fz_drop_device(ctx, inner);
+        fz_drop_pixmap(ctx, pix);
+    }
+    fz_catch(ctx) {
+        fz_warn(ctx, "keep_text: layer pixel check failed (%s)", fz_caught_message(ctx));
+        for (int i = 0; i < n; i++)
+            if (out->v[i].elig && defer[i]) { out->v[i].elig = 0; dropped++; }
+    }
+    return dropped;
+}
+
+static void kozou_layer_eligibility(
+    fz_context *ctx, fz_page *page, int pix_w, int pix_h,
+    KozouBuriedList *L, fz_stext_page *stext, const int *g_head, const int *g_next,
+    KozouCoverRegionList *out, KozouScale scale)
+{
+    int n = out->n, np = L->paint_count;
+    if (n <= 0 || np <= 0 || L->paint_overflow || !L->paints) return;
+    unsigned char *sb = (unsigned char *)calloc((size_t)np, 1);
+    int *mins = (int *)calloc((size_t)n, sizeof(int));
+    float *u = (float *)calloc((size_t)n * 4, sizeof(float));
+    unsigned char *defer = (unsigned char *)calloc((size_t)n, 1);
+    if (!sb || !mins || !u || !defer) { free(sb); free(mins); free(u); free(defer); return; }
+
+    /* (1) 領域ごとの判定: 領域の文字より後に描かれ、領域に重なる塗りがあること。
+     * その塗りが、再現できない合成 (bad) でないこと */
+    for (int i = 0; i < n; i++) {
+        KozouCoverRegion *g = &out->v[i];
+        float rx0, ry0, rx1, ry1;
+        kozou_layer_region_rect(g, scale, &rx0, &ry0, &rx1, &ry1);
+        int cnt = 0, bad = 0;
+        for (int k = 0; k < np; k++) {
+            const KozouPaintRec *p = &L->paints[k];
+            /* g->min_ev ではなく g->max_ev: 領域が複数行をまとめたものである
+             * 場合、「本当にこの領域の(全)文字を覆っているpaint」かどうかは、
+             * 領域内で最も遅く描かれた文字より後かどうかで判定する必要がある。
+             * min_ev基準だと、先頭行より後・後続行より前に描かれた「後続行
+             * 自身の背景」を誤って覆いだと判定してしまう。 */
+            if (p->ev <= g->max_ev) continue;
+            if (!kozou_frect_overlap(p->x0, p->y0, p->x1, p->y1, rx0, ry0, rx1, ry1)) continue;
+            cnt++;
+            if (p->bad) bad = 1;
+        }
+        if (cnt == 0 || bad) continue;
+        g->elig = 1;
+    }
+
+    /* (2)(3)(4) S と領域の組を決める。
+     * relaxed (ベクターの覆い層のとき): S は閉包 (後から描かれて重なる塗りも覆いに加える)、
+     *   文字との衝突は、覆い層の実際の不透明度で判定する。衝突する領域を外したら、組を決め直す。
+     * そうでないとき (従来): S の閉包は作らず (描画順が逆転する領域は外す)、文字との衝突は、覆いの
+     *   外接矩形に、塗りより後に描かれる文字が重なるかで判定する (従来どおり)。 */
+    int relaxed = kozou_keeptext_vector_cover_enabled();
+    for (int round = 0; round < 6; round++) {
+        kozou_layer_resolve(L, out, scale, np, sb, mins, u, relaxed);
+        int deferred = 0, dropped = 0;
+        memset(defer, 0, (size_t)n);
+        for (int i = 0; i < n; i++) {
+            if (!out->v[i].elig) continue;
+            if (!kozou_layer_has_text_after(L, stext, g_head, g_next,
+                                            u[i * 4], u[i * 4 + 1], u[i * 4 + 2], u[i * 4 + 3], mins[i]))
+                continue;
+            if (relaxed) { defer[i] = 1; deferred++; }  /* 画素で判定する */
+            else { out->v[i].elig = 0; dropped++; }     /* 従来: 矩形が重なれば外す */
+        }
+        if (relaxed && deferred)
+            dropped += kozou_layer_pixel_check(ctx, page, pix_w, pix_h, scale, L, out, sb, np,
+                                               defer, mins, u);
+        if (!dropped) break;
+        if (round == 5) { /* 決まりきらない: 組を決め直して終わる (残った領域は、判定済み) */
+            kozou_layer_resolve(L, out, scale, np, sb, mins, u, relaxed);
+        }
+    }
+    int any = 0;
+    for (int i = 0; i < n; i++) if (out->v[i].elig) any = 1;
     /* 切り分け用: 環境変数 KOZOU_KEEPTEXT_DEBUG=1 のとき、検出した領域・層分割の可否・
      * 覆い層に回す塗りを標準エラーに出す。通常は何も出さない。 */
     if (getenv("KOZOU_KEEPTEXT_DEBUG")) {
@@ -8197,6 +8339,7 @@ static void kozou_layer_eligibility(
             }
         }
     }
+    free(mins); free(u); free(defer);
     if (any) { out->sbits = sb; out->nseq = np; }
     else free(sb);
 }
@@ -8346,7 +8489,7 @@ static void kozou_collect_partial_cover_regions(
              * (まとめる前後で領域が変わると、判定がずれるため) */
             kozou_cover_regions_merge_all(out);
             if (want_layers) {
-                kozou_layer_eligibility(list, stext, g_head, g_next, out, scale);
+                kozou_layer_eligibility(ctx, page, pix_w, pix_h, list, stext, g_head, g_next, out, scale);
                 kozou_build_paint_clusters(out, list, scale);
             }
         }
