@@ -8586,9 +8586,38 @@ static fz_pixmap *kozou_render_text_layer_rgba(
  * layer が無い場合 (フォールバック):
  *   full と nt が同じ画素 (=元でインクが見えていない画素) を覆う。
  *   不透明な覆いだけが対象になる。 */
+/* 文字を焼き込まない (ソフトアルファの) 隠し直しパッチ用: 画素 (full=元の見た目 f, nt=背景 b, l=出力PDFの
+ * 文字層 (前乗算 RGBA)) について、背景のままの画素 (文字を含まない) を重ねる不透明度 (0..255) を返す。
+ *   e = (l を b の上に重ねた Rc) - b  : 出力PDFの文字が、背景の上に与える変化 (閲覧側で実際に見える分)
+ *   d = f - b                         : 元の見た目で文字が与えていた変化 (不透明な物に隠れていれば 0)
+ *   t = (d・e) / (e・e) を 0..1 に丸めたもの = 元の見た目で見えていた文字の割合
+ *   不透明度 a = 1 - t。パッチ (背景そのまま) を a で重ねると、文字は (1-a) = t の濃さだけ残り、元の
+ *   見た目に最も近づく。パッチの画素に文字の色は入らない (文字は文字層だけに残る)。
+ * e が小さい (文字がほとんど見えない) ときは 0 (何も隠さない)。 */
+static unsigned char kozou_soft_patch_alpha(const unsigned char *f, const unsigned char *b,
+                                            const unsigned char *l)
+{
+    int la = l[3];
+    if (la == 0) return 0;
+    long den = 0, num = 0;
+    for (int c = 0; c < 3; c++) {
+        int rc = (int)l[c] + ((int)b[c] * (255 - la) + 127) / 255;
+        if (rc > 255) rc = 255;
+        int e = rc - (int)b[c];
+        int d = (int)f[c] - (int)b[c];
+        den += (long)e * e;
+        num += (long)d * e;
+    }
+    if (den < 12) return 0;
+    if (num <= 0) return 255;
+    if (num >= den) return 0;
+    int a = 255 - (int)((num * 255 + den / 2) / den);
+    return (unsigned char)(a < 4 ? 0 : a);
+}
+
 static long kozou_cover_compute_mask(
     const fz_pixmap *full, const fz_pixmap *nt, const fz_pixmap *layer,
-    fz_irect r, int dilate_px, unsigned char **mask_out, fz_irect *tight)
+    fz_irect r, int dilate_px, int soft, unsigned char **mask_out, fz_irect *tight)
 {
     const int D  = layer ? dilate_px : KOZOU_COVER_INK_DILATE_PX;
     int w  = r.x1 - r.x0, h = r.y1 - r.y0;
@@ -8648,7 +8677,22 @@ static long kozou_cover_compute_mask(
                     }
             /* layer あり: フラグ(乖離)の近傍を覆う。 なし: インクの近傍以外を覆う。 */
             int covered = layer ? any : !any;
-            mask[(size_t)y * (size_t)w + (size_t)x] = covered ? 255 : 0;
+            unsigned char mv = covered ? 255 : 0;
+            if (covered && layer && soft) {
+                /* ソフトアルファ: 画素ごとに、元の見た目の文字の割合から不透明度を決める */
+                int py = r.y0 + y, px = r.x0 + x;
+                if (py < 0 || py >= full->h || py >= nt->h || py >= layer->h ||
+                    px < 0 || px >= full->w || px >= nt->w || px >= layer->w) {
+                    mv = 0;
+                } else {
+                    mv = kozou_soft_patch_alpha(
+                        full->samples + (size_t)py * full->stride + (size_t)px * full->n,
+                        nt->samples   + (size_t)py * nt->stride   + (size_t)px * nt->n,
+                        layer->samples + (size_t)py * layer->stride + (size_t)px * layer->n);
+                }
+                covered = mv != 0;
+            }
+            mask[(size_t)y * (size_t)w + (size_t)x] = mv;
             if (covered) {
                 count++;
                 if (x < tight->x0) tight->x0 = x;
@@ -9043,6 +9087,15 @@ static int kozou_keeptext_vector_cover_enabled(void)
     return e && e[0] && e[0] != '0';
 }
 
+/* 隠し直しパッチ (KzCov) に文字を焼き込まない (ソフトアルファ) か。
+ * 環境変数 KOZOU_KEEPTEXT_SOFT_PATCH (1 | 0) があればそれに従い、なければ、ベクターの覆い層の設定に従う。 */
+static int kozou_keeptext_soft_patch_enabled(void)
+{
+    const char *e = getenv("KOZOU_KEEPTEXT_SOFT_PATCH");
+    if (e && e[0]) return e[0] != '0';
+    return kozou_keeptext_vector_cover_enabled();
+}
+
 static int kozou_keeptext_emit_vector_cover(
     fz_context *ctx, pdf_document *dst, fz_page *render_page, fz_rect bounds,
     KozouScale scale, const KozouLayerPlan *pl, int page_index,
@@ -9295,6 +9348,9 @@ static int kozou_keeptext_add_partial_covers(
             if (!srcpx || srcpx->w != nt_pix->w || srcpx->h != nt_pix->h || srcpx->n < 1)
                 srcpx = nt_pix;
 
+            /* ソフトアルファのとき、パッチの画素は背景そのまま (文字を焼き込まない)。文字の見え方は、
+             * パッチの不透明度 (マスク) で、文字層の文字を隠す量として表す。 */
+            int soft_patch = kozou_keeptext_soft_patch_enabled() && layer != NULL;
             for (int k = 0; k < regions->n; k++) {
                 if (regions->v[k].elig) continue; /* 層分割で再現済み */
                 fz_irect r = regions->v[k].r;
@@ -9302,7 +9358,8 @@ static int kozou_keeptext_add_partial_covers(
                 fz_irect tight;
                 long cnt = kozou_cover_compute_mask(
                     full, nt_pix, layer, r,
-                    kozou_cover_dilate_px(regions->v[k].em, kozou_scale_mean(scale)), &mask, &tight);
+                    kozou_cover_dilate_px(regions->v[k].em, kozou_scale_mean(scale)),
+                    soft_patch && layer ? 1 : 0, &mask, &tight);
                 if (cnt <= 0 || !mask) continue;
 
                 int rw = r.x1 - r.x0;
@@ -9338,7 +9395,7 @@ static int kozou_keeptext_add_partial_covers(
                                  * 背景と完全に同じ画素になる。半透明の物越しに
                                  * 薄く見えていた文字では、その薄い見え方になる。 */
                                 int base = (srcpx->n >= 3) ? s[c] : s[0];
-                                int v = base + ((int)f[c] - (int)n0[c]);
+                                int v = soft_patch ? base : base + ((int)f[c] - (int)n0[c]);
                                 drow[x * 3 + c] = (unsigned char)(v < 0 ? 0 : (v > 255 ? 255 : v));
                             }
                         }
