@@ -19,6 +19,9 @@
 //             さらに、覆いにできず残った領域の隠し直しパッチ (KzCov) も、文字を焼き込まない: パッチの画素は
 //             背景そのままにして、元の見た目で見えていた文字の割合を、パッチの不透明度 (ソフトアルファ) で表す。
 //             (環境変数 KOZOU_KEEPTEXT_SOFT_PATCH=1|0 で、この点だけ切り替えられる)
+//             覆い層に残す覆いの不透明な画素は、lopdf・hayro の実装 (cover_patch::bake_pixels) と同じく、背景の
+//             一枚画像にも焼き込む (顔隠しのキラキラ・吹き出しの枠が、覆い層を外しても背景に残る)。
+//             半透明な画素は、二重に掛かって濃くなるので焼かない。 (環境変数 KOZOU_KEEPTEXT_BAKE_OPAQUE=1|0)
 //
 // 設定の優先順位: set_mode (GUI) → 環境変数 KOZOU_KEEPTEXT_VECTOR_COVER (1 | 0) → classic (既定)
 // 設定は、C 側の mupdf_safe.c の kozou_keeptext_set_vector_cover へ渡す。

@@ -8845,6 +8845,9 @@ static void kozou_layer_plan_free(fz_context *ctx, KozouLayerPlan *pl)
  * リンギングは境界の外側にも数画素にじみ得るため、検出した範囲より少し広めに
  * 穴を開け、覆い層も同じだけ広く重ねることで、にじみを覆い層の下に収める。 */
 #define KOZOU_LAYER_BLEED_PX 3
+/* 覆いを背景へ焼き込むとき、覆いが不透明とみなせる画素の、不透明度 (0-255) の不足の上限。
+ * lopdf・hayro の cover_patch::BAKE_TRANS_MAX (白地と黒地の描画の差の上限) と同じ値 */
+#define KOZOU_BAKE_TRANS_MAX 8
 static fz_irect kozou_irect_bleed(fz_irect r, int px, int w, int h)
 {
     r.x0 -= px; r.y0 -= px; r.x1 += px; r.y1 += px;
@@ -8994,6 +8997,37 @@ static KozouLayerPlan *kozou_keeptext_plan_layers(
                         memcpy(bg_pix->samples + (size_t)y * bg_pix->stride + (size_t)r.x0 * bg_pix->n,
                                below->samples  + (size_t)y * below->stride  + (size_t)r.x0 * below->n,
                                (size_t)(r.x1 - r.x0) * (size_t)(bg_pix->n < below->n ? bg_pix->n : below->n));
+                }
+                /* lopdf・hayro の実装 (cover_patch::bake_pixels) と同じく、覆い層に残す覆い (顔隠しのキラキラ・
+                 * 吹き出しの枠など) の、不透明な画素を、背景へ焼き込む。背景は覆いを除いた下層なので、
+                 * そのままだと、覆いの下の写真 (顔) が背景の一枚画像にそのまま残り、覆い層を外すと見えてしまう。
+                 * 不透明な画素は、焼いた上に同じ覆いを重ねても見え方がほぼ変わらない (二重に掛けた誤差が小さい)。
+                 * 半透明な画素は、焼くと二重に掛かって濃くなるので、焼かない (覆い層だけで掛ける)。
+                 * ベクターの覆い層のとき (環境変数 KOZOU_KEEPTEXT_BAKE_OPAQUE=1|0 で個別に切り替え可)。 */
+                const char *be = getenv("KOZOU_KEEPTEXT_BAKE_OPAQUE");
+                int bake = (be && be[0]) ? (be[0] != '0') : kozou_keeptext_vector_cover_enabled();
+                if (bake && cover->n == 4 && bg_pix->n >= 3) {
+                    long baked = 0;
+                    for (int i = 0; i < pl->regions.n_paint_clusters; i++) {
+                        fz_irect r = kozou_irect_bleed(pl->regions.paint_clusters[i],
+                                                       KOZOU_LAYER_BLEED_PX, bg_pix->w, bg_pix->h);
+                        for (int y = r.y0; y < r.y1; y++) {
+                            const unsigned char *cs = cover->samples + (size_t)y * cover->stride + (size_t)r.x0 * 4;
+                            unsigned char *bs = bg_pix->samples + (size_t)y * bg_pix->stride + (size_t)r.x0 * bg_pix->n;
+                            for (int x = r.x0; x < r.x1; x++, cs += 4, bs += bg_pix->n) {
+                                int a = cs[3];
+                                if (a < 255 - KOZOU_BAKE_TRANS_MAX) continue;
+                                for (int c = 0; c < 3; c++) {
+                                    /* 前乗算アルファの over 合成: 覆い + 下層 * (1 - a) */
+                                    int v = (int)cs[c] + ((int)bs[c] * (255 - a) + 127) / 255;
+                                    bs[c] = (unsigned char)(v > 255 ? 255 : v);
+                                }
+                                baked++;
+                            }
+                        }
+                    }
+                    if (getenv("KOZOU_KEEPTEXT_DEBUG"))
+                        fprintf(stderr, "[kozou keeptext] baked %ld opaque cover px into the background\n", baked);
                 }
                 pl->cover_layer = cover;
                 cover = NULL;
