@@ -8223,7 +8223,33 @@ static int kozou_layer_pixel_check(
                 }
                 if (cnt >= 4 && cnt * 16 >= area) conflict = 1;
             }
-            if (conflict) { out->v[i].elig = 0; dropped++; }
+            if (conflict) {
+                if (getenv("KOZOU_KEEPTEXT_DEBUG"))
+                    fprintf(stderr, "  region %d: layer dropped (text drawn after the cover overlaps it)\n", i);
+                out->v[i].elig = 0; dropped++;
+                continue;
+            }
+            /* 層分割が本当に必要か: 領域 (文字の矩形) に、覆い層の不透明な画素が実際に重なること。
+             * 外接矩形だけが重なる (別の部品の角が、文字の矩形の端に触れる、半透明の画像の透明な部分が
+             * かかるだけ) ときは、層分割しない。覆い (吹き出しの枠、顔の上のキラキラなど) は、背景の画像に
+             * 焼き込まれたままになる。わずかな重なりは、隠し直しパッチ (文字を焼き込まない) が受け持つ。 */
+            {
+                const fz_irect *rr = &out->v[i].r;
+                int px0 = rr->x0 < 0 ? 0 : rr->x0, py0 = rr->y0 < 0 ? 0 : rr->y0;
+                int px1 = rr->x1 > W ? W : rr->x1, py1 = rr->y1 > H ? H : rr->y1;
+                long area = (px1 > px0 && py1 > py0) ? (long)(px1 - px0) * (long)(py1 - py0) : 0, cnt = 0;
+                for (int y = py0; y < py1; y++) {
+                    const unsigned char *row = a + (size_t)y * (size_t)stride;
+                    for (int x = px0; x < px1; x++)
+                        if (row[(size_t)x * (size_t)comp + (size_t)(comp - 1)] >= 40) cnt++;
+                }
+                if (!(cnt >= 4 && cnt * 16 >= area)) {
+                    if (getenv("KOZOU_KEEPTEXT_DEBUG"))
+                        fprintf(stderr, "  region %d: layer not needed (cover pixels %ld of %ld in the text rect)\n",
+                                i, cnt, area);
+                    out->v[i].elig = 0; dropped++;
+                }
+            }
         }
     }
     fz_always(ctx) {
@@ -8287,11 +8313,15 @@ static void kozou_layer_eligibility(
         memset(defer, 0, (size_t)n);
         for (int i = 0; i < n; i++) {
             if (!out->v[i].elig) continue;
+            /* relaxed: 文字の照合 (stext と描画イベントの突き合わせ) に頼らず、全ての領域を画素で判定する。
+             * 突き合わせに失敗した文字 (フォントの符号化が特殊など) があると、後から描かれる文字との衝突を
+             * 見落とし、覆い層が文字を隠してしまう (2025/4 の吹き出しの枠) ため。画素判定は、描画イベントの
+             * 文字の矩形を直接使う。 */
+            if (relaxed) { defer[i] = 1; deferred++; continue; }
             if (!kozou_layer_has_text_after(L, stext, g_head, g_next,
                                             u[i * 4], u[i * 4 + 1], u[i * 4 + 2], u[i * 4 + 3], mins[i]))
                 continue;
-            if (relaxed) { defer[i] = 1; deferred++; }  /* 画素で判定する */
-            else { out->v[i].elig = 0; dropped++; }     /* 従来: 矩形が重なれば外す */
+            out->v[i].elig = 0; dropped++;     /* 従来: 矩形が重なれば外す */
         }
         if (relaxed && deferred)
             dropped += kozou_layer_pixel_check(ctx, page, pix_w, pix_h, scale, L, out, sb, np,
