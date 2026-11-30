@@ -22,6 +22,9 @@
 //             覆い層に残す覆いの不透明な画素は、lopdf・hayro の実装 (cover_patch::bake_pixels) と同じく、背景の
 //             一枚画像にも焼き込む (顔隠しのキラキラ・吹き出しの枠が、覆い層を外しても背景に残る)。
 //             半透明な画素は、二重に掛かって濃くなるので焼かない。 (環境変数 KOZOU_KEEPTEXT_BAKE_OPAQUE=1|0)
+//             背景の穴・覆い層の範囲は、塗りの外接矩形ではなく、層分割する領域 (文字の矩形 + 余白) だけに絞る
+//             (lopdf・hayro の実装の「文字を隠している範囲だけ文字層に残し、範囲の外は背景に焼く」と同じ。
+//             環境変数 KOZOU_KEEPTEXT_ZONE=1|0)。
 //
 // 設定の優先順位: set_mode (GUI) → 環境変数 KOZOU_KEEPTEXT_VECTOR_COVER (1 | 0) → classic (既定)
 // 設定は、C 側の mupdf_safe.c の kozou_keeptext_set_vector_cover へ渡す。

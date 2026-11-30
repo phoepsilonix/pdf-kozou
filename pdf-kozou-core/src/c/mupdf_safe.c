@@ -8883,6 +8883,22 @@ static void kozou_build_paint_clusters(KozouCoverRegionList *out, KozouBuriedLis
     fz_irect *v = (fz_irect *)malloc(sizeof(fz_irect) * (size_t)out->nseq);
     if (!v) return;
     int n = 0;
+    /* ゾーン方式 (ベクターの覆い層のとき。KOZOU_KEEPTEXT_ZONE=0 で従来の塗りの外接矩形)。
+     * lopdf・hayro の実装は、画像の覆い (顔隠しのキラキラなど) を、文字を隠している範囲 (隠された文字の
+     * 画素の近くをまとめた狭い矩形) だけ文字層に残し、範囲の外は背景に焼き込む。MuPDF の実装も、背景の穴・
+     * 覆い層の範囲を、塗りの外接矩形 (キラキラの画像は大きく、ほとんど透明) ではなく、層分割する領域
+     * (文字の矩形 + 余白) にする。穴の外は、覆いを焼き込んだ背景のまま (顔が背景に残らない)。穴の中は、
+     * 覆いを除いた下層に、覆い層を重ねる (二重に掛からない)。覆いの描画は、穴にクリップされる。 */
+    const char *ze = getenv("KOZOU_KEEPTEXT_ZONE");
+    int zone = (ze && ze[0]) ? (ze[0] != '0') : kozou_keeptext_vector_cover_enabled();
+    if (zone) {
+        for (int i = 0; i < out->n && n < out->nseq; i++) {
+            if (!out->v[i].elig) continue;
+            fz_irect r = out->v[i].r;
+            if (r.x1 <= r.x0 || r.y1 <= r.y0) continue;
+            v[n++] = r;
+        }
+    } else
     for (int k = 0; k < out->nseq && k < L->paint_count; k++) {
         if (!out->sbits[k]) continue;
         const KozouPaintRec *p = &L->paints[k];
