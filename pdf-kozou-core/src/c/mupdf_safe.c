@@ -9002,27 +9002,42 @@ static KozouLayerPlan *kozou_keeptext_plan_layers(
                              "relative to page, falling back to masked patches");
                 for (int i = 0; i < pl->regions.n; i++) pl->regions.v[i].elig = 0;
             } else {
-                /* 背景の、覆い層に回す塗り自体の外接矩形 (paint_clusters) だけを
-                 * BG_below に差し替える。検出領域 (v[].r) 単位ではなく塗り単位に
-                 * するのは、境界を常に塗りの本当の縁に置くため
-                 * (詳細は kozou_build_paint_clusters のコメント参照)。 */
-                for (int i = 0; i < pl->regions.n_paint_clusters; i++) {
-                    fz_irect r = kozou_irect_bleed(pl->regions.paint_clusters[i],
-                                                   KOZOU_LAYER_BLEED_PX, bg_pix->w, bg_pix->h);
-                    for (int y = r.y0; y < r.y1; y++)
-                        memcpy(bg_pix->samples + (size_t)y * bg_pix->stride + (size_t)r.x0 * bg_pix->n,
-                               below->samples  + (size_t)y * below->stride  + (size_t)r.x0 * below->n,
-                               (size_t)(r.x1 - r.x0) * (size_t)(bg_pix->n < below->n ? bg_pix->n : below->n));
+                /* 覆いの焼き込みの範囲 (ベクターの覆い層のとき)。
+                 *   all    : 覆いを背景へ全て焼く。穴の中も、背景は元の描画 (覆い込み) のまま残す。
+                 *            顔の上のキラキラなど、文字と顔の両方に被る覆いは、背景に焼いて顔を隠しつつ、
+                 *            同じ覆いを文字の上にもベクターのまま重ねる (拡大しても文字がぼやけず、ジャギーが出ない)。
+                 *            lopdf・hayro の実装と同じ考え方。半透明の覆いは、穴の中だけ二重に掛かる (穴は、
+                 *            文字を隠している範囲に絞ってある)。
+                 *   opaque : 穴の中は覆いを除いた下層にして、覆いの不透明な画素だけを焼く (cover_patch::bake_pixels)。
+                 *   none   : 穴の中は覆いを除いた下層 (従来)。
+                 * 環境変数 KOZOU_KEEPTEXT_BAKE=all|opaque|none。KOZOU_KEEPTEXT_BAKE_OPAQUE=1|0 (opaque|none) も可。
+                 * 既定: ベクターの覆い層のとき all、classic のとき none。 */
+                int bake_mode = kozou_keeptext_vector_cover_enabled() ? 2 : 0;
+                {
+                    const char *bm = getenv("KOZOU_KEEPTEXT_BAKE");
+                    const char *be = getenv("KOZOU_KEEPTEXT_BAKE_OPAQUE");
+                    if (bm && bm[0]) {
+                        if (!strcmp(bm, "all")) bake_mode = 2;
+                        else if (!strcmp(bm, "opaque")) bake_mode = 1;
+                        else if (!strcmp(bm, "none") || !strcmp(bm, "0")) bake_mode = 0;
+                    } else if (be && be[0]) {
+                        bake_mode = (be[0] != '0') ? 1 : 0;
+                    }
                 }
-                /* lopdf・hayro の実装 (cover_patch::bake_pixels) と同じく、覆い層に残す覆い (顔隠しのキラキラ・
-                 * 吹き出しの枠など) の、不透明な画素を、背景へ焼き込む。背景は覆いを除いた下層なので、
-                 * そのままだと、覆いの下の写真 (顔) が背景の一枚画像にそのまま残り、覆い層を外すと見えてしまう。
-                 * 不透明な画素は、焼いた上に同じ覆いを重ねても見え方がほぼ変わらない (二重に掛けた誤差が小さい)。
-                 * 半透明な画素は、焼くと二重に掛かって濃くなるので、焼かない (覆い層だけで掛ける)。
-                 * ベクターの覆い層のとき (環境変数 KOZOU_KEEPTEXT_BAKE_OPAQUE=1|0 で個別に切り替え可)。 */
-                const char *be = getenv("KOZOU_KEEPTEXT_BAKE_OPAQUE");
-                int bake = (be && be[0]) ? (be[0] != '0') : kozou_keeptext_vector_cover_enabled();
-                if (bake && cover->n == 4 && bg_pix->n >= 3) {
+                if (bake_mode != 2) {
+                    /* 背景の、覆い層に回す範囲 (paint_clusters) だけを BG_below に差し替える。 */
+                    for (int i = 0; i < pl->regions.n_paint_clusters; i++) {
+                        fz_irect r = kozou_irect_bleed(pl->regions.paint_clusters[i],
+                                                       KOZOU_LAYER_BLEED_PX, bg_pix->w, bg_pix->h);
+                        for (int y = r.y0; y < r.y1; y++)
+                            memcpy(bg_pix->samples + (size_t)y * bg_pix->stride + (size_t)r.x0 * bg_pix->n,
+                                   below->samples  + (size_t)y * below->stride  + (size_t)r.x0 * below->n,
+                                   (size_t)(r.x1 - r.x0) * (size_t)(bg_pix->n < below->n ? bg_pix->n : below->n));
+                    }
+                }
+                if (bake_mode == 1 && cover->n == 4 && bg_pix->n >= 3) {
+                    /* lopdf・hayro の実装 (cover_patch::bake_pixels) と同じく、覆い層に残す覆いの、不透明な画素を、
+                     * 背景へ焼き込む。半透明な画素は、焼くと二重に掛かって濃くなるので焼かない。 */
                     long baked = 0;
                     for (int i = 0; i < pl->regions.n_paint_clusters; i++) {
                         fz_irect r = kozou_irect_bleed(pl->regions.paint_clusters[i],
@@ -9044,6 +9059,8 @@ static KozouLayerPlan *kozou_keeptext_plan_layers(
                     }
                     if (getenv("KOZOU_KEEPTEXT_DEBUG"))
                         fprintf(stderr, "[kozou keeptext] baked %ld opaque cover px into the background\n", baked);
+                } else if (bake_mode == 2 && getenv("KOZOU_KEEPTEXT_DEBUG")) {
+                    fprintf(stderr, "[kozou keeptext] cover baked into the background (kept as the vector cover over the text, too)\n");
                 }
                 pl->cover_layer = cover;
                 cover = NULL;
