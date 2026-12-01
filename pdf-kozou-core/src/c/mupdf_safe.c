@@ -9221,6 +9221,8 @@ typedef struct {
     fz_matrix    m;         /* 経路の変換 */
     float        ox, oy;    /* 経路を重ねる位置のずれ */
     float        cx, cy;    /* 現在点 (デバイス座標) */
+    int          in_t3;     /* 1: Type3 の字形を流している間だけ。fill_path などは、それ以外 (ページ全体の走査) では無視する */
+    int          clip_depth;/* Type3 の字形の中の、クリップの深さ (クリップの中の塗りは、クリップの形で代える) */
 } KozouGlyphClipDevice;
 
 static void kozou_gc_pt(KozouGlyphClipDevice *d, float x, float y, float *ox, float *oy)
@@ -9341,33 +9343,79 @@ static float kozou_gc_matrix_scale(fz_matrix m)
     return sqrtf(det < 0 ? -det : det);
 }
 
-/* Type3 フォントの字形 (fz_run_t3_glyph が、字形の描画を、このデバイスに流す) の、塗り・縁取り・画像マスク */
+/* Type3 フォントの字形 (fz_run_t3_glyph が、字形の描画を、このデバイスに流す) の、塗り・縁取り・画像マスク・クリップ。
+ * ページ全体の走査 (fz_run_page) でも、同じ回調が呼ばれるので、in_t3 のとき (字形を流している間) だけ使う。
+ * 字形の手続きが「字形の形でクリップして、広い矩形を塗る」作りのとき (Canva の縁取りなど) は、クリップの形を
+ * 集め、そのクリップの中の塗りは無視する (広い矩形を、クリップの形と取り違えない)。 */
 static void kozou_glyphclip_fill_path(fz_context *ctx, fz_device *dev_, const fz_path *path, int even_odd,
                                       fz_matrix ctm, fz_colorspace *cs, const float *color, float alpha,
                                       fz_color_params cp)
 {
+    KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
     (void)even_odd; (void)cs; (void)color; (void)alpha; (void)cp;
-    kozou_gc_add_path(ctx, (KozouGlyphClipDevice *)dev_, path, ctm, 0.0f);
+    if (!d->in_t3 || d->clip_depth > 0) return;
+    kozou_gc_add_path(ctx, d, path, ctm, 0.0f);
 }
 static void kozou_glyphclip_stroke_path(fz_context *ctx, fz_device *dev_, const fz_path *path,
                                         const fz_stroke_state *stroke, fz_matrix ctm,
                                         fz_colorspace *cs, const float *color, float alpha, fz_color_params cp)
 {
+    KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
     (void)cs; (void)color; (void)alpha; (void)cp;
-    kozou_gc_add_path(ctx, (KozouGlyphClipDevice *)dev_, path, ctm,
+    if (!d->in_t3 || d->clip_depth > 0) return;
+    kozou_gc_add_path(ctx, d, path, ctm,
                       stroke ? stroke->linewidth * kozou_gc_matrix_scale(ctm) * 0.5f : 0.0f);
 }
 static void kozou_glyphclip_fill_image(fz_context *ctx, fz_device *dev_, fz_image *img, fz_matrix ctm,
                                        float alpha, fz_color_params cp)
 {
+    KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
     (void)img; (void)alpha; (void)cp;
-    kozou_gc_add_unit_square(ctx, (KozouGlyphClipDevice *)dev_, ctm);
+    if (!d->in_t3 || d->clip_depth > 0) return;
+    kozou_gc_add_unit_square(ctx, d, ctm);
 }
 static void kozou_glyphclip_fill_image_mask(fz_context *ctx, fz_device *dev_, fz_image *img, fz_matrix ctm,
                                             fz_colorspace *cs, const float *color, float alpha, fz_color_params cp)
 {
+    KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
     (void)img; (void)cs; (void)color; (void)alpha; (void)cp;
-    kozou_gc_add_unit_square(ctx, (KozouGlyphClipDevice *)dev_, ctm);
+    if (!d->in_t3 || d->clip_depth > 0) return;
+    kozou_gc_add_unit_square(ctx, d, ctm);
+}
+static void kozou_glyphclip_clip_path(fz_context *ctx, fz_device *dev_, const fz_path *path, int even_odd,
+                                      fz_matrix ctm, fz_rect scissor)
+{
+    KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
+    (void)even_odd; (void)scissor;
+    if (!d->in_t3) return;
+    if (d->clip_depth == 0) kozou_gc_add_path(ctx, d, path, ctm, 0.0f);
+    d->clip_depth++;
+}
+static void kozou_glyphclip_clip_stroke_path(fz_context *ctx, fz_device *dev_, const fz_path *path,
+                                             const fz_stroke_state *stroke, fz_matrix ctm, fz_rect scissor)
+{
+    KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
+    (void)scissor;
+    if (!d->in_t3) return;
+    if (d->clip_depth == 0)
+        kozou_gc_add_path(ctx, d, path, ctm,
+                          stroke ? stroke->linewidth * kozou_gc_matrix_scale(ctm) * 0.5f : 0.0f);
+    d->clip_depth++;
+}
+static void kozou_glyphclip_clip_image_mask(fz_context *ctx, fz_device *dev_, fz_image *img, fz_matrix ctm,
+                                            fz_rect scissor)
+{
+    KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
+    (void)img; (void)scissor;
+    if (!d->in_t3) return;
+    if (d->clip_depth == 0) kozou_gc_add_unit_square(ctx, d, ctm);
+    d->clip_depth++;
+}
+static void kozou_glyphclip_pop_clip(fz_context *ctx, fz_device *dev_)
+{
+    KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
+    (void)ctx;
+    if (d->in_t3 && d->clip_depth > 0) d->clip_depth--;
 }
 
 /* stroke_width: 縁取りの線幅 (ユーザー空間)。0 なら塗り */
@@ -9403,7 +9451,8 @@ static void kozou_glyphclip_text(fz_context *ctx, fz_device *dev_, const fz_text
             if (t3) {
                 /* Type3 (Canva の白い縁取りの字形など) は、字形の描画を、このデバイスに流して、塗りの形を集める。
                  * 流せなかったときは、その字形の外接矩形で代える。 */
-                int before = d->count;
+                d->in_t3 = 1;
+                d->clip_depth = 0;
                 fz_try(ctx)
                     fz_run_t3_glyph(ctx, span->font, gid, fz_concat(tm, ctm), dev_);
                 fz_catch(ctx) {
@@ -9412,7 +9461,8 @@ static void kozou_glyphclip_text(fz_context *ctx, fz_device *dev_, const fz_text
                                      (double)gb.x0, (double)gb.y0, (double)(gb.x1 - gb.x0), (double)(gb.y1 - gb.y0));
                     d->count++;
                 }
-                (void)before;
+                d->in_t3 = 0;
+                d->clip_depth = 0;
                 continue;
             }
             fz_path *path = fz_outline_glyph(ctx, span->font, gid, tm);
@@ -9450,6 +9500,10 @@ static fz_device *kozou_new_glyphclip_device(fz_context *ctx, fz_buffer *buf,
     d->base.stroke_path = kozou_glyphclip_stroke_path;
     d->base.fill_image  = kozou_glyphclip_fill_image;
     d->base.fill_image_mask = kozou_glyphclip_fill_image_mask;
+    d->base.clip_path   = kozou_glyphclip_clip_path;
+    d->base.clip_stroke_path = kozou_glyphclip_clip_stroke_path;
+    d->base.clip_image_mask  = kozou_glyphclip_clip_image_mask;
+    d->base.pop_clip    = kozou_glyphclip_pop_clip;
     d->buf = buf;
     d->zones = zones;
     d->nzones = nzones;
