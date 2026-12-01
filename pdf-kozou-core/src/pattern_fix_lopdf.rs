@@ -63,8 +63,14 @@ fn repaired(doc: &Document, pat: &Dictionary) -> Option<Dictionary> {
     let mut func = Dictionary::new();
     func.set("FunctionType", Object::Integer(2));
     func.set("Domain", Object::Array(vec![real(0.0), real(1.0)]));
-    func.set("C0", Object::Array(color.iter().map(|v| real(*v)).collect()));
-    func.set("C1", Object::Array(color.iter().map(|v| real(*v)).collect()));
+    func.set(
+        "C0",
+        Object::Array(color.iter().map(|v| real(*v)).collect()),
+    );
+    func.set(
+        "C1",
+        Object::Array(color.iter().map(|v| real(*v)).collect()),
+    );
     func.set("N", Object::Integer(1));
     let mut new_shading = shading.clone();
     new_shading.set("Function", Object::Dictionary(func));
@@ -159,21 +165,18 @@ fn function_end_color(doc: &Document, f: &Object, at_end: bool, depth: usize) ->
         // 成分ごとの関数の配列: 各関数の出力は 1 成分
         Object::Array(a) => a
             .iter()
-            .map(|o| match function_end_color(doc, o, at_end, depth + 1)?[..] {
-                [v] => Some(v),
-                _ => None,
-            })
+            .map(
+                |o| match function_end_color(doc, o, at_end, depth + 1)?[..] {
+                    [v] => Some(v),
+                    _ => None,
+                },
+            )
             .collect(),
         Object::Dictionary(d) => match num(deref(doc, d.get(b"FunctionType").ok()?))? as i64 {
             2 => {
                 let key: &[u8] = if at_end { b"C1" } else { b"C0" };
                 match d.get(key) {
-                    Ok(o) => Some(
-                        array_nums(doc, o)?
-                            .into_iter()
-                            .map(|v| v as f32)
-                            .collect(),
-                    ),
+                    Ok(o) => Some(array_nums(doc, o)?.into_iter().map(|v| v as f32).collect()),
                     Err(_) => Some(vec![if at_end { 1.0 } else { 0.0 }]),
                 }
             }
