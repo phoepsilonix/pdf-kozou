@@ -128,8 +128,9 @@ pub fn set_pdf_backend(backend: String) -> Result<()> {
     pdf_kozou_core::backend::set_backend(&backend).map_err(Error::Core)
 }
 
-/// GID 補正 (文字コードが GID の CID キー付き CFF フォント — Canva の PDF の ◀ ★ など — の charset を
-/// 直し、MuPDF・Firefox・モバイルのブラウザなど、charset で CID を引くビューワでも表示できるようにする)
+/// 補正 (文字コードが GID の CID キー付き CFF フォント — Canva の PDF の ◀ ★ など — の charset を
+/// 直し、MuPDF・Firefox・モバイルのブラウザなど、charset で CID を引くビューワでも表示できるようにする。
+/// 行列が壊れたグラデーション — Canva の影など — も直し、Windows の Edge でも文字が出るようにする)
 /// のオン・オフの状態。lopdf・MuPDF のどちらのモードでも、同じ設定で動く。
 /// `current`: "on" | "off"。
 #[tauri::command]
@@ -154,7 +155,7 @@ pub fn set_keeptext_mode(mode: String) -> Result<()> {
     pdf_kozou_core::keeptext_mode::set_mode(&mode).map_err(Error::Core)
 }
 
-/// GID 補正が必要なフォントの数 (補正のオン・オフにかかわらず数える)。PDF でない・読めないときは 0。
+/// 補正が必要なものの数 (文字コードが GID のフォント + 行列が壊れたグラデーション。補正のオン・オフにかかわらず数える)。PDF でない・読めないときは 0。
 /// 補正がオフのときに、必要なファイルを知らせ、出力前に確認するために使う。
 /// 初めて数えるときは PDF を読むので、別スレッドで実行する。
 #[tauri::command]

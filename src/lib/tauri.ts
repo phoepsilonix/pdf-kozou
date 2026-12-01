@@ -1704,7 +1704,7 @@ export async function setPdfBackendCore(backend: string): Promise<void> {
   await invoke<void>("set_pdf_backend", { backend });
 }
 
-// ── GID 補正 (文字コードが GID の CID キー付き CFF フォントの charset を直す) ─────────
+// ── 補正 (文字コードが GID の CID キー付き CFF フォントの charset と、行列が壊れたグラデーションを直す) ──
 
 // ── MuPDF 実装のテキスト保持版の、覆い層の出力方式 ────────────────────────────
 
@@ -1747,7 +1747,7 @@ async function guardOutput(kind: OutputGuardKind, ...paths: string[]): Promise<v
   if (outputGuard) await outputGuard(kind, paths);
 }
 
-/** 補正が必要なフォントの数 (補正のオン・オフにかかわらず数える)。PDF でない・読めないときは 0 */
+/** 補正が必要なものの数 (GID のフォント + 壊れたグラデーション。補正のオン・オフにかかわらず数える)。PDF でない・読めないときは 0 */
 export async function getGidFixNeed(path: string): Promise<number> {
   try {
     const r = await invoke<{ count?: number }>("get_gid_fix_need", { path });

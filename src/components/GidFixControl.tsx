@@ -3,7 +3,7 @@
 // -------------------------------------------------------------------------
 
 // src/components/GidFixControl.tsx
-// GID 補正 (文字コードが GID の CID キー付き CFF フォントの charset を直す) のオン・オフの切替。
+// 補正 (文字コードが GID の CID キー付き CFF フォントの charset と、行列が壊れたグラデーションを直す) のオン・オフの切替。
 // PDF 操作エンジン・描画エンジンのどのモードでも表示する。
 import { changeGidFix, type GidFixMode, useGidFix } from "../lib/gidFix";
 import { useI18n } from "../lib/i18n";

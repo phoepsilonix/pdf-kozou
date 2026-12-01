@@ -434,8 +434,8 @@ pub(crate) fn compress_with_lopdf(input: &str, output: &str, p: &Params) -> Resu
     }
     // 文字コードが GID の CID キー付き CFF フォントを、charset で引くビューワでも表示できるようにする
     let gid_fixed = crate::font_gidfix_lopdf::fix_gid_coded_cid_fonts(&mut doc);
-    if gid_fixed > 0 {
-        eprintln!("[lopdf] fixed {gid_fixed} GID-coded CID font(s) / broken pattern matrix(es)");
+    if gid_fixed.total() > 0 {
+        eprintln!("[lopdf] fixed {}", gid_fixed.describe());
     }
     stats.compressed_streams = compress_streams(&mut doc, p);
     if gc >= 1 {

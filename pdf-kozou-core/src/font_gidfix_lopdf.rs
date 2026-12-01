@@ -71,7 +71,7 @@ pub(crate) fn fixed_copy_file(input: &str, tmp_dir: &std::path::Path) -> Option<
         return None;
     }
     let n = fix_gid_coded_cid_fonts(&mut doc);
-    if n == 0 {
+    if n.total() == 0 {
         return None;
     }
     // 直す前のフォントファイルは、ここで取り除く
@@ -90,9 +90,37 @@ pub(crate) fn fixed_copy_file(input: &str, tmp_dir: &std::path::Path) -> Option<
         return None;
     }
     eprintln!(
-        "[gid-fix] fixed {n} item(s) (GID-coded CID fonts / broken pattern matrices) before rendering with MuPDF"
+        "[gid-fix] fixed {} before rendering with MuPDF",
+        n.describe()
     );
     Some(FixedCopy { path })
+}
+
+/// 補正で直したものの内訳
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FixCounts {
+    /// 直したフォント (文字コードが GID の CID キー付き CFF フォント)
+    pub(crate) fonts: usize,
+    /// 直したシェーディングパターン (/Matrix が壊れたもの。pattern_fix_lopdf)
+    pub(crate) patterns: usize,
+}
+
+impl FixCounts {
+    pub(crate) fn total(self) -> usize {
+        self.fonts + self.patterns
+    }
+
+    /// ログ用の内訳 (0 の項目は省く)。例: "2 GID-coded CID font(s), 8 broken pattern matrix(es)"
+    pub(crate) fn describe(self) -> String {
+        let mut parts = Vec::new();
+        if self.fonts > 0 {
+            parts.push(format!("{} GID-coded CID font(s)", self.fonts));
+        }
+        if self.patterns > 0 {
+            parts.push(format!("{} broken pattern matrix(es)", self.patterns));
+        }
+        parts.join(", ")
+    }
 }
 
 /// MuPDF に渡す入力 (元のパス、または直した一時コピー)。持っている間は、一時コピーが消えない。
@@ -285,11 +313,11 @@ pub(crate) fn mupdf_input(input: &str) -> MuInput {
     wrap(copy)
 }
 
-/// 直したフォント (と、行列が壊れたシェーディングパターン) の数を返す。直せないものは黙って残す。
-/// GID 補正がオフ (gid_fix) のときは何もしない。
-pub(crate) fn fix_gid_coded_cid_fonts(doc: &mut Document) -> usize {
+/// 直したフォントと、行列が壊れたシェーディングパターンの数 (内訳つき) を返す。直せないものは黙って
+/// 残す。GID 補正がオフ (gid_fix) のときは何もしない。
+pub(crate) fn fix_gid_coded_cid_fonts(doc: &mut Document) -> FixCounts {
     if !crate::gid_fix::enabled() {
-        return 0;
+        return FixCounts::default();
     }
     fix_gid_coded_cid_fonts_always(doc)
 }
@@ -321,7 +349,7 @@ pub(crate) fn fixable_font_count(input: &str) -> usize {
         crate::safe_load::load_checked(input)
             .ok()
             .filter(|(d, _)| !d.is_encrypted() && !d.was_encrypted())
-            .map(|(mut d, _)| fix_gid_coded_cid_fonts_always(&mut d))
+            .map(|(mut d, _)| fix_gid_coded_cid_fonts_always(&mut d).total())
             .unwrap_or(0)
     } else {
         0
@@ -338,7 +366,7 @@ pub(crate) fn fixable_font_count(input: &str) -> usize {
 }
 
 /// オン・オフにかかわらず直す (fix_gid_coded_cid_fonts の本体。数えるだけの用途にも使う)
-fn fix_gid_coded_cid_fonts_always(doc: &mut Document) -> usize {
+fn fix_gid_coded_cid_fonts_always(doc: &mut Document) -> FixCounts {
     // 直すフォント (Type0 の番号と、元のフォントファイルの番号) と、フォントファイルごとの直した中身
     let mut targets: Vec<(ObjectId, ObjectId)> = Vec::new();
     let mut fixed_files: HashMap<ObjectId, Vec<u8>> = HashMap::new();
@@ -374,7 +402,10 @@ fn fix_gid_coded_cid_fonts_always(doc: &mut Document) -> usize {
     }
     // 行列が壊れたシェーディングパターン (Canva の影など) も、同じ補正として直す。
     // Windows の Edge の PDF ビューワーが、このパターンのあるページの文字を描かなくなるため。
-    fixed + crate::pattern_fix_lopdf::fix_degenerate_pattern_matrices(doc)
+    FixCounts {
+        fonts: fixed,
+        patterns: crate::pattern_fix_lopdf::fix_degenerate_pattern_matrices(doc),
+    }
 }
 
 /// 直した OpenType を入れた、FontFile3 のストリーム
@@ -942,5 +973,30 @@ mod tests {
         // 他のテーブルは、checkSumAdjustment 以外そのまま
         assert_eq!(&out[o..o + 8], &head[..8]);
         assert_eq!(&out[o + 12..o + 54], &head[12..]);
+    }
+
+    #[test]
+    fn fix_counts_describe_skips_zero_items() {
+        assert_eq!(FixCounts::default().describe(), "");
+        assert_eq!(FixCounts::default().total(), 0);
+        let c = FixCounts {
+            fonts: 2,
+            patterns: 0,
+        };
+        assert_eq!(c.describe(), "2 GID-coded CID font(s)");
+        let c = FixCounts {
+            fonts: 0,
+            patterns: 8,
+        };
+        assert_eq!(c.describe(), "8 broken pattern matrix(es)");
+        let c = FixCounts {
+            fonts: 2,
+            patterns: 8,
+        };
+        assert_eq!(c.total(), 10);
+        assert_eq!(
+            c.describe(),
+            "2 GID-coded CID font(s), 8 broken pattern matrix(es)"
+        );
     }
 }
