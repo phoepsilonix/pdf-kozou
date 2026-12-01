@@ -89,7 +89,9 @@ pub(crate) fn fixed_copy_file(input: &str, tmp_dir: &std::path::Path) -> Option<
         let _ = std::fs::remove_file(&path);
         return None;
     }
-    eprintln!("[gid-fix] fixed {n} GID-coded CID font(s) before rendering with MuPDF");
+    eprintln!(
+        "[gid-fix] fixed {n} item(s) (GID-coded CID fonts / broken pattern matrices) before rendering with MuPDF"
+    );
     Some(FixedCopy { path })
 }
 
@@ -149,13 +151,14 @@ fn is_fixed_copy_name(path: &str) -> bool {
         .is_some_and(|n| n.starts_with("gid_fixed_") || n.starts_with("kozou_gidfixed_"))
 }
 
-/// 直す必要のあるフォントがありうるか、ファイルの生のバイト列だけで先読みする。
-/// `/CIDFontType0` が無く、オブジェクトストリーム (`/ObjStm`: フォントの辞書が圧縮されて隠れうる) も
-/// 無い PDF は、直すものが無いので、lopdf で読まない (大きな PDF の操作が遅くならないように)。
+/// 直す必要のあるフォントやパターンがありうるか、ファイルの生のバイト列だけで先読みする。
+/// `/CIDFontType0` も `/PatternType` (行列が壊れたシェーディングパターン) も無く、オブジェクトストリーム
+/// (`/ObjStm`: それらの辞書が圧縮されて隠れうる) も無い PDF は、直すものが無いので、lopdf で読まない
+/// (大きな PDF の操作が遅くならないように)。
 /// 読めないときは、後段の判断に任せて true。
 fn quick_may_need_fix(path: &str) -> bool {
     use std::io::Read;
-    const PATTERNS: [&[u8]; 2] = [b"/CIDFontType0", b"/ObjStm"];
+    const PATTERNS: [&[u8]; 3] = [b"/CIDFontType0", b"/PatternType", b"/ObjStm"];
     const CHUNK: usize = 4 * 1024 * 1024;
     const KEEP: usize = 12; // 最長のパターン (13 バイト) より 1 短い
     let Ok(mut f) = std::fs::File::open(path) else {
@@ -282,7 +285,8 @@ pub(crate) fn mupdf_input(input: &str) -> MuInput {
     wrap(copy)
 }
 
-/// 直したフォントの数を返す。直せないものは黙って残す。GID 補正がオフ (gid_fix) のときは何もしない。
+/// 直したフォント (と、行列が壊れたシェーディングパターン) の数を返す。直せないものは黙って残す。
+/// GID 補正がオフ (gid_fix) のときは何もしない。
 pub(crate) fn fix_gid_coded_cid_fonts(doc: &mut Document) -> usize {
     if !crate::gid_fix::enabled() {
         return 0;
@@ -368,7 +372,9 @@ fn fix_gid_coded_cid_fonts_always(doc: &mut Document) -> usize {
             fixed += 1;
         }
     }
-    fixed
+    // 行列が壊れたシェーディングパターン (Canva の影など) も、同じ補正として直す。
+    // Windows の Edge の PDF ビューワーが、このパターンのあるページの文字を描かなくなるため。
+    fixed + crate::pattern_fix_lopdf::fix_degenerate_pattern_matrices(doc)
 }
 
 /// 直した OpenType を入れた、FontFile3 のストリーム

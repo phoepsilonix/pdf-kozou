@@ -1536,7 +1536,7 @@ pub fn keep_text_pdf(
     // ビューワでも表示できるように直す (直す前のフォントファイルは、次の prune で取り除かれる)
     let gid_fixed = crate::font_gidfix_lopdf::fix_gid_coded_cid_fonts(&mut doc);
     if gid_fixed > 0 {
-        eprintln!("[render] keep-text: fixed {gid_fixed} GID-coded CID font(s)");
+        eprintln!("[render] keep-text: fixed {gid_fixed} GID-coded CID font(s) / broken pattern matrix(es)");
     }
     // ToUnicode が、グリフを康熙部首・CJK 互換漢字に対応づけているものは、通常の漢字に直す
     // (コピーや検索で、部首文字のままにならないようにする。見た目は変わらない)
