@@ -173,13 +173,7 @@ pub fn collect_page_glyphs<'a>(
     let transform = Affine::scale_non_uniform(sx, sy) * page.initial_transform(true).to_kurbo();
     let cache = InterpreterCache::new();
     let target = Rect::new(0.0, 0.0, f64::from(tw), f64::from(th));
-    let mut ctx = Context::new(
-        transform,
-        target,
-        &cache,
-        page.xref(),
-        settings.clone(),
-    );
+    let mut ctx = Context::new(transform, target, &cache, page.xref(), settings.clone());
     let mut dev = Collector {
         shapes: Vec::new(),
         in_t3: false,
@@ -291,7 +285,10 @@ mod tests {
     #[test]
     fn near_picks_shapes_in_the_padded_rect() {
         let g = PageGlyphs {
-            shapes: vec![square(0.0, 0.0, 10.0, 10.0), square(100.0, 100.0, 110.0, 110.0)],
+            shapes: vec![
+                square(0.0, 0.0, 10.0, 10.0),
+                square(100.0, 100.0, 110.0, 110.0),
+            ],
         };
         assert_eq!(g.near([5.0, 5.0, 20.0, 20.0], 0.0).len(), 1);
         assert_eq!(g.near([12.0, 12.0, 20.0, 20.0], 3.0).len(), 1);

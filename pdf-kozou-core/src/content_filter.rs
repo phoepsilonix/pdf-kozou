@@ -326,9 +326,7 @@ impl<'a> OpCtx<'a> {
             draws: Some((&covers.draws, key)),
             do_ord: 0,
             clips: Some(&covers.draw_clips),
-            glyph: covers
-                .has_glyph_clips()
-                .then_some((covers, key)),
+            glyph: covers.has_glyph_clips().then_some((covers, key)),
             cur_glyph_paint: None,
             cur_glyph_do: None,
         }
@@ -347,9 +345,7 @@ impl<'a> OpCtx<'a> {
     fn next_do(&mut self) -> (bool, Vec<[f64; 8]>) {
         let i = self.do_ord;
         self.do_ord += 1;
-        self.cur_glyph_do = self
-            .glyph
-            .and_then(|(c, key)| c.glyph_dos.get(&(key, i)));
+        self.cur_glyph_do = self.glyph.and_then(|(c, key)| c.glyph_dos.get(&(key, i)));
         let Some((set, key)) = self.draws else {
             return (false, Vec::new());
         };
@@ -370,8 +366,7 @@ impl<'a> OpCtx<'a> {
         self.ord += 1;
         let kept = self.keep.is_some_and(|(set, key)| set.contains(&(key, i)));
         self.cur_glyph_paint = if kept {
-            self.glyph
-                .and_then(|(c, key)| c.glyph_ops.get(&(key, i)))
+            self.glyph.and_then(|(c, key)| c.glyph_ops.get(&(key, i)))
         } else {
             None
         };

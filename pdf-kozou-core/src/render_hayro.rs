@@ -1565,7 +1565,11 @@ pub fn keep_text_pdf(
         tstats.removed_images,
         cover_set.len(),
         n_glyph,
-        if bake_all { "bake+glyph clip" } else { "separate text layer" },
+        if bake_all {
+            "bake+glyph clip"
+        } else {
+            "separate text layer"
+        },
         n_patches
     );
     Ok(())
@@ -1799,8 +1803,10 @@ fn plan_cover_layers(
     let mut bake_pixels_by_page: HashMap<i32, Vec<u32>> = HashMap::new();
     // 新方式 (bake_all): 覆いごとの、字形クリップを掛ける箇所とパス。背景から外す覆い (従来方式) の
     // 境目の帯・不透明な画素の焼き込みは、最後に、字形クリップを付けなかった覆いの分だけ集める
-    let mut glyph_sites: HashMap<CoverKey, Vec<(content_filter::ClipSite, content_filter::ClipPathSegs)>> =
-        HashMap::new();
+    let mut glyph_sites: HashMap<
+        CoverKey,
+        Vec<(content_filter::ClipSite, content_filter::ClipPathSegs)>,
+    > = HashMap::new();
     let mut seam_by_key: Vec<(i32, CoverKey, Vec<[f64; 4]>)> = Vec::new();
     let mut bake_by_key: Vec<(i32, CoverKey, Vec<u32>)> = Vec::new();
     for (pno, geom, found) in cands {
@@ -2396,14 +2402,8 @@ fn plan_cover_layers(
             // 新方式: 文字層の覆いを、近くの文字の字形の形に絞るパスを作る
             if bake_all {
                 let mut glyphs: Option<crate::glyph_outline_hayro::PageGlyphs> = None;
-                let page_to_px_inv = hayro::kurbo::Affine::new([
-                    1.0 / sx,
-                    0.0,
-                    0.0,
-                    -1.0 / sy,
-                    geom[0],
-                    geom[3],
-                ]);
+                let page_to_px_inv =
+                    hayro::kurbo::Affine::new([1.0 / sx, 0.0, 0.0, -1.0 / sy, geom[0], geom[3]]);
                 for (key, r, _, _) in &k {
                     if decor_keys.contains(key) {
                         continue;
@@ -2428,8 +2428,7 @@ fn plan_cover_layers(
                     }
                     let mut per_site = Vec::with_capacity(c.sites.len());
                     for site in &c.sites {
-                        let px_to_local =
-                            hayro::kurbo::Affine::new(site.to_local) * page_to_px_inv;
+                        let px_to_local = hayro::kurbo::Affine::new(site.to_local) * page_to_px_inv;
                         let segs = crate::glyph_outline_hayro::clip_segs(&near, px_to_local);
                         if segs.is_empty() {
                             per_site.clear();
