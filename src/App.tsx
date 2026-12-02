@@ -34,7 +34,6 @@ import { GidFixNotice } from "./components/GidFixNotice";
 import { HayroJpegControl } from "./components/HayroJpegControl";
 import { HayroStrokeControl } from "./components/HayroStrokeControl";
 import { JumpButton } from "./components/JumpNav";
-import { KeepTextModeControl } from "./components/KeepTextModeControl";
 import { LayoutModeControl } from "./components/LayoutModeControl";
 import { LazyBoundary } from "./components/LazyBoundary";
 import { PageSizeSelector } from "./components/PageSizeSelector";
@@ -824,7 +823,6 @@ export default function App() {
                   <PdfBackendControl />
                   <RenderEngineControl />
                   <GidFixControl />
-                  <KeepTextModeControl />
                   <HayroStrokeControl />
                   <HayroJpegControl />
                   <LayoutModeControl
@@ -858,7 +856,6 @@ export default function App() {
               <PdfBackendControl />
               <RenderEngineControl />
               <GidFixControl />
-              <KeepTextModeControl />
               <HayroStrokeControl />
               <HayroJpegControl />
               <LayoutModeControl
@@ -1619,7 +1616,6 @@ function ToolShell({
       <PdfBackendControl />
       <RenderEngineControl />
       <GidFixControl />
-      <KeepTextModeControl />
       <HayroStrokeControl />
       <HayroJpegControl />
       <LayoutModeControl

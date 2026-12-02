@@ -164,6 +164,55 @@ pub struct Covers {
     /// 重ならない。`f64` のビット列)。文字層ではこの範囲の中だけ、背景ではこの範囲の外だけを描く
     /// (範囲の内外で二重に掛けない)
     pub draw_clips: std::collections::HashMap<(StreamKey, usize), Vec<[u64; 8]>>,
+    /// 文字層で、覆いを文字の字形の形に絞る指定 (パスの塗り・線の命令の通し番号 → パス。`ops` と同じ数え方)。
+    /// 背景には覆いを全て焼き込んだうえで、文字層の覆いを字形でクリップして重ねる (二重掛けを避ける)
+    pub glyph_ops: std::collections::HashMap<(StreamKey, usize), ClipPathSegs>,
+    /// 同じく `Do` 命令の通し番号 → パス (画像の 1 回の描画・Form の覆い)
+    pub glyph_dos: std::collections::HashMap<(StreamKey, usize), ClipPathSegs>,
+}
+
+/// クリップのパス。1 要素は (演算子 `m` `l` `c` `h`, 座標 (f64 のビット列。使わない所は 0))。
+/// ストリームのユーザー空間。`Covers` が `Eq` を保つため、実数はビット列で持つ
+pub type ClipPathSegs = Vec<(u8, [u64; 6])>;
+
+/// クリップのパスの 1 要素を作る (`v` は演算子に必要な座標。`h` は空)
+pub fn clip_seg(op: u8, v: &[f64]) -> (u8, [u64; 6]) {
+    let mut a = [0u64; 6];
+    for (d, x) in a.iter_mut().zip(v.iter()) {
+        *d = x.to_bits();
+    }
+    (op, a)
+}
+
+/// 覆いの描画箇所 (文字層で字形クリップを掛ける位置)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipSite {
+    /// true: `Do` 命令 (画像の 1 回の描画・Form の覆い)。false: パスの塗り・線の命令
+    pub is_do: bool,
+    pub stream: StreamKey,
+    /// ストリーム内の通し番号 (`is_do` に応じて `Do` / 塗り命令を数える)
+    pub index: usize,
+    /// ページ座標 → その箇所でのストリームのユーザー空間
+    pub to_local: [f64; 6],
+}
+
+/// クリップのパスを、`m l c h` の命令列にする
+fn clip_path_ops(segs: &ClipPathSegs) -> Vec<Operation> {
+    let n = |b: u64| Object::Real(f64::from_bits(b) as f32);
+    let mut out = Vec::with_capacity(segs.len());
+    for (op, v) in segs {
+        match *op {
+            b'm' => out.push(Operation::new("m", vec![n(v[0]), n(v[1])])),
+            b'l' => out.push(Operation::new("l", vec![n(v[0]), n(v[1])])),
+            b'c' => out.push(Operation::new(
+                "c",
+                vec![n(v[0]), n(v[1]), n(v[2]), n(v[3]), n(v[4]), n(v[5])],
+            )),
+            b'h' => out.push(Operation::new("h", vec![])),
+            _ => {}
+        }
+    }
+    out
 }
 
 impl Covers {
@@ -202,6 +251,24 @@ impl Covers {
         }
     }
 
+    /// 覆いの描画箇所 `site` を、字形のパス `segs` に絞る (文字層のみ)。空のパスは無視する
+    pub fn set_glyph_clip(&mut self, site: &ClipSite, segs: ClipPathSegs) {
+        if segs.is_empty() {
+            return;
+        }
+        let m = if site.is_do {
+            &mut self.glyph_dos
+        } else {
+            &mut self.glyph_ops
+        };
+        m.insert((site.stream, site.index), segs);
+    }
+
+    /// 字形クリップの指定があるか
+    pub fn has_glyph_clips(&self) -> bool {
+        !self.glyph_ops.is_empty() || !self.glyph_dos.is_empty()
+    }
+
     pub fn contains(&self, k: &CoverKey) -> bool {
         match k {
             CoverKey::Obj(id) => self.objs.contains(id),
@@ -231,6 +298,11 @@ struct OpCtx<'a> {
     do_ord: usize,
     /// 描画を範囲に絞る指定 (`Covers::draw_clips`)
     clips: Option<&'a std::collections::HashMap<(StreamKey, usize), Vec<[u64; 8]>>>,
+    /// 字形クリップ (`Covers::glyph_ops` / `glyph_dos`) と、このストリームの識別子
+    glyph: Option<(&'a Covers, StreamKey)>,
+    /// 直前に数えた塗り命令・`Do` 命令の字形クリップ (`take_glyph_*` で取り出す)
+    cur_glyph_paint: Option<&'a ClipPathSegs>,
+    cur_glyph_do: Option<&'a ClipPathSegs>,
 }
 
 impl<'a> OpCtx<'a> {
@@ -241,6 +313,9 @@ impl<'a> OpCtx<'a> {
             draws: None,
             do_ord: 0,
             clips: None,
+            glyph: None,
+            cur_glyph_paint: None,
+            cur_glyph_do: None,
         }
     }
 
@@ -251,6 +326,11 @@ impl<'a> OpCtx<'a> {
             draws: Some((&covers.draws, key)),
             do_ord: 0,
             clips: Some(&covers.draw_clips),
+            glyph: covers
+                .has_glyph_clips()
+                .then_some((covers, key)),
+            cur_glyph_paint: None,
+            cur_glyph_do: None,
         }
     }
 
@@ -267,6 +347,9 @@ impl<'a> OpCtx<'a> {
     fn next_do(&mut self) -> (bool, Vec<[f64; 8]>) {
         let i = self.do_ord;
         self.do_ord += 1;
+        self.cur_glyph_do = self
+            .glyph
+            .and_then(|(c, key)| c.glyph_dos.get(&(key, i)));
         let Some((set, key)) = self.draws else {
             return (false, Vec::new());
         };
@@ -285,7 +368,24 @@ impl<'a> OpCtx<'a> {
     fn next_paint_kept(&mut self) -> bool {
         let i = self.ord;
         self.ord += 1;
-        self.keep.is_some_and(|(set, key)| set.contains(&(key, i)))
+        let kept = self.keep.is_some_and(|(set, key)| set.contains(&(key, i)));
+        self.cur_glyph_paint = if kept {
+            self.glyph
+                .and_then(|(c, key)| c.glyph_ops.get(&(key, i)))
+        } else {
+            None
+        };
+        kept
+    }
+
+    /// 直前の `next_paint_kept` が数えた塗り命令の字形クリップ
+    fn take_glyph_paint(&mut self) -> Option<&'a ClipPathSegs> {
+        self.cur_glyph_paint.take()
+    }
+
+    /// 直前の `next_do` が数えた `Do` 命令の字形クリップ
+    fn take_glyph_do(&mut self) -> Option<&'a ClipPathSegs> {
+        self.cur_glyph_do.take()
     }
 }
 
@@ -1099,11 +1199,27 @@ fn transform_chunk(
                 "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" => {
                     // 覆いにしたパスの塗り・線は、そのまま残す (文字との描画順を保つ)
                     if op.operator != "n" && ctx.next_paint_kept() {
+                        // 字形クリップがあれば、覆いを字形の形に絞る (`q` ... `Q` で囲む)。
+                        // パスにクリップ (W) が付いているときは、`Q` でクリップが戻ってしまうので絞らない
+                        let glyph = match pending_clip {
+                            None => ctx.take_glyph_paint(),
+                            Some(_) => None,
+                        };
+                        if let Some(g) = glyph {
+                            ops.push(Operation::new("q", vec![]));
+                            ops.extend(clip_path_ops(g));
+                            ops.push(Operation::new("W", vec![]));
+                            ops.push(Operation::new("n", vec![]));
+                        }
                         ops.append(&mut path_buf);
                         if let Some(clip) = pending_clip.take() {
                             ops.push(clip);
                         }
                         ops.push(op);
+                        if glyph.is_some() {
+                            ops.push(Operation::new("Q", vec![]));
+                            c.paints += 1; // 内容が変わったことを知らせる
+                        }
                     } else {
                         if op.operator != "n" {
                             c.paints += 1;
@@ -1122,16 +1238,24 @@ fn transform_chunk(
                 // XObject: 画像は除去、Form は残す (中身も別途加工する)。判別できなければ Err
                 "Do" => {
                     let (kept, clip) = ctx.next_do();
+                    let glyph = ctx.take_glyph_do();
                     let name = op.operands.first().and_then(|o| o.as_name().ok());
                     match name.and_then(|n| kinds.get(n)) {
                         // 覆いにした画像の 1 回の描画は、そのまま残す (文字との描画順を保つ)。
-                        // 範囲に絞った覆いは、範囲の中だけを描く
+                        // 範囲に絞った覆いは、範囲の中だけを描く。字形クリップがあれば、さらに字形の形に絞る
                         Some(XKind::Image) if kept => {
-                            if !clip.is_empty() {
+                            if !clip.is_empty() || glyph.is_some() {
                                 ops.push(Operation::new("q", vec![]));
-                                ops.extend(quads_path_ops(&clip));
-                                ops.push(Operation::new("W", vec![]));
-                                ops.push(Operation::new("n", vec![]));
+                                if !clip.is_empty() {
+                                    ops.extend(quads_path_ops(&clip));
+                                    ops.push(Operation::new("W", vec![]));
+                                    ops.push(Operation::new("n", vec![]));
+                                }
+                                if let Some(g) = glyph {
+                                    ops.extend(clip_path_ops(g));
+                                    ops.push(Operation::new("W", vec![]));
+                                    ops.push(Operation::new("n", vec![]));
+                                }
                                 ops.push(op);
                                 ops.push(Operation::new("Q", vec![]));
                                 c.paints += 1; // 内容が変わったことを知らせる
@@ -1140,6 +1264,18 @@ fn transform_chunk(
                             }
                         }
                         Some(XKind::Image) => c.images += 1,
+                        // 覆いにした Form (オブジェクト全体) は、字形クリップがあれば字形の形に絞って残す
+                        Some(XKind::Cover) if glyph.is_some() => {
+                            ops.push(Operation::new("q", vec![]));
+                            if let Some(g) = glyph {
+                                ops.extend(clip_path_ops(g));
+                            }
+                            ops.push(Operation::new("W", vec![]));
+                            ops.push(Operation::new("n", vec![]));
+                            ops.push(op);
+                            ops.push(Operation::new("Q", vec![]));
+                            c.paints += 1; // 内容が変わったことを知らせる
+                        }
                         Some(XKind::Form) | Some(XKind::Cover) => ops.push(op),
                         _ => return Err("Do of an unknown XObject".into()),
                     }
@@ -1300,6 +1436,9 @@ pub struct CoverCandidate {
     /// 描画を範囲に絞る (`Covers::set_clip`) ために使う。求められない・そのストリームを複数回たどる
     /// (範囲が他の描画に合わない) ときは None
     pub to_local: Option<[f64; 6]>,
+    /// 文字層で覆いを字形の形に絞れる描画箇所 (その箇所を 1 度だけたどるストリームの中のもの)。
+    /// 同じ覆いを複数回描いていれば、描いた箇所すべて。`Covers::set_glyph_clip` に渡す
+    pub sites: Vec<ClipSite>,
 }
 
 type Mat = [f64; 6];
@@ -1423,6 +1562,16 @@ pub fn page_geom(doc: &Document, page_id: ObjectId) -> Option<[f64; 4]> {
 
 /// 覆いの候補を、描画順に返す (重複なし)。解析できないページは空を返す。
 pub fn find_cover_candidates(doc: &Document, page_id: ObjectId) -> Vec<CoverCandidate> {
+    find_cover_candidates_ex(doc, page_id).0
+}
+
+/// `find_cover_candidates` に、ページから (入れ子の Form を含めて) たどった Form XObject ごとの `Do` の回数を
+/// 加えたもの。覆いを背景へ焼き込んだうえで文字層で字形クリップを掛ける方式は、覆いの描画箇所すべてに
+/// クリップを掛けられるときだけ使えるので、その判定 (箇所の数が合うか) に使う。
+pub fn find_cover_candidates_ex(
+    doc: &Document,
+    page_id: ObjectId,
+) -> (Vec<CoverCandidate>, HashMap<ObjectId, usize>) {
     let mut bytes: Vec<u8> = Vec::new();
     for sid in doc.get_page_contents(page_id) {
         if let Ok(Object::Stream(st)) = doc.get_object(sid) {
@@ -1431,7 +1580,7 @@ pub fn find_cover_candidates(doc: &Document, page_id: ObjectId) -> Vec<CoverCand
                     bytes.extend_from_slice(&b);
                     bytes.push(b'\n');
                 }
-                Err(_) => return Vec::new(),
+                Err(_) => return (Vec::new(), HashMap::new()),
             }
         }
     }
@@ -1442,19 +1591,32 @@ pub fn find_cover_candidates(doc: &Document, page_id: ObjectId) -> Vec<CoverCand
         first_text: None,
         cands: Vec::new(),
         visits: HashMap::new(),
+        form_uses: HashMap::new(),
     };
     w.walk(&bytes, &res, 1.0, IDENTITY, StreamKey::Page(page_id), 0);
     let mut out: Vec<CoverCandidate> = Vec::new();
     let Some(first) = w.first_text else {
-        return out;
+        return (out, w.form_uses);
     };
     for c in w.cands.iter().filter(|c| c.at > first) {
+        // 字形クリップを掛けられる箇所: そのストリームを 1 度だけたどったものだけ
+        // (同じ Form を複数回たどると、箇所ごとに変換が違い、1 つのパスでは合わない)
+        let site: Option<ClipSite> = c.site.and_then(|(is_do, stream, index, to_local)| {
+            (w.visits.get(&stream).copied().unwrap_or(0) == 1).then_some(ClipSite {
+                is_do,
+                stream,
+                index,
+                to_local,
+            })
+        });
         match out.iter_mut().find(|o| o.key == c.key) {
             Some(o) => {
                 o.bbox = bbox_union(o.bbox, c.bbox);
                 o.translucent |= c.translucent;
+                o.sites.extend(site);
             }
             None => out.push(CoverCandidate {
+                sites: site.into_iter().collect(),
                 key: c.key,
                 bbox: c.bbox,
                 raster: c.raster,
@@ -1467,7 +1629,7 @@ pub fn find_cover_candidates(doc: &Document, page_id: ObjectId) -> Vec<CoverCand
             }),
         }
     }
-    out
+    (out, w.form_uses)
 }
 
 /// `find_cover_candidates` の、画像・Form (オブジェクト) の候補の ID だけ版
@@ -1487,6 +1649,8 @@ struct RawCand {
     raster: bool,
     translucent: bool,
     to_local: Option<Mat>,
+    /// 字形クリップを掛ける箇所 (`is_do`, ストリーム, 通し番号) と、その箇所での、ページ座標 → ユーザー空間
+    site: Option<(bool, StreamKey, usize, Mat)>,
     /// 描画順の時刻 (文字の描画・覆いの描画ごとに進む)
     at: usize,
 }
@@ -1498,6 +1662,8 @@ struct CoverWalk<'a> {
     cands: Vec<RawCand>,
     /// ストリームごとの、たどった回数 (同じ Form を複数回描く場合の検出用)
     visits: HashMap<StreamKey, usize>,
+    /// Form XObject ごとの、`Do` で描かれた回数 (覆いにならない Form も数える)
+    form_uses: HashMap<ObjectId, usize>,
 }
 
 impl CoverWalk<'_> {
@@ -1589,6 +1755,7 @@ impl CoverWalk<'_> {
                         raster: false,
                         translucent: cur < 0.999,
                         to_local: None,
+                        site: mat_inv(&ctm).map(|inv| (false, key, i, inv)),
                         at: self.clock,
                     });
                 }
@@ -1618,11 +1785,13 @@ impl CoverWalk<'_> {
                                 raster: true,
                                 translucent: cur < 0.999,
                                 to_local: mat_inv(&ctm),
+                                site: mat_inv(&ctm).map(|inv| (true, key, do_i, inv)),
                                 at: self.clock,
                             });
                         }
                     }
                     Some(b"Form") => {
+                        *self.form_uses.entry(id).or_insert(0) += 1;
                         let fm = numbers(doc, st.dict.get(b"Matrix").ok(), 6)
                             .map(|v| [v[0], v[1], v[2], v[3], v[4], v[5]])
                             .unwrap_or(IDENTITY);
@@ -1642,6 +1811,7 @@ impl CoverWalk<'_> {
                                 raster: info.mask_image && !info.curves,
                                 translucent: cur < 0.999,
                                 to_local: None,
+                                site: mat_inv(&ctm).map(|inv| (true, key, do_i, inv)),
                                 at: self.clock,
                             });
                             return;
@@ -2811,5 +2981,89 @@ mod tests {
             o => panic!("unexpected {o:?}"),
         }
         assert_eq!(back[2].operands[0].as_str().unwrap(), b"plain (ok)");
+    }
+
+    /// 字形クリップのパス (四角形 1 つ: `0 0 m 5 0 l 5 5 l 0 5 l h`)
+    fn glyph_square() -> ClipPathSegs {
+        vec![
+            clip_seg(b'm', &[0.0, 0.0]),
+            clip_seg(b'l', &[5.0, 0.0]),
+            clip_seg(b'l', &[5.0, 5.0]),
+            clip_seg(b'l', &[0.0, 5.0]),
+            clip_seg(b'h', &[]),
+        ]
+    }
+
+    #[test]
+    fn cover_form_do_is_clipped_to_the_glyph_path_in_text_only() {
+        let (mut doc, page) = cover_doc(
+            "1 0 0 rg 0 0 50 50 re f",
+            "BT /F1 12 Tf (a) Tj ET q /G1 gs /Fm1 Do Q",
+        );
+        let cands = find_cover_candidates(&doc, page);
+        assert_eq!(cands.len(), 1);
+        // ページの内容ストリームは 1 度だけたどるので、描画箇所が求まる
+        assert_eq!(cands[0].sites.len(), 1);
+        let site = cands[0].sites[0];
+        assert!(site.is_do);
+        assert_eq!(site.index, 0);
+        let mut covers = Covers::from_keys([cands[0].key]);
+        covers.set_glyph_clip(&site, glyph_square());
+        transform_covers(&mut doc, Mode::TextOnly, &covers).unwrap();
+        let txt = page_text(&doc, page);
+        // 覆いの `Do` が、字形のパスのクリップ (W n) の中に入る
+        let w = txt.find("W").expect(&txt);
+        let d = txt.find("Do").expect(&txt);
+        assert!(w < d, "{txt}");
+        assert!(txt.contains("5 5 l") || txt.contains("5 5 "), "{txt}");
+        assert!(txt.contains("Tj"), "{txt}");
+    }
+
+    #[test]
+    fn kept_path_paint_is_clipped_to_the_glyph_path_in_text_only() {
+        let (mut doc, page) = path_doc("BT /F1 12 Tf (a) Tj ET 1 0 0 rg 0 0 m 10 0 l 5 9 l h f");
+        let cands = find_cover_candidates(&doc, page);
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0].sites.len(), 1);
+        let site = cands[0].sites[0];
+        assert!(!site.is_do);
+        let mut covers = Covers::from_keys([cands[0].key]);
+        covers.set_glyph_clip(&site, glyph_square());
+        transform_covers(&mut doc, Mode::TextOnly, &covers).unwrap();
+        let txt = page_text(&doc, page);
+        // q <字形のパス> W n <元のパス> f Q の順
+        let q = txt.find('q').expect(&txt);
+        let w = txt.find('W').expect(&txt);
+        let m = txt.find("10 0 l").expect(&txt);
+        let f = txt.rfind('f').expect(&txt);
+        assert!(q < w && w < m && m < f, "{txt}");
+        assert!(txt.trim_end().ends_with('Q'), "{txt}");
+    }
+
+    #[test]
+    fn glyph_clip_is_ignored_for_covers_without_a_site() {
+        let (mut doc, page) = cover_doc(
+            "1 0 0 rg 0 0 50 50 re f",
+            "BT /F1 12 Tf (a) Tj ET q /G1 gs /Fm1 Do Q",
+        );
+        let cands = find_cover_candidates(&doc, page);
+        let covers = Covers::from_keys([cands[0].key]);
+        assert!(!covers.has_glyph_clips());
+        transform_covers(&mut doc, Mode::TextOnly, &covers).unwrap();
+        let txt = page_text(&doc, page);
+        assert!(!txt.contains('W'), "{txt}");
+    }
+
+    #[test]
+    fn form_do_counts_include_covers_and_plain_forms() {
+        let (doc, page) = cover_doc(
+            "1 0 0 rg 0 0 50 50 re f",
+            "BT /F1 12 Tf (a) Tj ET q /G1 gs /Fm1 Do Q q /G1 gs /Fm1 Do Q",
+        );
+        let (cands, uses) = find_cover_candidates_ex(&doc, page);
+        assert_eq!(cands.len(), 1);
+        // 同じ覆いを 2 回描く: 描画箇所は 2 つ、`Do` の回数も 2
+        assert_eq!(cands[0].sites.len(), 2);
+        assert_eq!(uses.values().copied().sum::<usize>(), 2);
     }
 }

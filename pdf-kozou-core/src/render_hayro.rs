@@ -1360,11 +1360,20 @@ pub fn keep_text_pdf(
             .collect(),
         _ => (1..=n_doc).collect(),
     };
-    let (cover_set, plain_nts, patch_zones, seam_zones, bake_by_page) =
-        plan_cover_layers(&doc, &data, &selected_pre, dpi_f, &settings);
+    let bake_all = crate::keeptext_mode::hayro_bake_all();
+    let CoverPlan {
+        covers: cover_set,
+        bg_covers,
+        nts: plain_nts,
+        patch_zones,
+        seam_zones,
+        bake_pixels: bake_by_page,
+        n_glyph,
+    } = plan_cover_layers(&doc, &data, &selected_pre, dpi_f, &settings, bake_all);
     let tstats = content_filter::transform_covers(&mut doc, Mode::TextOnly, &cover_set)?;
-    // 2) 背景 (テキストと覆いを除いた複製を hayro で描く)
-    let (no_text, _) = content_filter::remove_text_bytes_covers(&data, &cover_set)?;
+    // 2) 背景 (テキストと覆いを除いた複製を hayro で描く)。新方式で字形クリップを付けた覆いは、
+    //    背景から外さず、そのまま焼き込む (文字層の覆いは字形の形に絞って重ねる)
+    let (no_text, _) = content_filter::remove_text_bytes_covers(&data, &bg_covers)?;
     let nt_pdf = Pdf::new(no_text).map_err(|e| format!("hayro load: {e:?}"))?;
     let nt_pages = nt_pdf.pages();
     let lo_pages = doc.get_pages();
@@ -1550,11 +1559,13 @@ pub fn keep_text_pdf(
     doc.compress();
     doc.save(output).map_err(|e| format!("save: {e}"))?;
     eprintln!(
-        "[render] keep-text: {} page(s); text layer: {} paint op(s) neutralized, {} image op(s) removed; vector cover form(s): {}; cover patches: {}",
+        "[render] keep-text: {} page(s); text layer: {} paint op(s) neutralized, {} image op(s) removed; vector cover form(s): {} ({} baked into the background + glyph-clipped, {}); cover patches: {}",
         selected.len(),
         tstats.neutralized_paints,
         tstats.removed_images,
         cover_set.len(),
+        n_glyph,
+        if bake_all { "bake+glyph clip" } else { "separate text layer" },
         n_patches
     );
     Ok(())
@@ -1638,6 +1649,27 @@ fn covers_with_clips(
     set
 }
 
+/// `plan_cover_layers` の結果
+struct CoverPlan {
+    /// 文字層へ残す覆い (字形クリップの指定を含む)
+    covers: crate::content_filter::Covers,
+    /// 背景 (文字を除いた描画) から取り除く覆い。字形クリップを付けた覆い (背景へ焼き込む) を除いた残り
+    bg_covers: crate::content_filter::Covers,
+    /// 層分割するページ → そのページの「文字だけを除いた描画」(等倍 RGB8)
+    nts: HashMap<i32, Vec<u8>>,
+    /// ページ → 隠し直しパッチを置いてよい範囲 (画素座標の矩形)
+    patch_zones: HashMap<i32, Vec<[f64; 4]>>,
+    /// ページ → 覆いを文字層へ残した範囲 (境目を隠す帯用。背景から外した覆いの分だけ)
+    seam_zones: HashMap<i32, Vec<[f64; 4]>>,
+    /// ページ → 背景へ焼き込む不透明な画素 (背景から外した覆いの分だけ)
+    bake_pixels: HashMap<i32, Vec<u32>>,
+    /// 字形クリップを付けた覆いの数
+    n_glyph: usize,
+}
+
+/// 字形クリップのため、覆いの外接矩形のまわり何画素までの字形を集めるか
+const GLYPH_NEAR_PAD_PX: f64 = 2.0;
+
 /// 覆い (元の画像・Form・パスの塗り。content_filter::find_cover_candidates) のうち、背景に焼かず
 /// 元のまま文字層に残すものと、そのページを決める。
 ///
@@ -1666,19 +1698,18 @@ fn covers_with_clips(
 ///    外接矩形に含む覆いを外して再検証する (食い違いを含む覆いが無ければ、最も早く描かれた覆いを外す)。
 ///    外した覆いが文字を隠していたページは、隠し直しパッチの対象にする。
 /// 判定できない (描画・変換に失敗した、回転ページなど) ページは対象にしない。
+///
+/// `bake_all` (新方式): 文字層へ残す覆いのうち、文字の字形の形にクリップできるものは、背景へも全て焼き込む
+/// (背景から外さない)。文字層の覆いは字形の形に絞って重ねるので、二重に掛かる画素ができない。覆いを外しても
+/// 覆いの下の顔などが背景に残らない。字形に絞れない覆いは、従来どおり背景から外して文字層へ残す。
 fn plan_cover_layers(
     doc: &lopdf::Document,
     data: &[u8],
     selected: &[i32],
     dpi: f32,
     settings: &InterpreterSettings,
-) -> (
-    crate::content_filter::Covers,
-    HashMap<i32, Vec<u8>>,
-    HashMap<i32, Vec<[f64; 4]>>,
-    HashMap<i32, Vec<[f64; 4]>>,
-    HashMap<i32, Vec<u32>>,
-) {
+    bake_all: bool,
+) -> CoverPlan {
     use crate::content_filter::{self, CoverKey, Covers};
     use crate::cover_patch::{
         HUG_DEEP_MAX_PCT, HUG_MAX_DEPTH_PX, HUG_MIN_PX, HUG_RADIUS_PX, LAYER_MIN_OVERLAP,
@@ -1699,25 +1730,30 @@ fn plan_cover_layers(
     // 画像の描画の外接矩形に対する、不透明な画素の割合がこれより小さければ、柔らかい光の画像とみなす
     const SOFT_DRAW_OPAQUE_MAX: f64 = 0.15;
 
-    let none = || {
-        (
-            Covers::default(),
-            HashMap::new(),
-            HashMap::new(),
-            HashMap::new(),
-            HashMap::new(),
-        )
+    let none = || CoverPlan {
+        covers: Covers::default(),
+        bg_covers: Covers::default(),
+        nts: HashMap::new(),
+        patch_zones: HashMap::new(),
+        seam_zones: HashMap::new(),
+        bake_pixels: HashMap::new(),
+        n_glyph: 0,
     };
     let lo_pages = doc.get_pages();
     let mut cands: Vec<(i32, [f64; 4], Vec<content_filter::CoverCandidate>)> = Vec::new();
+    // 選んだページ全体での、Form XObject ごとの `Do` の回数 (字形クリップを掛けられる覆いかの判定に使う)
+    let mut form_uses: HashMap<lopdf::ObjectId, usize> = HashMap::new();
     for &pno in selected {
         let Some(&pid) = lo_pages.get(&(pno as u32)) else {
             continue;
         };
+        let (found, uses) = content_filter::find_cover_candidates_ex(doc, pid);
+        for (id, n) in uses {
+            *form_uses.entry(id).or_insert(0) += n;
+        }
         let Some(geom) = content_filter::page_geom(doc, pid) else {
             continue;
         };
-        let found = content_filter::find_cover_candidates(doc, pid);
         if !found.is_empty() {
             cands.push((pno, geom, found));
         }
@@ -1761,6 +1797,12 @@ fn plan_cover_layers(
     // 覆いを背景から外すと、覆いの下の写真 (顔) が背景一枚画像にそのまま残るので、この画素だけは
     // 背景へ焼き込む (不透明な画素は、同じ覆いを重ねても見え方が変わらない)
     let mut bake_pixels_by_page: HashMap<i32, Vec<u32>> = HashMap::new();
+    // 新方式 (bake_all): 覆いごとの、字形クリップを掛ける箇所とパス。背景から外す覆い (従来方式) の
+    // 境目の帯・不透明な画素の焼き込みは、最後に、字形クリップを付けなかった覆いの分だけ集める
+    let mut glyph_sites: HashMap<CoverKey, Vec<(content_filter::ClipSite, content_filter::ClipPathSegs)>> =
+        HashMap::new();
+    let mut seam_by_key: Vec<(i32, CoverKey, Vec<[f64; 4]>)> = Vec::new();
+    let mut bake_by_key: Vec<(i32, CoverKey, Vec<u32>)> = Vec::new();
     for (pno, geom, found) in cands {
         let idx = (pno - 1) as usize;
         let (Some(pp), Some(fp), Some(wp), Some(bp)) = (
@@ -1978,6 +2020,8 @@ fn plan_cover_layers(
         //    ほとんどが文字の中身の近くにある、パスの塗り・線は、元の命令のまま文字層に残す (文字より
         //    前に描かれていれば、文字の下に残る)。背景の画像からは除く
         let mut n_decor = 0usize;
+        // 文字の縁取りの図形 (文字の一部として、背景へは焼かない覆い)。字形クリップの対象にしない
+        let mut decor_keys: HashSet<CoverKey> = HashSet::new();
         if !pre.is_empty() {
             let confirmed: HashSet<CoverKey> = k.iter().map(|(key, _, _, _)| *key).collect();
             let core_near = dilate(&core, tw as usize, th as usize, HUG_RADIUS_PX);
@@ -2030,6 +2074,7 @@ fn plan_cover_layers(
                     // 文字の縁取りは文字の一部として扱い、背景へは焼かない (焼くと、拡大したときに
                     // 文字の縁が滲む)。ベクターのまま文字層に残す
                     k.push((c.key, r, Vec::new(), Vec::new()));
+                    decor_keys.insert(c.key);
                     n_decor += 1;
                 }
             }
@@ -2342,13 +2387,59 @@ fn plan_cover_layers(
         if accepted {
             for (key, _, _, _) in &k {
                 if let Some(z) = clip_px.get(key) {
-                    seam_zones.entry(pno).or_default().extend(z.iter().copied());
+                    seam_by_key.push((pno, *key, z.clone()));
                 }
                 if let Some(px) = bake_px.get(key) {
-                    bake_pixels_by_page
-                        .entry(pno)
-                        .or_default()
-                        .extend(px.iter().copied());
+                    bake_by_key.push((pno, *key, px.clone()));
+                }
+            }
+            // 新方式: 文字層の覆いを、近くの文字の字形の形に絞るパスを作る
+            if bake_all {
+                let mut glyphs: Option<crate::glyph_outline_hayro::PageGlyphs> = None;
+                let page_to_px_inv = hayro::kurbo::Affine::new([
+                    1.0 / sx,
+                    0.0,
+                    0.0,
+                    -1.0 / sy,
+                    geom[0],
+                    geom[3],
+                ]);
+                for (key, r, _, _) in &k {
+                    if decor_keys.contains(key) {
+                        continue;
+                    }
+                    let Some(c) = found.iter().find(|c| c.key == *key) else {
+                        continue;
+                    };
+                    // 同じ Form ストリームを複数回たどる (描画箇所ごとに変換が違う) 覆いは、1 つのパスでは合わない
+                    let stream_once = c.sites.iter().all(|st| match st.stream {
+                        content_filter::StreamKey::Form(f) => form_uses.get(&f) == Some(&1),
+                        content_filter::StreamKey::Page(_) => true,
+                    });
+                    if c.sites.is_empty() || !stream_once {
+                        continue;
+                    }
+                    let g = glyphs.get_or_insert_with(|| {
+                        crate::glyph_outline_hayro::collect_page_glyphs(fp, settings, tw, th)
+                    });
+                    let near = g.near(*r, GLYPH_NEAR_PAD_PX);
+                    if near.is_empty() {
+                        continue;
+                    }
+                    let mut per_site = Vec::with_capacity(c.sites.len());
+                    for site in &c.sites {
+                        let px_to_local =
+                            hayro::kurbo::Affine::new(site.to_local) * page_to_px_inv;
+                        let segs = crate::glyph_outline_hayro::clip_segs(&near, px_to_local);
+                        if segs.is_empty() {
+                            per_site.clear();
+                            break;
+                        }
+                        per_site.push((*site, segs));
+                    }
+                    if !per_site.is_empty() {
+                        glyph_sites.entry(*key).or_default().extend(per_site);
+                    }
                 }
             }
             keep.extend(k.iter().map(|(key, _, clip, _)| (*key, clip.clone())));
@@ -2376,7 +2467,57 @@ fn plan_cover_layers(
     for (key, clip) in &finals {
         covers.set_clip(key, clip);
     }
-    (covers, nts, patch_zones, seam_zones, bake_pixels_by_page)
+    // 新方式: 描画箇所すべてに字形クリップを作れた覆いだけ、背景へ焼き込む (背景から外さない)。
+    // 覆いの Form (Obj) は、選んだページ全体での `Do` の回数と、クリップを作れた箇所の数が合うときだけ
+    // (他のページ・他の箇所で、クリップ無しで二重に描かれるのを防ぐ)
+    let mut glyph_keys: HashSet<CoverKey> = HashSet::new();
+    for (key, sites) in glyph_sites {
+        if !finals.iter().any(|(k, _)| *k == key) {
+            continue;
+        }
+        let complete = match key {
+            CoverKey::Obj(id) => form_uses.get(&id) == Some(&sites.len()),
+            _ => true,
+        };
+        if !complete {
+            continue;
+        }
+        for (site, segs) in sites {
+            covers.set_glyph_clip(&site, segs);
+        }
+        glyph_keys.insert(key);
+    }
+    let mut bg_covers = Covers::from_keys(
+        finals
+            .iter()
+            .map(|(k, _)| *k)
+            .filter(|k| !glyph_keys.contains(k)),
+    );
+    for (key, clip) in &finals {
+        if !glyph_keys.contains(key) {
+            bg_covers.set_clip(key, clip);
+        }
+    }
+    // 背景から外した覆いの分だけ、境目の帯と不透明な画素の焼き込みを使う
+    for (pno, key, z) in seam_by_key {
+        if !glyph_keys.contains(&key) {
+            seam_zones.entry(pno).or_default().extend(z);
+        }
+    }
+    for (pno, key, px) in bake_by_key {
+        if !glyph_keys.contains(&key) {
+            bake_pixels_by_page.entry(pno).or_default().extend(px);
+        }
+    }
+    CoverPlan {
+        covers,
+        bg_covers,
+        nts,
+        patch_zones,
+        seam_zones,
+        bake_pixels: bake_pixels_by_page,
+        n_glyph: glyph_keys.len(),
+    }
 }
 
 /// 元のページと出力ページ (背景 + ベクターのテキスト) を hayro で描き比べ、見え方が違う箇所に

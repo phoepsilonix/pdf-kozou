@@ -928,12 +928,15 @@
     "lopdf_desc": "Use lopdf only, never fall back to MuPDF (errors are reported). For testing"
   },
   "keeptext_mode": {
-    "title": "Keep-text cover layer",
-    "short": "Cover",
-    "classic": "Classic (image)",
-    "classic_desc": "Overlay the cover layer as an image above the text. The original method (default)",
-    "vector": "Vector (experimental)",
-    "vector_desc": "Overlay the cover layer as the original parts (images, shapes) above the text, so it stays sharp when zoomed in. Overlapping translucent images such as sparkles are also treated as covers, which reduces text-baking patches. Falls back to classic for what cannot be reproduced"
+    "title": "Keep-text type",
+    "mupdf_vector": "Vector (default)",
+    "mupdf_vector_desc": "Bake every cover into the single background image, and overlay the cover above the text as the original parts (images, shapes) clipped to the glyph shapes. Stays sharp when zoomed in, and nothing (e.g. faces) is left in the background if the cover is removed. Falls back to classic for what cannot be reproduced",
+    "mupdf_classic": "Classic (cover as image)",
+    "mupdf_classic_desc": "The original method: overlay the cover layer as an image above the text",
+    "hayro_vector": "Bake + glyph clip (default)",
+    "hayro_vector_desc": "Bake every cover that hides text into the single background image, and also overlay the same cover in the text layer as the original parts clipped to the glyph shapes. Nothing (e.g. faces) is left in the background if the cover is removed. Covers that cannot be clipped to glyphs use the classic method",
+    "hayro_classic": "Separate text layer (classic)",
+    "hayro_classic_desc": "The original method: remove covers that hide text from the background and keep them in the text layer in the original drawing order. Only the opaque pixels of the cover are baked into the background"
   },
   "gid_fix": {
     "title": "Fixes (GID-coded fonts, broken gradients)",

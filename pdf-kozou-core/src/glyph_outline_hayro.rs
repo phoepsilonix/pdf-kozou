@@ -1,0 +1,344 @@
+// Copyright (C) 2026 Masato TOYOSHIMA <phoepsilonix at gmail dot com>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// -------------------------------------------------------------------------
+
+// pdf-kozou-core/src/glyph_outline_hayro.rs
+// hayro でページを解釈して、文字の字形の輪郭 (画素座標) を集める。
+//
+// テキスト保持版 (render_hayro::keep_text_pdf) の「覆いを背景へ全て焼き込み、文字層の覆いを字形の形で
+// クリップして重ねる」方式 (MuPDF 実装 mupdf_safe.c の kozou_glyphclip_* と同じ考え方) のための部品。
+//
+// - 文字のインクは不透明なので、インクの画素は「覆い over インク」= 元の見た目になる。インク以外の画素は、
+//   背景に焼いた覆いがそのまま見える (二重に掛かる画素も、矩形の縁の境目もできない)。
+// - 字形の輪郭は、塗り (Fill) はアウトラインそのまま、縁取り (Stroke) は線幅の分ふくらませたもの。
+//   Type3 フォントは、字形の描画を流して、塗り・縁取り・画像 (単位正方形の範囲) の形を集める。
+// - 輪郭の向きは、すべて同じ向き (面積が正) にそろえる。クリップは nonzero の和集合として使うので、
+//   向きが逆の輪郭が重なると、巻き数が打ち消し合って穴があくため。
+
+use hayro::hayro_interpret::font::{Glyph, GlyphRun};
+use hayro::hayro_interpret::hayro_syntax::page::Page;
+use hayro::hayro_interpret::{
+    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+    InterpreterCache, InterpreterSettings, SoftMask, StrokeProps, TransformExt, interpret_page,
+};
+use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Stroke, StrokeOpts};
+
+use crate::content_filter::{ClipPathSegs, clip_seg};
+
+/// 1 つの字形 (または Type3 の 1 つの塗り・縁取り・画像) の輪郭。画素座標 (左上原点・Y 下向き)
+pub struct GlyphShape {
+    /// 外接矩形 `[x0, y0, x1, y1]` (画素)
+    pub bbox: [f64; 4],
+    /// 輪郭 (面積が正の向きにそろえてある)
+    pub path: BezPath,
+}
+
+/// ページの字形の輪郭の集まり
+pub struct PageGlyphs {
+    pub shapes: Vec<GlyphShape>,
+}
+
+/// 字形クリップの基本のふくらみ (画素)。クリップの縁と、文字層の文字のレンダリングの、わずかな
+/// 食い違いを吸収する (MuPDF 実装と同じ 0.25 画素。周囲 8 方向 + そのまま = 9 つを重ねる)
+pub const GLYPH_GROW_PX: f64 = 0.25;
+
+/// 1 つの覆いのクリップのパスに入れてよい要素の数の上限 (これを超えるときは、字形クリップをやめる)
+pub const MAX_CLIP_SEGS: usize = 400_000;
+
+struct Collector {
+    shapes: Vec<GlyphShape>,
+    /// Type3 の字形を流している間だけ true (その間の塗り・縁取り・画像を、字形の形として集める)
+    in_t3: bool,
+}
+
+impl Collector {
+    fn push_path(&mut self, mut path: BezPath) {
+        if path.elements().is_empty() {
+            return;
+        }
+        let bb = path.bounding_box();
+        if !(bb.x0.is_finite() && bb.y0.is_finite() && bb.x1.is_finite() && bb.y1.is_finite()) {
+            return;
+        }
+        // 向きをそろえる (面積が負なら反転)
+        if path.area() < 0.0 {
+            path = path.reverse_subpaths();
+        }
+        self.shapes.push(GlyphShape {
+            bbox: [bb.x0, bb.y0, bb.x1, bb.y1],
+            path,
+        });
+    }
+
+    /// `user` (ユーザー空間の輪郭) を、`tf` (ユーザー空間 → 画素) で、`mode` に従って集める
+    fn push_drawn(&mut self, user: &BezPath, tf: Affine, mode: &DrawMode) {
+        match mode {
+            DrawMode::Fill(_) => self.push_path(tf * user.clone()),
+            DrawMode::Stroke(s) => self.push_stroked(user, tf, s),
+            DrawMode::FillAndStroke(_, s) => {
+                self.push_path(tf * user.clone());
+                self.push_stroked(user, tf, s);
+            }
+            DrawMode::Invisible => {}
+        }
+    }
+
+    /// 縁取りの形 (線幅の分ふくらませた輪郭) を集める
+    fn push_stroked(&mut self, user: &BezPath, tf: Affine, s: &StrokeProps) {
+        let width = f64::from(s.line_width);
+        if !(width.is_finite() && width > 0.0) {
+            return;
+        }
+        let k = tf.determinant().abs().sqrt().max(1e-6);
+        let style = Stroke::new(width);
+        let outline = hayro::kurbo::stroke(
+            user.elements().iter().copied(),
+            &style,
+            &StrokeOpts::default(),
+            0.2 / k,
+        );
+        self.push_path(tf * outline);
+    }
+}
+
+impl<'a> Device<'a> for Collector {
+    fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, draw_mode: &DrawMode) {
+        // ページの図形は集めない (字形の形だけが必要)。Type3 の字形の中の描画だけを集める
+        if self.in_t3 {
+            self.push_drawn(path, props.transform, draw_mode);
+        }
+    }
+
+    fn push_clip_path(&mut self, _: &ClipPath) {}
+
+    fn push_transparency_group(
+        &mut self,
+        _: f32,
+        _: Option<SoftMask<'a>>,
+        _: BlendMode,
+        _: bool,
+        _: bool,
+    ) {
+    }
+
+    fn draw_glyph_run(
+        &mut self,
+        glyph_run: &GlyphRun<'_, 'a>,
+        props: DrawProps<'a>,
+        draw_mode: &DrawMode,
+    ) {
+        // Type3 の字形の中の文字は、集めない
+        if self.in_t3 || matches!(draw_mode, DrawMode::Invisible) {
+            return;
+        }
+        for glyph in glyph_run.glyphs() {
+            match &**glyph {
+                Glyph::Outline(outline) => {
+                    let user = glyph.transform() * outline.outline();
+                    self.push_drawn(&user, props.transform, draw_mode);
+                }
+                Glyph::Type3(t3) => {
+                    self.in_t3 = true;
+                    t3.interpret(self, props.transform, glyph.transform(), &props.paint);
+                    self.in_t3 = false;
+                }
+            }
+        }
+    }
+
+    fn draw_image(&mut self, _image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        // Type3 の画像マスク・画像の字形: 単位正方形の範囲
+        if self.in_t3 {
+            let r = Rect::new(0.0, 0.0, 1.0, 1.0);
+            self.push_path(props.transform * r.to_path(0.1));
+        }
+    }
+
+    fn pop_clip(&mut self) {}
+
+    fn pop_transparency_group(&mut self) {}
+}
+
+/// 原本のページ `page` の字形の輪郭を、`tw`×`th` 画素のページ画像と同じ座標 (左上原点) で集める。
+/// 描画 (`raster_rgb`) と同じ変換を使うので、描画の画素と位置が一致する。
+pub fn collect_page_glyphs<'a>(
+    page: &'a Page<'a>,
+    settings: &InterpreterSettings,
+    tw: u32,
+    th: u32,
+) -> PageGlyphs {
+    let (pw, ph) = page.render_dimensions();
+    let sx = f64::from(tw) / f64::from(pw);
+    let sy = f64::from(th) / f64::from(ph);
+    let transform = Affine::scale_non_uniform(sx, sy) * page.initial_transform(true).to_kurbo();
+    let cache = InterpreterCache::new();
+    let target = Rect::new(0.0, 0.0, f64::from(tw), f64::from(th));
+    let mut ctx = Context::new(
+        transform,
+        target,
+        &cache,
+        page.xref(),
+        settings.clone(),
+    );
+    let mut dev = Collector {
+        shapes: Vec::new(),
+        in_t3: false,
+    };
+    interpret_page(page, &mut ctx, &mut dev);
+    PageGlyphs { shapes: dev.shapes }
+}
+
+impl PageGlyphs {
+    /// 画素の矩形 `r` (`[x0, y0, x1, y1]`) を `pad` 画素広げた範囲に外接矩形が掛かる字形
+    pub fn near(&self, r: [f64; 4], pad: f64) -> Vec<&GlyphShape> {
+        self.shapes
+            .iter()
+            .filter(|s| {
+                !(s.bbox[2] < r[0] - pad
+                    || s.bbox[0] > r[2] + pad
+                    || s.bbox[3] < r[1] - pad
+                    || s.bbox[1] > r[3] + pad)
+            })
+            .collect()
+    }
+}
+
+/// 字形 `shapes` (画素座標) を、`px_to_local` (画素 → ストリームのユーザー空間) で写したクリップのパスにする。
+/// 字形を周囲 8 方向に `GLYPH_GROW_PX` ずつずらしたものと、そのままのものを重ねる (nonzero の和集合)。
+/// 要素の数が `MAX_CLIP_SEGS` を超えるとき、字形が無いときは、空を返す (字形クリップをやめる)。
+pub fn clip_segs(shapes: &[&GlyphShape], px_to_local: Affine) -> ClipPathSegs {
+    let g = GLYPH_GROW_PX;
+    let offsets: [(f64, f64); 9] = [
+        (0.0, 0.0),
+        (g, 0.0),
+        (-g, 0.0),
+        (0.0, g),
+        (0.0, -g),
+        (g, g),
+        (g, -g),
+        (-g, g),
+        (-g, -g),
+    ];
+    let mut out: ClipPathSegs = Vec::new();
+    for s in shapes {
+        for (dx, dy) in offsets {
+            let tf = px_to_local * Affine::translate((dx, dy));
+            let mut cur = Point::ORIGIN;
+            let mut start = Point::ORIGIN;
+            for el in s.path.elements() {
+                match *el {
+                    PathEl::MoveTo(p) => {
+                        let q = tf * p;
+                        out.push(clip_seg(b'm', &[q.x, q.y]));
+                        cur = p;
+                        start = p;
+                    }
+                    PathEl::LineTo(p) => {
+                        let q = tf * p;
+                        out.push(clip_seg(b'l', &[q.x, q.y]));
+                        cur = p;
+                    }
+                    PathEl::QuadTo(c, p) => {
+                        // 2 次曲線 → 3 次曲線
+                        let c1 = Point::new(
+                            cur.x + 2.0 / 3.0 * (c.x - cur.x),
+                            cur.y + 2.0 / 3.0 * (c.y - cur.y),
+                        );
+                        let c2 = Point::new(
+                            p.x + 2.0 / 3.0 * (c.x - p.x),
+                            p.y + 2.0 / 3.0 * (c.y - p.y),
+                        );
+                        let (a, b, q) = (tf * c1, tf * c2, tf * p);
+                        out.push(clip_seg(b'c', &[a.x, a.y, b.x, b.y, q.x, q.y]));
+                        cur = p;
+                    }
+                    PathEl::CurveTo(c1, c2, p) => {
+                        let (a, b, q) = (tf * c1, tf * c2, tf * p);
+                        out.push(clip_seg(b'c', &[a.x, a.y, b.x, b.y, q.x, q.y]));
+                        cur = p;
+                    }
+                    PathEl::ClosePath => {
+                        out.push(clip_seg(b'h', &[]));
+                        cur = start;
+                    }
+                }
+            }
+            if out.len() > MAX_CLIP_SEGS {
+                return Vec::new();
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> GlyphShape {
+        let mut p = BezPath::new();
+        p.move_to((x0, y0));
+        p.line_to((x1, y0));
+        p.line_to((x1, y1));
+        p.line_to((x0, y1));
+        p.close_path();
+        GlyphShape {
+            bbox: [x0, y0, x1, y1],
+            path: p,
+        }
+    }
+
+    #[test]
+    fn near_picks_shapes_in_the_padded_rect() {
+        let g = PageGlyphs {
+            shapes: vec![square(0.0, 0.0, 10.0, 10.0), square(100.0, 100.0, 110.0, 110.0)],
+        };
+        assert_eq!(g.near([5.0, 5.0, 20.0, 20.0], 0.0).len(), 1);
+        assert_eq!(g.near([12.0, 12.0, 20.0, 20.0], 3.0).len(), 1);
+        assert_eq!(g.near([12.0, 12.0, 20.0, 20.0], 1.0).len(), 0);
+        assert_eq!(g.near([0.0, 0.0, 200.0, 200.0], 0.0).len(), 2);
+    }
+
+    #[test]
+    fn clip_segs_repeats_the_outline_nine_times() {
+        let s = square(0.0, 0.0, 10.0, 10.0);
+        let segs = clip_segs(&[&s], Affine::IDENTITY);
+        // 1 つの四角形: m l l l h = 5 要素 × 9 つ
+        assert_eq!(segs.len(), 5 * 9);
+        assert_eq!(segs[0].0, b'm');
+        assert_eq!(segs[4].0, b'h');
+        // 先頭 (ずらさない) の最初の点
+        assert_eq!(f64::from_bits(segs[0].1[0]), 0.0);
+        assert_eq!(f64::from_bits(segs[0].1[1]), 0.0);
+    }
+
+    #[test]
+    fn clip_segs_applies_the_matrix() {
+        let s = square(0.0, 0.0, 10.0, 10.0);
+        let segs = clip_segs(&[&s], Affine::new([2.0, 0.0, 0.0, -2.0, 5.0, 7.0]));
+        assert_eq!(f64::from_bits(segs[1].1[0]), 25.0);
+        assert_eq!(f64::from_bits(segs[1].1[1]), 7.0);
+    }
+
+    #[test]
+    fn clip_segs_converts_quads_to_cubics() {
+        let mut p = BezPath::new();
+        p.move_to((0.0, 0.0));
+        p.quad_to((3.0, 3.0), (6.0, 0.0));
+        p.close_path();
+        let s = GlyphShape {
+            bbox: [0.0, 0.0, 6.0, 3.0],
+            path: p,
+        };
+        let segs = clip_segs(&[&s], Affine::IDENTITY);
+        assert_eq!(segs[1].0, b'c');
+        // 制御点 1 = (0,0) + 2/3 * ((3,3) - (0,0)) = (2, 2)
+        assert!((f64::from_bits(segs[1].1[0]) - 2.0).abs() < 1e-9);
+        assert!((f64::from_bits(segs[1].1[1]) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn empty_input_gives_no_clip() {
+        assert!(clip_segs(&[], Affine::IDENTITY).is_empty());
+    }
+}

@@ -9174,7 +9174,7 @@ static void kozou_bleed_transparent_rgb(
 /* pdf_device は「全ての描画に対応しているとは限らない」(MuPDF の注意書き)    */
 /* ので、失敗 (例外) したときは 0 を返し、呼び出し側が従来のラスタ覆いで    */
 /* 出力する。設定 (kozou_keeptext_set_vector_cover) または環境変数          */
-/* KOZOU_KEEPTEXT_VECTOR_COVER=1 のときだけ使う (試験的)。                  */
+/* KOZOU_KEEPTEXT_VECTOR_COVER=0 でなければ使う (既定はベクター)。                  */
 /* ------------------------------------------------------------------ */
 /* -1 = 未設定 (環境変数 KOZOU_KEEPTEXT_VECTOR_COVER に従う)、0 = 使わない、1 = 使う */
 static int kozou_g_vector_cover = -1;
@@ -9188,7 +9188,9 @@ static int kozou_keeptext_vector_cover_enabled(void)
 {
     if (kozou_g_vector_cover >= 0) return kozou_g_vector_cover != 0;
     const char *e = getenv("KOZOU_KEEPTEXT_VECTOR_COVER");
-    return e && e[0] && e[0] != '0';
+    /* 未設定の既定は、ベクター (Rust 側 keeptext_mode::vector_cover の既定と同じ) */
+    if (!e || !e[0]) return 1;
+    return e[0] != '0';
 }
 
 /* 隠し直しパッチ (KzCov) に文字を焼き込まない (ソフトアルファ) か。

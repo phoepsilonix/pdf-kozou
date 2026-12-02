@@ -3,31 +3,38 @@
 // -------------------------------------------------------------------------
 
 // src/components/KeepTextModeControl.tsx
-// MuPDF 実装のテキスト保持版の、覆い層の出力方式 (従来 / ベクター) の切替。
-// 描画エンジンが MuPDF のときだけ表示する (hayro・auto は、lopdf の実装で作るため、この設定は使わない)。
-import { useI18n } from "../lib/i18n";
+// テキスト保持版のタイプ (覆いの扱い方) の選択。画像変換のオプション (テキスト保持版) の中に置く。
+// 描画エンジンごとに、選択肢の名前と説明を変える (MuPDF: ベクター / 従来、hayro: 焼き込み / 文字層に分離)。
 import { changeKeepTextMode, type KeepTextMode, useKeepTextMode } from "../lib/keepTextMode";
+import { useI18n } from "../lib/i18n";
 import { useRenderEngine } from "../lib/renderEngine";
-import { EngineDropdown } from "./EngineDropdown";
+import { FS } from "../lib/typography";
 
-const MODES: KeepTextMode[] = ["classic", "vector"];
+const MODES: KeepTextMode[] = ["vector", "classic"];
 
 export function KeepTextModeControl() {
   const { t } = useI18n();
   const { mode } = useKeepTextMode();
   const { engine } = useRenderEngine();
-  if (engine !== "mupdf") return null;
+  const prefix = engine === "mupdf" ? "keeptext_mode.mupdf" : "keeptext_mode.hayro";
   return (
-    <EngineDropdown
-      title={t("keeptext_mode.title")}
-      short={t("keeptext_mode.short")}
-      value={mode}
-      options={MODES.map((id) => ({
-        id,
-        label: t(`keeptext_mode.${id}`),
-        desc: t(`keeptext_mode.${id}_desc`),
-      }))}
-      onPick={(id) => void changeKeepTextMode(id as KeepTextMode).catch(() => {})}
-    />
+    <div style={{ marginTop: 6 }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: FS.caption }}>
+        <strong>{t("keeptext_mode.title")}:</strong>
+        <select
+          value={mode}
+          onChange={(e) => void changeKeepTextMode(e.target.value as KeepTextMode).catch(() => {})}
+        >
+          {MODES.map((id) => (
+            <option key={id} value={id}>
+              {t(`${prefix}_${id}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div style={{ fontSize: FS.caption, color: "var(--c-textDim)", marginTop: 2 }}>
+        {t(`${prefix}_${mode}_desc`)}
+      </div>
+    </div>
   );
 }

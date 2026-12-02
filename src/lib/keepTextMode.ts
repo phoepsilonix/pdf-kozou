@@ -4,12 +4,11 @@
 
 // src/lib/keepTextMode.ts — MuPDF 実装のテキスト保持版の、覆い層の出力方式の永続化とコアへの反映
 //
-//   classic : 覆い層を RGBA の画像にして、テキストの上に重ねる (従来。既定)
-//   vector  : 覆い層を、元の部品 (画像・図形・シェーディング) のまま (ベクターで) テキストの上に重ねる
-//             (試験的)。拡大しても鮮明で、SMask 付きの画像 (キラキラなど) も元の合成のまま残る。
-//             再現できない描画や失敗のときは、その領域だけ classic で出力する
+//   vector  : (既定) 覆いを背景の一枚画像に全て焼き込み、文字の上には覆いを元の部品のまま (ベクターで)
+//             文字の字形の形でクリップして重ねる。MuPDF・hayro 共通の考え方
+//   classic : 従来の方式。MuPDF は覆い層を画像にして重ねる。hayro は覆いを背景から外して文字層へ残す
 //
-// 描画エンジンが MuPDF のとき (auto の MuPDF への切り替え時を含む) の、テキスト保持版に効く。
+// 画像変換のテキスト保持版のタイプとして選ぶ (MuPDF・hayro とも)。
 
 import { useSyncExternalStore } from "react";
 import { getKeepTextModeInfo, setKeepTextModeCore } from "./tauri";
@@ -27,7 +26,7 @@ interface State {
   mode: KeepTextMode;
 }
 
-let state: State = { mode: "classic" };
+let state: State = { mode: "vector" };
 const listeners = new Set<() => void>();
 
 function emit(next: State) {
@@ -47,7 +46,7 @@ function loadSaved(): KeepTextMode | null {
 export async function initKeepTextMode(): Promise<void> {
   try {
     const info = await getKeepTextModeInfo();
-    let mode: KeepTextMode = isMode(info.current) ? info.current : "classic";
+    let mode: KeepTextMode = isMode(info.current) ? info.current : "vector";
     const saved = loadSaved();
     if (saved && saved !== mode) {
       mode = saved;
@@ -56,7 +55,7 @@ export async function initKeepTextMode(): Promise<void> {
     emit({ mode });
   } catch {
     // ブラウザ単体 (vite dev) など Tauri 外: 既定のまま
-    emit({ mode: "classic" });
+    emit({ mode: "vector" });
   }
 }
 

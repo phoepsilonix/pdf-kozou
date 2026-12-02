@@ -23,6 +23,8 @@ pub mod font_subset;
 mod font_subset_lopdf;
 mod font_usage;
 pub mod gid_fix;
+#[cfg(feature = "hayro")]
+mod glyph_outline_hayro;
 mod hidden_scan_lopdf;
 mod hidden_text_lopdf;
 pub mod image_recompress;
