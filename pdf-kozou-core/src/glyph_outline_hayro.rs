@@ -39,8 +39,13 @@ pub struct PageGlyphs {
 }
 
 /// 字形クリップの基本のふくらみ (画素)。クリップの縁と、文字層の文字のレンダリングの、わずかな
-/// 食い違いを吸収する (MuPDF 実装と同じ 0.25 画素。周囲 8 方向 + そのまま = 9 つを重ねる)
+/// 食い違いを吸収する。そのまま + 上下左右に `GLYPH_GROW_PX` ずらした 5 つを重ねる
+/// (MuPDF 実装は斜めを加えた 9 つ。PDF のサイズが、字形のパスの数にほぼ比例して増えるので、5 つに減らした。
+/// 斜めの食い違いは 0.1 画素ほどで、見た目には出ない)
 pub const GLYPH_GROW_PX: f64 = 0.25;
+
+/// パスの座標を丸める細かさ (画素)。丸めた座標は、数字の桁が短くなり、圧縮後のサイズが 1/3 以下になる
+pub const GLYPH_QUANT_PX: f64 = 0.05;
 
 /// 1 つの覆いのクリップのパスに入れてよい要素の数の上限 (これを超えるときは、字形クリップをやめる)
 pub const MAX_CLIP_SEGS: usize = 400_000;
@@ -198,21 +203,30 @@ impl PageGlyphs {
 }
 
 /// 字形 `shapes` (画素座標) を、`px_to_local` (画素 → ストリームのユーザー空間) で写したクリップのパスにする。
-/// 字形を周囲 8 方向に `GLYPH_GROW_PX` ずつずらしたものと、そのままのものを重ねる (nonzero の和集合)。
+/// 字形を上下左右に `GLYPH_GROW_PX` ずつずらしたものと、そのままのものを重ねる (nonzero の和集合)。
+/// 座標は、`GLYPH_QUANT_PX` 画素相当に丸める (ユーザー空間の 1 単位が何画素かに合わせて桁数を決める)。
 /// 要素の数が `MAX_CLIP_SEGS` を超えるとき、字形が無いときは、空を返す (字形クリップをやめる)。
 pub fn clip_segs(shapes: &[&GlyphShape], px_to_local: Affine) -> ClipPathSegs {
     let g = GLYPH_GROW_PX;
-    let offsets: [(f64, f64); 9] = [
-        (0.0, 0.0),
-        (g, 0.0),
-        (-g, 0.0),
-        (0.0, g),
-        (0.0, -g),
-        (g, g),
-        (g, -g),
-        (-g, g),
-        (-g, -g),
-    ];
+    let offsets: [(f64, f64); 5] = [(0.0, 0.0), (g, 0.0), (-g, 0.0), (0.0, g), (0.0, -g)];
+    // ユーザー空間の座標を丸める (1 画素に相当するユーザー空間の長さ k から、小数の桁数を決める)
+    let k = px_to_local.determinant().abs().sqrt();
+    let quantum = GLYPH_QUANT_PX * k;
+    let round_to: Option<f64> = if quantum.is_finite() && quantum > 0.0 {
+        let decimals = (-quantum.log10()).ceil().clamp(0.0, 6.0);
+        Some(10f64.powf(decimals))
+    } else {
+        None
+    };
+    let rq = |v: f64| -> f64 {
+        match round_to {
+            Some(m) => {
+                let r = (v * m).round() / m;
+                if r == 0.0 { 0.0 } else { r } // -0 を避ける
+            }
+            None => v,
+        }
+    };
     let mut out: ClipPathSegs = Vec::new();
     for s in shapes {
         for (dx, dy) in offsets {
@@ -223,13 +237,13 @@ pub fn clip_segs(shapes: &[&GlyphShape], px_to_local: Affine) -> ClipPathSegs {
                 match *el {
                     PathEl::MoveTo(p) => {
                         let q = tf * p;
-                        out.push(clip_seg(b'm', &[q.x, q.y]));
+                        out.push(clip_seg(b'm', &[rq(q.x), rq(q.y)]));
                         cur = p;
                         start = p;
                     }
                     PathEl::LineTo(p) => {
                         let q = tf * p;
-                        out.push(clip_seg(b'l', &[q.x, q.y]));
+                        out.push(clip_seg(b'l', &[rq(q.x), rq(q.y)]));
                         cur = p;
                     }
                     PathEl::QuadTo(c, p) => {
@@ -243,12 +257,18 @@ pub fn clip_segs(shapes: &[&GlyphShape], px_to_local: Affine) -> ClipPathSegs {
                             p.y + 2.0 / 3.0 * (c.y - p.y),
                         );
                         let (a, b, q) = (tf * c1, tf * c2, tf * p);
-                        out.push(clip_seg(b'c', &[a.x, a.y, b.x, b.y, q.x, q.y]));
+                        out.push(clip_seg(
+                            b'c',
+                            &[rq(a.x), rq(a.y), rq(b.x), rq(b.y), rq(q.x), rq(q.y)],
+                        ));
                         cur = p;
                     }
                     PathEl::CurveTo(c1, c2, p) => {
                         let (a, b, q) = (tf * c1, tf * c2, tf * p);
-                        out.push(clip_seg(b'c', &[a.x, a.y, b.x, b.y, q.x, q.y]));
+                        out.push(clip_seg(
+                            b'c',
+                            &[rq(a.x), rq(a.y), rq(b.x), rq(b.y), rq(q.x), rq(q.y)],
+                        ));
                         cur = p;
                     }
                     PathEl::ClosePath => {
@@ -297,11 +317,11 @@ mod tests {
     }
 
     #[test]
-    fn clip_segs_repeats_the_outline_nine_times() {
+    fn clip_segs_repeats_the_outline_five_times() {
         let s = square(0.0, 0.0, 10.0, 10.0);
         let segs = clip_segs(&[&s], Affine::IDENTITY);
-        // 1 つの四角形: m l l l h = 5 要素 × 9 つ
-        assert_eq!(segs.len(), 5 * 9);
+        // 1 つの四角形: m l l l h = 5 要素 × 5 つ
+        assert_eq!(segs.len(), 5 * 5);
         assert_eq!(segs[0].0, b'm');
         assert_eq!(segs[4].0, b'h');
         // 先頭 (ずらさない) の最初の点
@@ -332,6 +352,17 @@ mod tests {
         // 制御点 1 = (0,0) + 2/3 * ((3,3) - (0,0)) = (2, 2)
         assert!((f64::from_bits(segs[1].1[0]) - 2.0).abs() < 1e-9);
         assert!((f64::from_bits(segs[1].1[1]) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn clip_segs_rounds_coordinates_to_the_quantum() {
+        // 1 画素 = 1 単位 → 0.05 画素の丸め → 小数 2 桁
+        let s = square(0.123456, 0.0, 10.0, 10.0);
+        let segs = clip_segs(&[&s], Affine::IDENTITY);
+        assert_eq!(f64::from_bits(segs[0].1[0]), 0.12);
+        // 1 画素 = 0.001 単位 (大きく拡大したユーザー空間の逆) → 桁数が増える (小数 5 桁)
+        let segs = clip_segs(&[&s], Affine::scale(0.001));
+        assert_eq!(f64::from_bits(segs[0].1[0]), 0.00012);
     }
 
     #[test]
