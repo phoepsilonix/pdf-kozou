@@ -5,7 +5,6 @@
 // src/pages/ImageExportPage.tsx — 単体 & バッチ対応
 export default ImageExportPage;
 
-import { KeepTextModeControl } from "../components/KeepTextModeControl";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LiveRegion } from "../components/A11yControls";
@@ -26,6 +25,7 @@ import {
 } from "../components/EngineFallbackLog";
 import { FixedMobileNav } from "../components/FixedMobileNav";
 import { HayroJpegControl } from "../components/HayroJpegControl";
+import { KeepTextModeControl } from "../components/KeepTextModeControl";
 import { NumInput } from "../components/NumInput";
 import { PageSelector, resolvePageSpec, toBackendPageSpec } from "../components/PageSelector";
 import { PreviewPane } from "../components/PreviewPane";
