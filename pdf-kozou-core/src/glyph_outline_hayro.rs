@@ -50,6 +50,87 @@ pub const GLYPH_QUANT_PX: f64 = 0.05;
 /// 1 つの覆いのクリップのパスに入れてよい要素の数の上限 (これを超えるときは、字形クリップをやめる)
 pub const MAX_CLIP_SEGS: usize = 400_000;
 
+/// 字形が「原本で見えているか」(覆いより上に描かれているか) の判定に使う描画 (すべて tw×th・RGB8 の等倍)。
+/// 文字層に覆いを重ねる (サンドイッチ) 必要があるのは、覆いに隠されている字形だけで、覆いより上に描かれ、
+/// 原本でも見えている字形には要らない。描画順を数えるのではなく、画素で判定する。
+pub struct InkRefs<'a> {
+    /// 文字だけの描画から求めた文字のアルファ (`cover_patch::text_alpha`)。長さ tw×th
+    pub alpha: &'a [u8],
+    /// 文字だけを黒い背景に描いた画像 (= アルファ × 文字の色)
+    pub t0b: &'a [u8],
+    /// 原本の、文字を除いた描画 (覆いは含む)
+    pub nt: &'a [u8],
+    /// 原本の描画
+    pub full: &'a [u8],
+    pub tw: u32,
+    pub th: u32,
+}
+
+/// 文字の中身とみなすアルファの下限 (縁のぼけた画素は使わない)
+pub const INK_ALPHA_MIN: u8 = 230;
+/// 「見えている」とみなす、原本の画素と、文字が見えている場合の画素の差 (各色の最大値)
+pub const VISIBLE_TOL: f64 = 24.0;
+/// 字形のインクの画素のうち、これ以上が「見えている」とき、見えている字形とみなす
+pub const VISIBLE_MIN_RATIO: f64 = 0.95;
+/// 判定に必要な、インクの画素の最小数 (これより少ないときは、見えているとは断定しない)
+pub const VISIBLE_MIN_SAMPLES: usize = 4;
+
+impl InkRefs<'_> {
+    fn valid(&self) -> bool {
+        let n = (self.tw as usize) * (self.th as usize);
+        n > 0
+            && self.alpha.len() == n
+            && self.t0b.len() == n * 3
+            && self.nt.len() == n * 3
+            && self.full.len() == n * 3
+    }
+}
+
+impl GlyphShape {
+    /// 原本で、この字形のインクが見えているか。見えていれば (覆いより上にあるので)、文字層の覆いの字形クリップに
+    /// 入れなくてよい。断定できないとき (画素の根拠が足りない・一部でも違う)、false を返す。false は安全な側
+    /// (字形クリップに入れる。入れ過ぎても見た目は変わらず、PDF が少し大きくなるだけ)。
+    ///
+    /// インクの画素 (この字形の中で、文字のアルファが高い画素) ごとに、「文字が見えているときの画素」
+    /// = `t0b + (1 - アルファ) × nt` と原本の画素を比べる。覆いに隠されていれば、原本の画素は覆いの色
+    /// (= `nt`) で、文字の色と食い違う。文字の色が覆いの色とほぼ同じ画素は、見えていると数えるが、
+    /// 重ねても見た目は変わらない (インクの色 = 覆いを焼いた背景の色)。
+    pub fn visible_in_original(&self, r: &InkRefs) -> bool {
+        if !r.valid() {
+            return false;
+        }
+        let (tw, th) = (r.tw as i64, r.th as i64);
+        let x0 = (self.bbox[0].floor() as i64).max(0);
+        let y0 = (self.bbox[1].floor() as i64).max(0);
+        let x1 = (self.bbox[2].ceil() as i64).min(tw - 1);
+        let y1 = (self.bbox[3].ceil() as i64).min(th - 1);
+        let (mut n, mut ok) = (0usize, 0usize);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let i = (y * tw + x) as usize;
+                let a = r.alpha[i];
+                if a < INK_ALPHA_MIN {
+                    continue;
+                }
+                if self.path.winding(Point::new(x as f64 + 0.5, y as f64 + 0.5)) == 0 {
+                    continue;
+                }
+                n += 1;
+                let af = f64::from(a) / 255.0;
+                let mut worst = 0.0f64;
+                for c in 0..3 {
+                    let expected = f64::from(r.t0b[i * 3 + c]) + (1.0 - af) * f64::from(r.nt[i * 3 + c]);
+                    worst = worst.max((f64::from(r.full[i * 3 + c]) - expected).abs());
+                }
+                if worst <= VISIBLE_TOL {
+                    ok += 1;
+                }
+            }
+        }
+        n >= VISIBLE_MIN_SAMPLES && (ok as f64) >= VISIBLE_MIN_RATIO * (n as f64)
+    }
+}
+
 struct Collector {
     shapes: Vec<GlyphShape>,
     /// Type3 の字形を流している間だけ true (その間の塗り・縁取り・画像を、字形の形として集める)
@@ -363,6 +444,64 @@ mod tests {
         // 1 画素 = 0.001 単位 (大きく拡大したユーザー空間の逆) → 桁数が増える (小数 5 桁)
         let segs = clip_segs(&[&s], Affine::scale(0.001));
         assert_eq!(f64::from_bits(segs[0].1[0]), 0.00012);
+    }
+
+    /// 10×10 の画像で、字形 (2..8 の四角) の中だけ、黒いインクがある (アルファ 255)
+    fn ink_images(full_inside: u8) -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
+        let n = 100usize;
+        let mut alpha = vec![0u8; n];
+        let t0b = vec![0u8; n * 3]; // 黒いインク (黒い背景に描いても黒)
+        let nt = vec![255u8; n * 3]; // 覆い (白) を含む、文字なしの描画
+        let mut full = vec![255u8; n * 3];
+        for y in 2..8 {
+            for x in 2..8 {
+                alpha[y * 10 + x] = 255;
+                for c in 0..3 {
+                    full[(y * 10 + x) * 3 + c] = full_inside;
+                }
+            }
+        }
+        (alpha, t0b, nt, full)
+    }
+
+    #[test]
+    fn glyph_is_visible_when_the_ink_shows_in_the_original() {
+        let (alpha, t0b, nt, full) = ink_images(0); // 原本でも黒いインクが見える
+        let r = InkRefs { alpha: &alpha, t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        assert!(square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
+    }
+
+    #[test]
+    fn glyph_is_not_visible_when_a_cover_hides_the_ink() {
+        let (alpha, t0b, nt, full) = ink_images(255); // 原本では覆い (白) に隠れて、インクが見えない
+        let r = InkRefs { alpha: &alpha, t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
+    }
+
+    #[test]
+    fn partly_hidden_glyph_is_not_visible() {
+        let (alpha, t0b, nt, mut full) = ink_images(0);
+        // 字形の右半分が、覆いで隠れている
+        for y in 2..8 {
+            for x in 5..8 {
+                for c in 0..3 {
+                    full[(y * 10 + x) * 3 + c] = 255;
+                }
+            }
+        }
+        let r = InkRefs { alpha: &alpha, t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
+    }
+
+    #[test]
+    fn glyph_without_enough_ink_samples_is_not_called_visible() {
+        let (_, t0b, nt, full) = ink_images(0);
+        let alpha = vec![0u8; 100]; // インクの画素が無い
+        let r = InkRefs { alpha: &alpha, t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
+        // 画像の大きさが合わないときも、断定しない
+        let r = InkRefs { alpha: &alpha[..50], t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
     }
 
     #[test]

@@ -2402,6 +2402,20 @@ fn plan_cover_layers(
             // 新方式: 文字層の覆いを、近くの文字の字形の形に絞るパスを作る
             if bake_all {
                 let mut glyphs: Option<crate::glyph_outline_hayro::PageGlyphs> = None;
+                // 原本で見えている字形 (覆いより上に描かれた字形) は、覆いを重ねる必要がない。
+                // 画素で判定する (描画の数え方に頼らない)。描画を得られなければ、絞り込まない (全部入れる)
+                let full_px = raster_rgb(fp, &cache_f, settings, tw, th, dpi, 1).ok();
+                let ink = match (full_px.as_deref(), nts.get(&pno)) {
+                    (Some(full), Some(nt)) => Some(crate::glyph_outline_hayro::InkRefs {
+                        alpha: &alpha,
+                        t0b: &t0b,
+                        nt,
+                        full,
+                        tw,
+                        th,
+                    }),
+                    _ => None,
+                };
                 let page_to_px_inv =
                     hayro::kurbo::Affine::new([1.0 / sx, 0.0, 0.0, -1.0 / sy, geom[0], geom[3]]);
                 for (key, _, _, _) in &k {
@@ -2426,7 +2440,10 @@ fn plan_cover_layers(
                     // (離れた場所に何度も描く覆いで、全箇所の和の範囲の字形を、箇所の数だけ入れない)
                     let mut per_site = Vec::with_capacity(c.sites.len());
                     for site in &c.sites {
-                        let near = g.near(to_px(site.bbox), GLYPH_NEAR_PAD_PX);
+                        let mut near = g.near(to_px(site.bbox), GLYPH_NEAR_PAD_PX);
+                        if let Some(r) = &ink {
+                            near.retain(|s| !s.visible_in_original(r));
+                        }
                         if near.is_empty() {
                             per_site.clear();
                             break;
