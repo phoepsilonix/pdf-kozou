@@ -2404,7 +2404,7 @@ fn plan_cover_layers(
                 let mut glyphs: Option<crate::glyph_outline_hayro::PageGlyphs> = None;
                 let page_to_px_inv =
                     hayro::kurbo::Affine::new([1.0 / sx, 0.0, 0.0, -1.0 / sy, geom[0], geom[3]]);
-                for (key, r, _, _) in &k {
+                for (key, _, _, _) in &k {
                     if decor_keys.contains(key) {
                         continue;
                     }
@@ -2422,12 +2422,15 @@ fn plan_cover_layers(
                     let g = glyphs.get_or_insert_with(|| {
                         crate::glyph_outline_hayro::collect_page_glyphs(fp, settings, tw, th)
                     });
-                    let near = g.near(*r, GLYPH_NEAR_PAD_PX);
-                    if near.is_empty() {
-                        continue;
-                    }
+                    // 字形は、覆いの描画箇所ごとに、その箇所の外接矩形の近くのものだけを入れる
+                    // (離れた場所に何度も描く覆いで、全箇所の和の範囲の字形を、箇所の数だけ入れない)
                     let mut per_site = Vec::with_capacity(c.sites.len());
                     for site in &c.sites {
+                        let near = g.near(to_px(site.bbox), GLYPH_NEAR_PAD_PX);
+                        if near.is_empty() {
+                            per_site.clear();
+                            break;
+                        }
                         let px_to_local = hayro::kurbo::Affine::new(site.to_local) * page_to_px_inv;
                         let segs = crate::glyph_outline_hayro::clip_segs(&near, px_to_local);
                         if segs.is_empty() {

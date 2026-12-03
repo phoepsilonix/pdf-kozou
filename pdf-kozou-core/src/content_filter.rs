@@ -194,6 +194,9 @@ pub struct ClipSite {
     pub index: usize,
     /// ページ座標 → その箇所でのストリームのユーザー空間
     pub to_local: [f64; 6],
+    /// この箇所の描画の外接矩形 (ページ座標。`[x0, y0, x1, y1]`)。字形クリップに入れる字形を、箇所ごとに
+    /// 絞るのに使う (同じ覆いを離れた場所に何度も描くとき、全箇所の和で字形を選ぶと、パスが箇所の数だけ膨らむ)
+    pub bbox: [f64; 4],
 }
 
 /// クリップのパスを、`m l c h` の命令列にする
@@ -1596,14 +1599,15 @@ pub fn find_cover_candidates_ex(
     for c in w.cands.iter().filter(|c| c.at > first) {
         // 字形クリップを掛けられる箇所: そのストリームを 1 度だけたどったものだけ
         // (同じ Form を複数回たどると、箇所ごとに変換が違い、1 つのパスでは合わない)
-        let site: Option<ClipSite> = c.site.and_then(|(is_do, stream, index, to_local)| {
-            (w.visits.get(&stream).copied().unwrap_or(0) == 1).then_some(ClipSite {
-                is_do,
-                stream,
-                index,
-                to_local,
-            })
-        });
+        // 外接矩形が求まらない描画は、箇所ごとに字形を選べないので、字形クリップの対象にしない
+        let site: Option<ClipSite> = match (c.site, c.bbox) {
+            (Some((is_do, stream, index, to_local)), Some(bbox))
+                if w.visits.get(&stream).copied().unwrap_or(0) == 1 =>
+            {
+                Some(ClipSite { is_do, stream, index, to_local, bbox })
+            }
+            _ => None,
+        };
         match out.iter_mut().find(|o| o.key == c.key) {
             Some(o) => {
                 o.bbox = bbox_union(o.bbox, c.bbox);
@@ -3002,6 +3006,8 @@ mod tests {
         let site = cands[0].sites[0];
         assert!(site.is_do);
         assert_eq!(site.index, 0);
+        // 1 箇所だけなら、箇所の外接矩形は、覆いの外接矩形と同じ
+        assert_eq!(Some(site.bbox), cands[0].bbox);
         let mut covers = Covers::from_keys([cands[0].key]);
         covers.set_glyph_clip(&site, glyph_square());
         transform_covers(&mut doc, Mode::TextOnly, &covers).unwrap();

@@ -9299,8 +9299,10 @@ static void kozou_gc_closepath(fz_context *ctx, void *arg)
 }
 
 /* 経路を、変換 m で、経路命令にして書く。少しふくらませる (r = grow + extra pt) ため、そのままの 1 つと、
- * 周囲 8 方向に r だけずらした 8 つを重ねる (経路は nonzero で塗る / クリップするので、同じ向きの重ね合わせは
- * 和集合になる)。extra は、縁取り (stroke) の線幅の半分 (文字の白い縁取りなど、字形より外にはみ出すインク)。 */
+ * 上下左右に r だけずらした 4 つを重ねる (経路は nonzero で塗る / クリップするので、同じ向きの重ね合わせは
+ * 和集合になる)。斜めを加えた 8 方向 (9 つ) にしないのは、PDF のサイズが字形のパスの数に比例して増えるため
+ * (斜めの食い違いは 0.1 画素ほどで見た目に出ない)。extra は、縁取り (stroke) の線幅の半分
+ * (文字の白い縁取りなど、字形より外にはみ出すインク)。 */
 static void kozou_gc_add_path(fz_context *ctx, KozouGlyphClipDevice *d, const fz_path *path,
                               fz_matrix m, float extra)
 {
@@ -9308,16 +9310,15 @@ static void kozou_gc_add_path(fz_context *ctx, KozouGlyphClipDevice *d, const fz
         kozou_gc_moveto, kozou_gc_lineto, kozou_gc_curveto, kozou_gc_closepath,
         kozou_gc_quadto, kozou_gc_curvetov, kozou_gc_curvetoy
     };
-    static const float dir[8][2] = {
-        { 1.0f, 0.0f }, { 0.70711f, 0.70711f }, { 0.0f, 1.0f }, { -0.70711f, 0.70711f },
-        { -1.0f, 0.0f }, { -0.70711f, -0.70711f }, { 0.0f, -1.0f }, { 0.70711f, -0.70711f }
+    static const float dir[4][2] = {
+        { 1.0f, 0.0f }, { 0.0f, 1.0f }, { -1.0f, 0.0f }, { 0.0f, -1.0f }
     };
     float r = d->grow + extra;
     d->m = m;
     d->ox = 0; d->oy = 0;
     fz_walk_path(ctx, path, &walker, d);
     if (r > 0) {
-        for (int k = 0; k < 8; k++) {
+        for (int k = 0; k < 4; k++) {
             d->ox = dir[k][0] * r;
             d->oy = dir[k][1] * r;
             fz_walk_path(ctx, path, &walker, d);
@@ -9421,17 +9422,22 @@ static void kozou_glyphclip_pop_clip(fz_context *ctx, fz_device *dev_)
 }
 
 /* stroke_width: 縁取りの線幅 (ユーザー空間)。0 なら塗り */
+/* 矩形 b (デバイス座標 pt) が、集める範囲 (zones) のどれかに触れるか */
+static int kozou_gc_hits_zone(const KozouGlyphClipDevice *d, fz_rect b)
+{
+    for (int i = 0; i < d->nzones; i++) {
+        const fz_rect *z = &d->zones[i];
+        if (b.x0 < z->x1 && z->x0 < b.x1 && b.y0 < z->y1 && z->y0 < b.y1) return 1;
+    }
+    return 0;
+}
+
 static void kozou_glyphclip_text(fz_context *ctx, fz_device *dev_, const fz_text *text, fz_matrix ctm,
                                  float stroke_width)
 {
     KozouGlyphClipDevice *d = (KozouGlyphClipDevice *)dev_;
     fz_rect b = fz_bound_text(ctx, text, NULL, ctm);
-    int hit = 0;
-    for (int i = 0; i < d->nzones && !hit; i++) {
-        const fz_rect *z = &d->zones[i];
-        if (b.x0 < z->x1 && z->x0 < b.x1 && b.y0 < z->y1 && z->y0 < b.y1) hit = 1;
-    }
-    if (!hit) return;
+    if (!kozou_gc_hits_zone(d, b)) return;
 
     float extra = stroke_width * kozou_gc_matrix_scale(ctm) * 0.5f;
 
@@ -9450,6 +9456,15 @@ static void kozou_glyphclip_text(fz_context *ctx, fz_device *dev_, const fz_text
             fz_matrix tm = span->trm;
             tm.e = span->items[i].x;
             tm.f = span->items[i].y;
+            /* 範囲に触れる字形だけを集める (文字列全体ではなく 1 字ずつ判定する。長い行の 1 字だけが範囲に
+             * 掛かるときに、行の全字形を入れて、パスが何倍にもなるのを避ける)。縁取りの線幅と
+             * ふくらみの分だけ、字形の外接矩形を広げて判定する。 */
+            {
+                fz_rect gbb = fz_bound_glyph(ctx, span->font, gid, fz_concat(tm, ctm));
+                float pad = extra + d->grow + 0.5f;
+                gbb.x0 -= pad; gbb.y0 -= pad; gbb.x1 += pad; gbb.y1 += pad;
+                if (!kozou_gc_hits_zone(d, gbb)) continue;
+            }
             if (t3) {
                 /* Type3 (Canva の白い縁取りの字形など) は、字形の描画を、このデバイスに流して、塗りの形を集める。
                  * 流せなかったときは、その字形の外接矩形で代える。 */
