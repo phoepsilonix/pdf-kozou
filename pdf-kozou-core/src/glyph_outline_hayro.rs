@@ -112,14 +112,19 @@ impl GlyphShape {
                 if a < INK_ALPHA_MIN {
                     continue;
                 }
-                if self.path.winding(Point::new(x as f64 + 0.5, y as f64 + 0.5)) == 0 {
+                if self
+                    .path
+                    .winding(Point::new(x as f64 + 0.5, y as f64 + 0.5))
+                    == 0
+                {
                     continue;
                 }
                 n += 1;
                 let af = f64::from(a) / 255.0;
                 let mut worst = 0.0f64;
                 for c in 0..3 {
-                    let expected = f64::from(r.t0b[i * 3 + c]) + (1.0 - af) * f64::from(r.nt[i * 3 + c]);
+                    let expected =
+                        f64::from(r.t0b[i * 3 + c]) + (1.0 - af) * f64::from(r.nt[i * 3 + c]);
                     worst = worst.max((f64::from(r.full[i * 3 + c]) - expected).abs());
                 }
                 if worst <= VISIBLE_TOL {
@@ -467,14 +472,28 @@ mod tests {
     #[test]
     fn glyph_is_visible_when_the_ink_shows_in_the_original() {
         let (alpha, t0b, nt, full) = ink_images(0); // 原本でも黒いインクが見える
-        let r = InkRefs { alpha: &alpha, t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        let r = InkRefs {
+            alpha: &alpha,
+            t0b: &t0b,
+            nt: &nt,
+            full: &full,
+            tw: 10,
+            th: 10,
+        };
         assert!(square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
     }
 
     #[test]
     fn glyph_is_not_visible_when_a_cover_hides_the_ink() {
         let (alpha, t0b, nt, full) = ink_images(255); // 原本では覆い (白) に隠れて、インクが見えない
-        let r = InkRefs { alpha: &alpha, t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        let r = InkRefs {
+            alpha: &alpha,
+            t0b: &t0b,
+            nt: &nt,
+            full: &full,
+            tw: 10,
+            th: 10,
+        };
         assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
     }
 
@@ -489,7 +508,14 @@ mod tests {
                 }
             }
         }
-        let r = InkRefs { alpha: &alpha, t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        let r = InkRefs {
+            alpha: &alpha,
+            t0b: &t0b,
+            nt: &nt,
+            full: &full,
+            tw: 10,
+            th: 10,
+        };
         assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
     }
 
@@ -497,10 +523,24 @@ mod tests {
     fn glyph_without_enough_ink_samples_is_not_called_visible() {
         let (_, t0b, nt, full) = ink_images(0);
         let alpha = vec![0u8; 100]; // インクの画素が無い
-        let r = InkRefs { alpha: &alpha, t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        let r = InkRefs {
+            alpha: &alpha,
+            t0b: &t0b,
+            nt: &nt,
+            full: &full,
+            tw: 10,
+            th: 10,
+        };
         assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
         // 画像の大きさが合わないときも、断定しない
-        let r = InkRefs { alpha: &alpha[..50], t0b: &t0b, nt: &nt, full: &full, tw: 10, th: 10 };
+        let r = InkRefs {
+            alpha: &alpha[..50],
+            t0b: &t0b,
+            nt: &nt,
+            full: &full,
+            tw: 10,
+            th: 10,
+        };
         assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
     }
 

@@ -1604,7 +1604,13 @@ pub fn find_cover_candidates_ex(
             (Some((is_do, stream, index, to_local)), Some(bbox))
                 if w.visits.get(&stream).copied().unwrap_or(0) == 1 =>
             {
-                Some(ClipSite { is_do, stream, index, to_local, bbox })
+                Some(ClipSite {
+                    is_do,
+                    stream,
+                    index,
+                    to_local,
+                    bbox,
+                })
             }
             _ => None,
         };
