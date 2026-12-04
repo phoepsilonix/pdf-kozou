@@ -305,6 +305,61 @@ pub fn optimize_pdf_images(path: &str) -> Result<(usize, u64), String> {
     }
 }
 
+/// `progressive_pdf_images` の結果
+pub struct ProgressiveStats {
+    /// 最適化した画像の枚数
+    pub images: usize,
+    /// 画像データの削減バイト数 (合計)
+    pub saved_bytes: u64,
+}
+
+/// PDF `input` の JPEG 画像 (DCTDecode のみ) のうち、プログレッシブではないものを、無劣化で最適化
+/// (プログレッシブ化 + ハフマン表の最適化。小さい方を採用) して、`output` に書く。
+///
+/// 圧縮オプション (jpeg_progressive) 用。`optimize_pdf_images` (出力 PDF を書き換える後処理) と違い、
+/// 環境変数 PDF_KOZOU_JPEG_OPTIMIZE の影響を受けず (ユーザーが明示した操作)、書き出した結果が元より小さいかの
+/// 判定もしない (後段の圧縮が続く)。画素は不変 (デコードして一致を確かめる)。1 枚も小さくならなければ
+/// `Ok(None)` (`output` は書かない)。暗号化 PDF など lopdf で扱えないものは `Err`。
+pub fn progressive_pdf_images(input: &str, output: &str) -> Result<Option<ProgressiveStats>, String> {
+    use lopdf::{Document, Object};
+    let mut doc = Document::load(input).map_err(|e| format!("lopdf load: {e}"))?;
+    if doc.is_encrypted() {
+        return Err("encrypted".into());
+    }
+    let mut images = 0usize;
+    let mut saved_bytes = 0u64;
+    for (_, obj) in doc.objects.iter_mut() {
+        let Object::Stream(stream) = obj else {
+            continue;
+        };
+        if !is_dct_image(&stream.dict) || is_progressive(&stream.content) {
+            continue;
+        }
+        if let Some(o) = optimize_jpeg(&stream.content) {
+            saved_bytes += (stream.content.len() - o.bytes.len()) as u64;
+            stream.set_content(o.bytes);
+            images += 1;
+        }
+    }
+    if images == 0 {
+        return Ok(None);
+    }
+    let mut write = || -> Result<(), String> {
+        let file = std::fs::File::create(output).map_err(|e| e.to_string())?;
+        let mut w = std::io::BufWriter::new(file);
+        doc.save_modern(&mut w).map_err(|e| e.to_string())?;
+        std::io::Write::flush(&mut w).map_err(|e| e.to_string())
+    };
+    if let Err(e) = write() {
+        let _ = std::fs::remove_file(output);
+        return Err(format!("lopdf save: {e}"));
+    }
+    Ok(Some(ProgressiveStats {
+        images,
+        saved_bytes,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +389,91 @@ mod tests {
         // プログレッシブなら SOF2 (FFC2) を含む
         let has_sof2 = opt.bytes.windows(2).any(|w| w == [0xFF, 0xC2]);
         assert_eq!(has_sof2, opt.progressive);
+    }
+
+    /// JPEG 1 枚を DCTDecode の画像として持つ 1 ページの PDF を書く
+    fn write_pdf_with_jpeg(jpeg: Vec<u8>, path: &std::path::Path) {
+        use lopdf::{Document, Object, Stream, dictionary};
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let image = Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Image",
+                "Width" => 320,
+                "Height" => 240,
+                "ColorSpace" => "DeviceRGB",
+                "BitsPerComponent" => 8,
+                "Filter" => "DCTDecode",
+            },
+            jpeg,
+        );
+        let image_id = doc.add_object(image);
+        let content_id = doc.add_object(Stream::new(
+            dictionary! {},
+            b"q 100 0 0 100 0 0 cm /Im0 Do Q".to_vec(),
+        ));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 200.into(), 200.into()],
+            "Contents" => content_id,
+            "Resources" => dictionary! { "XObject" => dictionary! { "Im0" => image_id } },
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![page_id.into()],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog_id);
+        doc.save(path).unwrap();
+    }
+
+    fn first_jpeg_in(path: &std::path::Path) -> Vec<u8> {
+        let doc = lopdf::Document::load(path).unwrap();
+        doc.objects
+            .values()
+            .find_map(|o| match o {
+                lopdf::Object::Stream(s) if is_dct_image(&s.dict) => Some(s.content.clone()),
+                _ => None,
+            })
+            .expect("a DCT image")
+    }
+
+    #[test]
+    fn progressive_pdf_images_converts_baseline_jpegs_losslessly() {
+        let dir = std::env::temp_dir().join(format!("kozou_prog_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (inp, out, out2) = (dir.join("in.pdf"), dir.join("out.pdf"), dir.join("out2.pdf"));
+        let src = sample_jpeg(320, 240, 85);
+        assert!(!is_progressive(&src));
+        write_pdf_with_jpeg(src.clone(), &inp);
+
+        let st = progressive_pdf_images(inp.to_str().unwrap(), out.to_str().unwrap())
+            .unwrap()
+            .expect("one image should be optimized");
+        assert_eq!(st.images, 1);
+        assert!(st.saved_bytes > 0);
+        let jpeg = first_jpeg_in(&out);
+        assert!(is_progressive(&jpeg));
+        assert!(jpeg.len() < src.len());
+        // 画素は不変
+        assert_eq!(decode(&src).unwrap(), decode(&jpeg).unwrap());
+
+        // 既にプログレッシブなら、何もしない (出力も書かない)
+        let again = progressive_pdf_images(out.to_str().unwrap(), out2.to_str().unwrap()).unwrap();
+        assert!(again.is_none());
+        assert!(!out2.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn progressive_pdf_images_reports_unreadable_input() {
+        assert!(progressive_pdf_images("/nonexistent/in.pdf", "/nonexistent/out.pdf").is_err());
     }
 
     #[test]

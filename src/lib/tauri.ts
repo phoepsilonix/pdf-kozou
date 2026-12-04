@@ -1261,6 +1261,8 @@ export interface CompressRequest {
   image_jpeg_quality?: number;
   /** 埋め込み画像を実際に表示されている範囲だけに切り詰める (image_dpi と独立に単体でも動作する) */
   crop_to_visible_image_area?: boolean;
+  /** 埋め込みの JPEG 画像を、無劣化でプログレッシブ化する (画素は変わらない) */
+  jpeg_progressive?: boolean;
   /** リフロー文書変換レイアウト幅 (pt) */
   layout_w?: number;
   /** リフロー文書変換レイアウト高さ (pt) */

@@ -703,6 +703,13 @@ pub struct CompressRequest {
     /// とし、元のまま保持する。未指定時は false (従来通りの挙動)。
     #[serde(default)]
     pub crop_to_visible_image_area: Option<bool>,
+
+    /// 埋め込みの JPEG 画像 (DCTDecode) のうち、プログレッシブではないものを、無劣化で
+    /// プログレッシブ化する (ハフマン表の最適化を含む。小さい方を採用)。画素は変わらない
+    /// (デコードして一致を確かめる)。画像を再圧縮する設定 (image_dpi) の後に行うので、再圧縮で
+    /// できた JPEG も対象になる。CMYK など対応しない JPEG は、そのまま残す。未指定時は false。
+    #[serde(default)]
+    pub jpeg_progressive: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -743,6 +750,26 @@ pub struct CompressParamsUsed {
     /// 画像 DPI/JPEG品質指定によりダウンサンプル再圧縮された画像枚数
     #[serde(skip_serializing_if = "Option::is_none")]
     pub images_recompressed: Option<usize>,
+}
+
+/// JPEG 画像の無劣化プログレッシブ化 (feature "jpeg-optimize" が無いビルドでは Err)。
+/// 戻り値: Some((最適化した枚数, 削減バイト数)) / 対象なしは None
+#[cfg(feature = "jpeg-optimize")]
+fn jpeg_progressive_pass(
+    input: &str,
+    output: &str,
+) -> std::result::Result<Option<(usize, u64)>, String> {
+    crate::jpeg_optimize::progressive_pdf_images(input, output)
+        .map(|o| o.map(|s| (s.images, s.saved_bytes)))
+}
+
+#[cfg(not(feature = "jpeg-optimize"))]
+fn jpeg_progressive_pass(
+    input: &str,
+    output: &str,
+) -> std::result::Result<Option<(usize, u64)>, String> {
+    let _ = (input, output);
+    Err("this build has no JPEG optimizer (feature \"jpeg-optimize\")".to_string())
 }
 
 // ── compress(): メイン圧縮関数 ───────────────────────────────────────────────
@@ -988,6 +1015,34 @@ pub fn compress(req: &CompressRequest) -> Result<CompressResponse> {
                     eprintln!(
                         "[compress] redact_outside_crop: raw image re-encode warning (skipped): {e}"
                     );
+                    TempFileGuard(None)
+                }
+            }
+        } else {
+            TempFileGuard(None)
+        }
+    };
+
+    // 0.7 (オプション) JPEG 画像の無劣化プログレッシブ化 (jpeg_progressive)。
+    //     0.5 / 0.6 の後に置くのは、それらが作った JPEG も対象にするため。
+    //     画素は不変なので、後段 (MuPDF の書き出し) は DCTDecode のストリームをそのまま通す。
+    let jpeg_progressive = req.jpeg_progressive.unwrap_or(false);
+    let _jpeg_progressive_guard: TempFileGuard = {
+        if jpeg_progressive {
+            let tmp = kozou_tmp_unique_path("jpegprog", "pdf")
+                .to_string_lossy()
+                .into_owned();
+            match jpeg_progressive_pass(&current_input, &tmp) {
+                Ok(Some((n, saved))) => {
+                    eprintln!(
+                        "[compress] jpeg_progressive: {n} image(s) losslessly optimized (-{saved} bytes of image data)"
+                    );
+                    current_input = tmp.clone();
+                    TempFileGuard(Some(tmp))
+                }
+                Ok(None) => TempFileGuard(None), // 対象の JPEG なし (プログレッシブ済み・対応外)
+                Err(e) => {
+                    eprintln!("[compress] jpeg_progressive warning (skipped): {e}");
                     TempFileGuard(None)
                 }
             }
@@ -2689,6 +2744,7 @@ pub fn compose_image_pdf_keep_text_with_quality(
         image_dpi: None,
         image_jpeg_quality: None,
         crop_to_visible_image_area: Some(true),
+        jpeg_progressive: None,
     };
 
     let compress_ok = match compress(&compress_req) {

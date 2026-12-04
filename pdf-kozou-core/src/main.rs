@@ -228,6 +228,10 @@ enum Commands {
         /// ピクセルデータを切り詰める (image_dpi と併用可、単独でも動作する)
         #[arg(long)]
         crop_to_visible_image_area: bool,
+        /// 埋め込みの JPEG 画像のうち、プログレッシブではないものを、無劣化でプログレッシブ化する
+        /// (ハフマン表の最適化を含む。画素は変わらない)
+        #[arg(long)]
+        jpeg_progressive: bool,
         /// Type3 フォント検出時のラスタライズ DPI（--rewrite 時のみ有効、デフォルト 150）
         #[arg(long)]
         rasterize_dpi: Option<f32>,
@@ -673,6 +677,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             image_dpi,
             image_jpeg_quality,
             crop_to_visible_image_area,
+            jpeg_progressive,
             rasterize_dpi,
             rasterize_quality,
         } => {
@@ -755,6 +760,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     } else {
                         None
                     },
+                    jpeg_progressive: if jpeg_progressive { Some(true) } else { None },
                 };
                 pdf_kozou_core::compress::compress(&req)?
             };

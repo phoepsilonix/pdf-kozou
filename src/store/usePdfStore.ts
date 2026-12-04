@@ -65,6 +65,9 @@ interface PdfStore {
   /** 埋め込み画像を実際に表示されている範囲だけに切り詰める */
   cropToVisibleImageArea: boolean;
   setCropToVisibleImageArea: (v: boolean) => void;
+  /** 埋め込みの JPEG 画像を、無劣化でプログレッシブ化する (画素は変わらない) */
+  jpegProgressive: boolean;
+  setJpegProgressive: (v: boolean) => void;
   /** オブジェクトストリームを使用してPDF内部の構造をさらに圧縮する */
   objectStream: boolean;
   setObjectStream: (v: boolean) => void;
@@ -234,6 +237,8 @@ export const usePdfStore = create<PdfStore>()(
       setImageJpegQuality: (v) => set({ imageJpegQuality: v }),
       cropToVisibleImageArea: true,
       setCropToVisibleImageArea: (v) => set({ cropToVisibleImageArea: v }),
+      jpegProgressive: true,
+      setJpegProgressive: (v) => set({ jpegProgressive: v }),
       objectStream: true,
       setObjectStream: (v) => set({ objectStream: v }),
       trimPreviewCompress: true,

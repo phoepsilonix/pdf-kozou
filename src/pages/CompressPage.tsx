@@ -190,6 +190,8 @@ export function CompressPage({
     setImageJpegQuality,
     cropToVisibleImageArea,
     setCropToVisibleImageArea,
+    jpegProgressive,
+    setJpegProgressive,
     objectStream,
     setObjectStream,
   } = usePdfStore();
@@ -492,6 +494,7 @@ export function CompressPage({
           image_dpi: imageRecompress ? imageDpi : undefined,
           image_jpeg_quality: imageRecompress ? imageJpegQuality : undefined,
           crop_to_visible_image_area: cropToVisibleImageArea || undefined,
+          jpeg_progressive: jpegProgressive || undefined,
           layout_w: convertLayoutW,
           layout_h: convertLayoutH,
           layout_em: convertLayoutEm,
@@ -543,6 +546,7 @@ export function CompressPage({
     imageDpi,
     imageJpegQuality,
     cropToVisibleImageArea,
+    jpegProgressive,
     setError,
     t,
     convertLayoutEm,
@@ -646,6 +650,7 @@ export function CompressPage({
             image_dpi: imageRecompress ? imageDpi : undefined,
             image_jpeg_quality: imageRecompress ? imageJpegQuality : undefined,
             crop_to_visible_image_area: cropToVisibleImageArea || undefined,
+            jpeg_progressive: jpegProgressive || undefined,
             layout_w: convertLayoutW,
             layout_h: convertLayoutH,
             layout_em: convertLayoutEm,
@@ -681,6 +686,7 @@ export function CompressPage({
     imageDpi,
     imageJpegQuality,
     cropToVisibleImageArea,
+    jpegProgressive,
     pickSave,
     commitSave,
     setError,
@@ -800,6 +806,7 @@ export function CompressPage({
             image_dpi: imageRecompress ? imageDpi : undefined,
             image_jpeg_quality: imageRecompress ? imageJpegQuality : undefined,
             crop_to_visible_image_area: cropToVisibleImageArea || undefined,
+            jpeg_progressive: jpegProgressive || undefined,
             layout_w: convertLayoutW,
             layout_h: convertLayoutH,
             layout_em: convertLayoutEm,
@@ -857,6 +864,7 @@ export function CompressPage({
     imageDpi,
     imageJpegQuality,
     cropToVisibleImageArea,
+    jpegProgressive,
     outDir,
     pickDir,
     pickAndroidFolder,
@@ -1463,6 +1471,18 @@ export function CompressPage({
                 {t("compress.crop_to_visible_label")}
               </label>
               <span style={c.optHint}>{t("compress.crop_to_visible_hint")}</span>
+            </div>
+            <div style={c.optRow}>
+              <label style={c.optLabel}>
+                <input
+                  type="checkbox"
+                  checked={jpegProgressive}
+                  onChange={(e) => setJpegProgressive(e.target.checked)}
+                  style={{ marginRight: 6 }}
+                />
+                {t("compress.jpeg_progressive_label")}
+              </label>
+              <span style={c.optHint}>{t("compress.jpeg_progressive_hint")}</span>
             </div>
             <div style={c.optRow}>
               <label style={c.optLabel}>

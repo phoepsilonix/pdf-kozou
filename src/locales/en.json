@@ -573,6 +573,8 @@
     "image_jpeg_quality_label": "JPEG quality",
     "crop_to_visible_label": "Crop embedded images to their actually-visible area",
     "crop_to_visible_hint": "Removes pixel data outside the visible region for images that are partially (or fully) hidden by a clip path or Form /BBox. Also drops references to images that are never drawn",
+    "jpeg_progressive_label": "Losslessly convert JPEG images to progressive",
+    "jpeg_progressive_hint": "Re-encodes non-progressive JPEG images as progressive with optimized Huffman tables, without changing the image quality (pixels stay identical) to shrink the file. Images that are already progressive, and unsupported ones such as CMYK, are left as they are",
     "images_recompressed": "Images recompressed",
     "gs_info_title": "About Ghostscript Pro Mode",
     "gs_info_1": "• Calls the external Ghostscript program for advanced reconstruction.",
