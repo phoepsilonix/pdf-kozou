@@ -18,13 +18,16 @@ import {
   ThumbCard,
 } from "../components/common";
 import { FileSortSelect } from "../components/FileSortSelect";
+import { MergePageCell } from "../components/MergePageCell";
 import { MetadataEditModal } from "../components/MetadataEditModal";
 import { PageSizeSelector } from "../components/PageSizeSelector";
+import { PageZoomModal, type ZoomPage } from "../components/PageZoomModal";
 import { useA11y } from "../hooks/useA11y";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useIsMobilePlatform } from "../hooks/usePlatform";
 import { useSaveDialog } from "../hooks/useSaveDialog";
 import { useViewport } from "../hooks/useViewport";
+import { autoScrollOnDrag } from "../lib/dragAutoScroll";
 import { invokeDialog, useProcessingGuard } from "../lib/fileDialogGuard";
 import { setMergeListToolbarPosition, useMergeListToolbarPosition } from "../lib/fileListToolbar";
 import { buildName, opSuffix, stem } from "../lib/filename";
@@ -32,6 +35,20 @@ import { type SortDirection, type SortKey, sortFileEntries } from "../lib/fileSo
 import { type FileWithPath, hasImage, isMupdfExtension } from "../lib/fileTypes";
 import { formatModified } from "../lib/formatDate";
 import { useI18n } from "../lib/i18n";
+import {
+  includedItems,
+  isGrouped,
+  isPristine,
+  itemsForEntry,
+  type MoveMode,
+  moveItem,
+  moveSelected,
+  moveSelectedAfter,
+  type PageItem,
+  regroup,
+  remapEntry,
+  toggleExcludeSelected,
+} from "../lib/pageItems";
 import { resolvePageSizePt } from "../lib/pageSize";
 import { formatFilenameForSpeech } from "../lib/speakName";
 import {
@@ -41,6 +58,7 @@ import {
   mergePdf,
   type PdfInfo,
   renderPage,
+  reorderPdf,
 } from "../lib/tauri";
 //import { C, F } from "../lib/theme";
 import { F } from "../lib/theme";
@@ -57,7 +75,13 @@ interface PdfEntry {
   modifiedMs?: number; // 更新日時(並び替え用)
   thumbs: (string | undefined)[];
   pages?: { w: number; h: number }[]; // アスペクト比用
+  /** ページを展開して並び替えパネルを開いているか */
+  expanded: boolean;
 }
+
+/** ファイルの札の色（ページ単位表示で、どのファイルのページかを見分ける） */
+const fileColor = (idx: number) => `hsl(${(idx * 67) % 360} 55% 40%)`;
+
 type Phase = "edit" | "preview" | "processing" | "result" | "error" | "compress";
 
 let _id = 1;
@@ -133,6 +157,27 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
   const [dragId, setDragId] = useState<number | null>(null);
   const [dragOverId, setDragOverId] = useState<number | null>(null);
   const [previewThumbs, setPreviewThumbs] = useState<string[]>([]);
+  // プレビューで拡大表示中のページ（結合後の通しページ位置, 0始まり）。null = 閉じている
+  const [zoomIdx, setZoomIdx] = useState<number | null>(null);
+  // 編集画面でページ展開パネルから開いた拡大表示（対象ファイルの id と、その並び順での位置）
+  const [editZoom, setEditZoom] = useState<{ list: PageItem[]; pos: number } | null>(null);
+  // 展開パネルのサムネイル読み込みが進んだことを再描画へ伝える（実体は thumbCache）
+  const [, setThumbTick] = useState(0);
+  // 全ファイルのページを出力順に1列に並べたもの（結合・並び替え・除外の唯一の正）。
+  // ファイルごとの展開パネルも、ページ単位表示も、これを編集する。
+  const [items, setItems] = useState<PageItem[]>([]);
+  const [viewMode, setViewMode] = useState<"file" | "page">("file");
+  // ページ単位表示で選択中のページ（PageItem.key）
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // 「指定のページの後ろへ移動」の移動先をタップで選んでいる最中か
+  const [pickTarget, setPickTarget] = useState(false);
+  // ドラッグ中のページ（PageItem.key）
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const pageScrollRef = useRef<HTMLDivElement>(null);
+  const prevIdsRef = useRef<number[]>([]);
+  const thumbQueue = useRef<Promise<void>>(Promise.resolve());
+  const loadedAll = useRef<Set<number>>(new Set());
   const [savePath, setSavePath] = useState("");
   const [mergedInfo, setMergedInfo] = useState<PdfInfo | null>(null);
   const dragCounter = useRef(0);
@@ -150,6 +195,36 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
   useEffect(() => {
     knownPaths.current = new Set(entries.map((e) => e.path));
   }, [entries]);
+
+  // ファイルの増減・並びの変化を items へ反映する。
+  // ・追加されたファイルのページは末尾へ、削除されたファイルのページは取り除く
+  // ・ファイルの並び順が入れ替わったときは、ファイルごとのまとまりに並べ直す
+  //   （ページ単位で混ぜた並びは、ファイルを動かすとまとめ直される）
+  useEffect(() => {
+    const ids = entries.map((e) => e.id);
+    const prev = prevIdsRef.current;
+    const prevSet = new Set(prev);
+    const idSet = new Set(ids);
+    const keptPrev = prev.filter((i) => idSet.has(i));
+    const keptNow = ids.filter((i) => prevSet.has(i));
+    const reordered = keptPrev.some((id, k) => id !== keptNow[k]);
+    setItems((cur) => {
+      let next = cur.filter((it) => idSet.has(it.entryId));
+      for (const e of entries) {
+        if (!prevSet.has(e.id)) next = [...next, ...itemsForEntry(e.id, e.pageCount)];
+      }
+      return reordered ? regroup(next, ids) : next;
+    });
+    prevIdsRef.current = ids;
+  }, [entries]);
+
+  // 選択は、存在するページだけに保つ
+  useEffect(() => {
+    const keys = new Set(items.map((it) => it.key));
+    setSelected((p) =>
+      p.size && [...p].some((k) => !keys.has(k)) ? new Set([...p].filter((k) => keys.has(k))) : p,
+    );
+  }, [items]);
 
   // ── initPaths: マウント時に1回だけ ──────────────────────────────────────
   // biome-ignore lint/correctness/useExhaustiveDependencies: 依存配列は空: マウント時のみ
@@ -207,6 +282,7 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
                 modifiedMs: stat.modified ?? 0,
                 thumbs,
                 pages: info.pages,
+                expanded: false,
               },
             ];
           });
@@ -334,38 +410,225 @@ useEffect(() => {
     announceSuccess(`file.sorted_${key}_${direction}`);
   };
 
+  const entryIds = entries.map((e) => e.id);
+  const inc = includedItems(items);
+  const totalPages = inc.length;
+  const excludedCount = items.length - inc.length;
+  const mixed = !isGrouped(items, entryIds);
+  // 実行できる条件: 出力にページがあり、2ファイル以上の結合、または1ファイルのページ変更
+  const canRun = inc.length > 0 && (entries.length >= 2 || !isPristine(items, entryIds));
+
+  // ── サムネイル（展開パネル・ページ単位表示用）─────────────────────────────
+  // ファイル全ページのサムネイルを順に作る。ファイルごとに1回だけ、直列で処理する。
+  const ensureThumbs = useCallback(
+    (entry: PdfEntry) => {
+      if (loadedAll.current.has(entry.id)) return;
+      loadedAll.current.add(entry.id);
+      thumbQueue.current = thumbQueue.current.then(async () => {
+        for (let i = 0; i < entry.pageCount; i++) {
+          const key = tkey(entry.path, i);
+          if (thumbCache.current.has(key)) continue;
+          try {
+            const b64 = await renderPage(entry.path, i, THUMB_DPI, {
+              layoutW: convertLayoutW,
+              layoutH: convertLayoutH,
+              layoutEm: convertLayoutEm,
+            });
+            thumbCache.current.set(key, b64);
+            setThumbTick((n) => n + 1);
+          } catch {}
+        }
+      });
+    },
+    [tkey, convertLayoutW, convertLayoutH, convertLayoutEm],
+  );
+
+  useEffect(() => {
+    if (viewMode !== "page") return;
+    for (const e of entries) ensureThumbs(e);
+  }, [viewMode, entries, ensureThumbs]);
+
+  const toggleExpand = (entry: PdfEntry) => {
+    const next = !entry.expanded;
+    setEntries((p) => p.map((e) => (e.id === entry.id ? { ...e, expanded: next } : e)));
+    if (next) ensureThumbs(entry);
+  };
+
+  // ── ページの編集（ファイルごとの展開パネル・ページ単位表示で共通）──────────
+  const toggleExclude = (key: string) =>
+    setItems((p) => p.map((it) => (it.key === key ? { ...it, excluded: !it.excluded } : it)));
+
+  // ファイル内でのみ ◀ ▶ 移動（他ファイルのページが挟まった並びは保つ）
+  const moveInEntry = (entryId: number, pos: number, delta: -1 | 1) => {
+    const sub = items.filter((it) => it.entryId === entryId);
+    const to = pos + delta;
+    if (to < 0 || to >= sub.length) return;
+    announceSuccess("merge.page_moved", { page: String(sub[pos].orig + 1), pos: String(to + 1) });
+    setItems((p) => remapEntry(p, entryId, (x) => moveItem(x, pos, to)));
+  };
+
+  const toggleSelect = (key: string) =>
+    setSelected((p) => {
+      const n = new Set(p);
+      if (!n.delete(key)) n.add(key);
+      return n;
+    });
+
+  const doMoveSelected = (mode: MoveMode) => {
+    if (selected.size === 0) return;
+    setItems((p) => moveSelected(p, selected, mode));
+    announceSuccess("merge.sel_moved", { count: String(selected.size) });
+  };
+
+  // ページ単位表示でのサムネイルのタップ: 通常は選択の切り替え。移動先選択中は、その後ろへ移す。
+  const onPageThumb = (key: string) => {
+    if (pickTarget) {
+      if (selected.has(key)) return;
+      setItems((p) => moveSelectedAfter(p, selected, key));
+      setPickTarget(false);
+      announceSuccess("merge.sel_moved", { count: String(selected.size) });
+      return;
+    }
+    toggleSelect(key);
+  };
+
+  // ドラッグ（PC のマウス・タッチの長押し）。掴んだページは、重なったページの位置へ即座に入れ替わる。
+  // scopeEntryId を指定すると、そのファイル内のページどうしでだけ入れ替える（展開パネル用）。
+  const dragFor = (key: string, scopeEntryId: number | null, scrollEl: HTMLElement | null) => ({
+    onDragStart: (e: React.DragEvent) => {
+      e.stopPropagation();
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("mergePage", key);
+      setDragKey(key);
+    },
+    onDragEnter: (e: React.DragEvent) => {
+      if (dragKey === null || dragKey === key) return;
+      e.stopPropagation();
+      setItems((p) => {
+        const from = p.findIndex((it) => it.key === dragKey);
+        const to = p.findIndex((it) => it.key === key);
+        if (from < 0 || to < 0) return p;
+        if (scopeEntryId === null) return moveItem(p, from, to);
+        if (p[from].entryId !== scopeEntryId || p[to].entryId !== scopeEntryId) return p;
+        return remapEntry(p, scopeEntryId, (sub) =>
+          moveItem(
+            sub,
+            sub.findIndex((it) => it.key === dragKey),
+            sub.findIndex((it) => it.key === key),
+          ),
+        );
+      });
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (dragKey === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      autoScrollOnDrag(e.clientY, scrollEl);
+    },
+    onDragEnd: () => {
+      const it = items.find((x) => x.key === dragKey);
+      if (it) {
+        const pos =
+          scopeEntryId === null
+            ? items.indexOf(it)
+            : items.filter((x) => x.entryId === scopeEntryId).indexOf(it);
+        announceSuccess("merge.page_moved", { page: String(it.orig + 1), pos: String(pos + 1) });
+      }
+      setDragKey(null);
+    },
+  });
+
+  // 拡大表示用: ページ一覧（除外ページも含む）と開く位置
+  const openZoom = (list: PageItem[], key: string) =>
+    setEditZoom({
+      list,
+      pos: Math.max(
+        0,
+        list.findIndex((it) => it.key === key),
+      ),
+    });
+
+  // 並び替え・除外を反映して結合する。
+  // ・1ファイルで除外なし: 並び替えた結果をそのまま出力（しおり等を保てる）
+  // ・それ以外: 取り込むページと順序を core の merge に渡す（ファイルをまたいだ並びも可）
+  const runMerge = useCallback(
+    async (output: string): Promise<MergeResponse> => {
+      const lay = [convertLayoutW, convertLayoutH, convertLayoutEm] as const;
+      const keep = includedItems(items);
+      if (entries.length === 1 && keep.length === items.length) {
+        return reorderPdf(
+          entries[0].path,
+          output,
+          keep.map((it) => it.orig + 1),
+          ...lay,
+        );
+      }
+      const idxOf = new Map(entries.map((e, i) => [e.id, i]));
+      const pages = isPristine(
+        items,
+        entries.map((e) => e.id),
+      )
+        ? undefined
+        : keep.map((it) => ({ input: idxOf.get(it.entryId) ?? 0, page: it.orig + 1 }));
+      const psize = resolvePageSizePt(pageSizeId, pageOrientation);
+      return mergePdf(
+        entries.map((e) => e.path),
+        output,
+        ...lay,
+        psize?.w,
+        psize?.h,
+        pageOrientation === "auto" && pageSizeId !== "image",
+        pages,
+      );
+    },
+    [entries, items, convertLayoutW, convertLayoutH, convertLayoutEm, pageSizeId, pageOrientation],
+  );
+
   // ── プレビュー ────────────────────────────────────────────────────────────
   const handlePreview = useCallback(async () => {
-    if (entries.length < 2) return;
+    if (!canRun) return;
+    setZoomIdx(null);
     setPhase("preview");
     await new Promise((resolve) => requestAnimationFrame(resolve));
     await new Promise((resolve) => setTimeout(resolve, 0));
     const all: string[] = [];
-    for (const e of entries) {
-      for (let i = 0; i < e.pageCount; i++) {
-        const key = tkey(e.path, i);
-        const cached = thumbCache.current.get(key);
-        if (cached !== undefined) {
-          // キャッシュ命中（編集画面のサムネ含む）→ 再レンダリングしない
-          all.push(cached);
-          continue;
-        }
-        try {
-          const b64 = await renderPage(e.path, i, PREV_DPI, {
-            layoutW: convertLayoutW,
-            layoutH: convertLayoutH,
-            layoutEm: convertLayoutEm,
-          });
-          thumbCache.current.set(key, b64);
-          all.push(b64);
-        } catch {
-          all.push("");
-        }
+    for (const it of includedItems(items)) {
+      const e = entries.find((x) => x.id === it.entryId);
+      if (!e) {
+        all.push("");
+        continue;
+      }
+      const key = tkey(e.path, it.orig);
+      const cached = thumbCache.current.get(key);
+      if (cached !== undefined) {
+        // キャッシュ命中（編集画面のサムネ含む）→ 再レンダリングしない
+        all.push(cached);
+        continue;
+      }
+      try {
+        const b64 = await renderPage(e.path, it.orig, PREV_DPI, {
+          layoutW: convertLayoutW,
+          layoutH: convertLayoutH,
+          layoutEm: convertLayoutEm,
+        });
+        thumbCache.current.set(key, b64);
+        all.push(b64);
+      } catch {
+        all.push("");
       }
     }
     setPreviewThumbs(all);
     announceSuccess("voice.preview_shown");
-  }, [entries, convertLayoutW, convertLayoutH, convertLayoutEm, announceSuccess, tkey]);
+  }, [
+    entries,
+    items,
+    convertLayoutW,
+    convertLayoutH,
+    convertLayoutEm,
+    announceSuccess,
+    tkey,
+    canRun,
+  ]);
 
   // ── 保存 ─────────────────────────────────────────────────────────────────
   const [tmpMergedPath, setTmpMergedPath] = useState("");
@@ -373,7 +636,9 @@ useEffect(() => {
   // そのまま保存: 最終パスに直接結合
   const handleSaveDirect = useCallback(async () => {
     const sp = await pickSave(
-      entries.length ? buildName(entries[0].path, ["merged"]) : "merged.pdf",
+      entries.length
+        ? buildName(entries[0].path, [entries.length === 1 ? "reordered" : "merged"])
+        : "merged.pdf",
     );
     if (!sp) return;
     setSavePath(sp);
@@ -381,20 +646,14 @@ useEffect(() => {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     await new Promise((resolve) => setTimeout(resolve, 0));
     try {
-      const psize = resolvePageSizePt(pageSizeId, pageOrientation);
-      const res = await mergePdf(
-        entries.map((e) => e.path),
-        sp,
-        convertLayoutW,
-        convertLayoutH,
-        convertLayoutEm,
-        psize?.w,
-        psize?.h,
-        pageOrientation === "auto" && pageSizeId !== "image",
-      );
+      const res = await runMerge(sp);
       await commitSave(sp);
       setResult(res);
-      announceSuccess("done.merge", { count: String(entries.length) });
+      if (entries.length === 1) {
+        announceSuccess("done.reorder", { count: String(res.page_count) });
+      } else {
+        announceSuccess("done.merge", { count: String(entries.length) });
+      }
       setPhase("result");
     } catch (e) {
       announceError(String(e));
@@ -402,19 +661,7 @@ useEffect(() => {
       setPhase("error");
       setError(String(e));
     }
-  }, [
-    entries,
-    pickSave,
-    commitSave,
-    setError,
-    announceSuccess,
-    announceError,
-    convertLayoutW,
-    convertLayoutH,
-    convertLayoutEm,
-    pageSizeId,
-    pageOrientation,
-  ]);
+  }, [entries, pickSave, commitSave, setError, announceSuccess, announceError, runMerge]);
 
   // 圧縮して保存: まず tmp に結合し、CompressPage へ
   const handleSaveWithCompress = useCallback(async () => {
@@ -423,17 +670,7 @@ useEffect(() => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     try {
       const tmp = await getUniqueTempPath("kozou_merge_tmp", "pdf");
-      const psize = resolvePageSizePt(pageSizeId, pageOrientation);
-      const res = await mergePdf(
-        entries.map((e) => e.path),
-        tmp,
-        convertLayoutW,
-        convertLayoutH,
-        convertLayoutEm,
-        psize?.w,
-        psize?.h,
-        pageOrientation === "auto" && pageSizeId !== "image",
-      );
+      const res = await runMerge(tmp);
       setResult(res);
       //setMergedInfo({ page_count: res.page_count, pages: Array.from({length:res.page_count},()=>({w:595,h:842,rotate:0,x:0,y:0})) });
       // 修正後（全フィールド追加）
@@ -460,16 +697,7 @@ useEffect(() => {
       setPhase("error");
       setError(String(e));
     }
-  }, [
-    entries,
-    setError,
-    announceError,
-    convertLayoutW,
-    convertLayoutH,
-    convertLayoutEm,
-    pageSizeId,
-    pageOrientation,
-  ]);
+  }, [setError, announceError, runMerge]);
 
   // 後方互換: handleSave
   const handleSave = useCallback(
@@ -479,8 +707,6 @@ useEffect(() => {
     },
     [handleSaveDirect, handleSaveWithCompress],
   );
-
-  const totalPages = entries.reduce((s, e) => s + e.pageCount, 0);
 
   if (initLoading) return <Spinner label={t("merge.loading")} />;
   if (phase === "processing") return <Spinner label={t("merge.processing")} />;
@@ -502,7 +728,11 @@ useEffect(() => {
         filePath={tmpMergedPath}
         pdfInfo={mergedInfo}
         sourceFile={tmpMergedPath}
-        outputBaseName={entries.length ? stem(entries[0].path) + opSuffix("merged") : "merged"}
+        outputBaseName={
+          entries.length
+            ? stem(entries[0].path) + opSuffix(entries.length === 1 ? "reordered" : "merged")
+            : "merged"
+        }
         onBack={() => setPhase("preview")}
       />
     );
@@ -520,7 +750,9 @@ useEffect(() => {
               setResult(null);
             }}
           />
-          <span style={s.title}>{t("merge.done_title")}</span>
+          <span style={s.title}>
+            {t(entries.length === 1 ? "merge.reorder_done_title" : "merge.done_title")}
+          </span>
         </PageHeader>
         <div style={s.resultBody}>
           <div style={s.resultIcon}>✓</div>
@@ -529,7 +761,11 @@ useEffect(() => {
           </div>
           <div style={s.resultSub}>{savePath.split(/[/\\]/).pop()}</div>
           <div style={s.resultDetail}>
-            {t("merge.done_detail", { count: String(entries.length) })}
+            {entries.length === 1
+              ? t("merge.reorder_done_detail", {
+                  count: String(items.filter((it, i) => it.excluded || it.orig !== i).length),
+                })
+              : t("merge.done_detail", { count: String(entries.length) })}
           </div>
           <button
             type="button"
@@ -557,23 +793,31 @@ useEffect(() => {
   // ── プレビュー確認（全ページを1ペインに統合） ──────────────────────────
   if (phase === "preview") {
     // 全サムネイルをフラットに表示（区切り線でファイル境界を示す）
-    let globalIdx = 0;
+    // 連続する同じファイルのページを1つのまとまりにする（ファイルをまたいで並べた場合は、
+    // 同じファイルでも別のまとまりになる）
     const segments: {
-      label: string;
+      entryIdx: number;
+      entry: PdfEntry;
       pages: { b64: string; globalNum: number; localNum: number }[];
     }[] = [];
-    for (const entry of entries) {
-      const pages = [];
-      for (let i = 0; i < entry.pageCount; i++) {
-        pages.push({
-          b64: previewThumbs[globalIdx] ?? "",
-          globalNum: globalIdx + 1,
-          localNum: i + 1,
-        });
-        globalIdx++;
+    // 拡大表示で前後に移動できるよう、結合後の通しページ順に並べた一覧
+    const zoomPages: ZoomPage[] = [];
+    inc.forEach((it, k) => {
+      const entryIdx = entries.findIndex((e) => e.id === it.entryId);
+      const entry = entries[entryIdx];
+      if (!entry) return;
+      let seg = segments[segments.length - 1];
+      if (!seg || seg.entry.id !== entry.id) {
+        seg = { entryIdx, entry, pages: [] };
+        segments.push(seg);
       }
-      segments.push({ label: entry.filename, pages });
-    }
+      seg.pages.push({ b64: previewThumbs[k] ?? "", globalNum: k + 1, localNum: it.orig + 1 });
+      zoomPages.push({
+        path: entry.path,
+        page: it.orig,
+        caption: `${entryIdx + 1}. ${entry.filename} · ${t("merge.local_page", { n: String(it.orig + 1) })}`,
+      });
+    });
     return (
       <div style={s.root}>
         <PageHeader>
@@ -637,7 +881,7 @@ useEffect(() => {
                 <div style={s.segDivider}>
                   <div style={s.segLine} />
                   <span style={s.segLabel}>
-                    {si + 1}. {seg.label}
+                    {seg.entryIdx + 1}. {seg.entry.filename}
                     <span style={s.segPageCount}>
                       {" "}
                       ({t("common.pages", { count: String(seg.pages.length) })})
@@ -648,7 +892,7 @@ useEffect(() => {
                 {/* サムネイル行 */}
                 <div style={s.previewThumbs}>
                   {seg.pages.map((p) => {
-                    const pb = entries[si]?.pages?.[p.localNum - 1];
+                    const pb = seg.entry.pages?.[p.localNum - 1];
                     const srcAspect = pb ? pb.w / pb.h : undefined;
                     // 結合後のページ枠アスペクト比。pageSizeId が固定サイズなら
                     // そのターゲットサイズ(向き auto は元ページの縦横で判定)の枠を使い、
@@ -671,6 +915,8 @@ useEffect(() => {
                           width={110}
                           aspectRatio={frameAspect}
                           pageColor={pageColor}
+                          onClick={() => setZoomIdx(p.globalNum - 1)}
+                          ariaLabel={t("merge.zoom_aria", { n: String(p.globalNum) })}
                         />
                         <span style={s.prevLocalNum}>
                           {t("merge.local_page", { n: String(p.localNum) })}
@@ -700,6 +946,15 @@ useEffect(() => {
             </BtnPrimary>
           </div>
         </div>
+        {zoomIdx !== null && (
+          <PageZoomModal
+            pages={zoomPages}
+            index={Math.min(zoomIdx, zoomPages.length - 1)}
+            onIndexChange={setZoomIdx}
+            onClose={() => setZoomIdx(null)}
+            layout={{ layoutW: convertLayoutW, layoutH: convertLayoutH, layoutEm: convertLayoutEm }}
+          />
+        )}
       </div>
     );
   }
@@ -715,6 +970,149 @@ useEffect(() => {
 
   // ── 編集画面 ─────────────────────────────────────────────────────────────
   // 追加・並び替え・クリア。一覧の上(標準)か下。ホーム画面とは別に覚える。
+  // ファイル行に出す、並び替え・除外の件数
+  const statText = (entryId: number) => {
+    const sub = items.filter((it) => it.entryId === entryId);
+    const moved = sub.filter((it, k) => it.orig !== k && !it.excluded).length;
+    const excl = sub.filter((it) => it.excluded).length;
+    let out = "";
+    if (moved > 0) out += `  ${t("merge.moved_count", { count: String(moved) })}`;
+    if (excl > 0) out += `  ${t("merge.excluded_count", { count: String(excl) })}`;
+    return out;
+  };
+
+  // ファイル単位 / ページ単位の切り替え
+  const viewSwitch = (
+    <div style={s.viewSwitch}>
+      <fieldset aria-label={t("merge.view_label")} style={s.viewGroup}>
+        {(["file", "page"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={viewMode === m}
+            style={{ ...s.viewBtn, ...(viewMode === m ? s.viewBtnOn : {}) }}
+            onClick={() => {
+              setViewMode(m);
+              setPickTarget(false);
+            }}
+          >
+            {t(m === "file" ? "merge.view_file" : "merge.view_page")}
+          </button>
+        ))}
+      </fieldset>
+      {excludedCount > 0 && (
+        <span style={s.viewNote}>
+          {t("merge.excluded_count", { count: String(excludedCount) })}
+        </span>
+      )}
+      {viewMode === "file" && mixed && <span style={s.viewNote}>{t("merge.mixed_notice")}</span>}
+    </div>
+  );
+
+  // ページ単位表示: 全ファイルのページを1つの並びで表示。タップで選択し、下の操作バーで移動・除外する。
+  // ドラッグ（PC のマウス・タッチの長押し）でも動かせる。端に近づくと自動でスクロールする。
+  const includedPos = new Map<string, number>();
+  for (const it of items) if (!it.excluded) includedPos.set(it.key, includedPos.size + 1);
+  const hasSel = selected.size > 0;
+  const selBtn = (
+    label: string,
+    aria: string,
+    onClick: () => void,
+    opts: { disabled?: boolean; on?: boolean } = {},
+  ) => (
+    <button
+      type="button"
+      style={{
+        ...s.selBtn,
+        ...(opts.on ? s.selBtnOn : {}),
+        ...(opts.disabled ? s.btnDis : {}),
+      }}
+      disabled={opts.disabled}
+      aria-pressed={opts.on}
+      aria-label={aria}
+      title={aria}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
+  const pageView = (
+    <div style={s.pageViewWrap}>
+      <div style={s.pageViewHint}>{t("merge.page_view_hint")}</div>
+      <div ref={pageScrollRef} style={s.pageViewScroll}>
+        <div style={s.pageGrid}>
+          {items.map((it) => {
+            const entryIdx = entries.findIndex((e) => e.id === it.entryId);
+            const entry = entries[entryIdx];
+            if (!entry) return null;
+            const pb = entry.pages?.[it.orig];
+            const pos = includedPos.get(it.key);
+            const n = String(pos ?? "–");
+            return (
+              <MergePageCell
+                key={it.key}
+                b64={thumbCache.current.get(tkey(entry.path, it.orig))}
+                width={isNarrow ? 56 : 72}
+                aspect={pb ? pb.w / pb.h : undefined}
+                label={n}
+                sublabel={`${entryIdx + 1}·p${it.orig + 1}`}
+                chipColor={fileColor(entryIdx)}
+                selected={selected.has(it.key)}
+                excluded={it.excluded}
+                dragging={dragKey === it.key}
+                drag={dragFor(it.key, null, pageScrollRef.current)}
+                onThumb={() => onPageThumb(it.key)}
+                thumbAria={t("merge.select_aria", { n })}
+                onZoom={() => openZoom(items, it.key)}
+                zoomAria={t("merge.zoom_aria", { n })}
+                onToggleExclude={() => toggleExclude(it.key)}
+                excludeAria={t(it.excluded ? "merge.include_aria" : "merge.exclude_aria", { n })}
+              />
+            );
+          })}
+        </div>
+      </div>
+      {/* 操作バー: スクロール領域の外に置き、縦積みで長く続いても常に見える */}
+      <div role="toolbar" aria-label={t("merge.sel_bar")} style={s.selBar}>
+        <span style={s.selCount} aria-live="polite">
+          {pickTarget
+            ? t("merge.sel_pick_hint")
+            : t("merge.sel_count", { count: String(selected.size) })}
+        </span>
+        <div style={s.selBtns}>
+          {selBtn("⤒", t("merge.sel_front"), () => doMoveSelected("front"), { disabled: !hasSel })}
+          {selBtn("◀", t("merge.sel_earlier"), () => doMoveSelected("earlier"), {
+            disabled: !hasSel,
+          })}
+          {selBtn("▶", t("merge.sel_later"), () => doMoveSelected("later"), { disabled: !hasSel })}
+          {selBtn("⤓", t("merge.sel_back"), () => doMoveSelected("back"), { disabled: !hasSel })}
+          {selBtn("⇢", t("merge.sel_pick"), () => setPickTarget((v) => !v), {
+            disabled: !hasSel,
+            on: pickTarget,
+          })}
+          {selBtn(
+            "✕/↩",
+            t("merge.sel_exclude"),
+            () => setItems((p) => toggleExcludeSelected(p, selected)),
+            {
+              disabled: !hasSel,
+            },
+          )}
+          {selBtn("☑", t("merge.sel_all"), () => setSelected(new Set(items.map((it) => it.key))))}
+          {selBtn(
+            "☐",
+            t("merge.sel_none"),
+            () => {
+              setSelected(new Set());
+              setPickTarget(false);
+            },
+            { disabled: !hasSel },
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   const listToolbar = (
     <div style={toolbarPos === "top" ? s.listToolbarTop : s.listToolbarBottom}>
       <button type="button" style={s.btnAdd} onClick={pickFiles}>
@@ -803,147 +1201,261 @@ useEffect(() => {
           </div>
         ) : (
           <div style={s.listArea}>
+            {viewSwitch}
             {toolbarPos === "top" && listToolbar}
 
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: ファイルのドラッグ＆ドロップ受け入れ領域。キーボード操作は「ファイルを追加」ボタンが担う。 */}
-            <div
-              style={{ ...s.list, ...(dropOver ? s.listDrop : {}) }}
-              onDragOver={(e) => {
-                if (!Array.from(e.dataTransfer.types).includes("Files")) return;
-                e.preventDefault();
-                e.stopPropagation();
-                e.dataTransfer.dropEffect = "copy";
-              }}
-              onDragEnter={(e) => {
-                if (!Array.from(e.dataTransfer.types).includes("Files")) return;
-                e.preventDefault();
-                dragCounter.current++;
-                setDropOver(true);
-              }}
-              onDragLeave={(e) => {
-                if (!Array.from(e.dataTransfer.types).includes("Files")) return;
-                if (--dragCounter.current <= 0) {
-                  setDropOver(false);
-                  dragCounter.current = 0;
-                }
-              }}
-              onDrop={(e) => {
-                if (!Array.from(e.dataTransfer.types).includes("Files")) return;
-                e.preventDefault();
-                e.stopPropagation();
-                setDropOver(false);
-                dragCounter.current = 0;
-                const ps = Array.from(e.dataTransfer.files)
-                  .filter((f) => isMupdfExtension(f.name))
-                  .map((f) => (f as FileWithPath).path || f.webkitRelativePath || "")
-                  .filter((p) => p !== "");
-                if (ps.length) loadPaths(ps);
-              }}
-            >
-              {entries.map((entry, i) => (
-                // biome-ignore lint/a11y/noStaticElementInteractions: マウスドラッグによる並び替え用ハンドル。項目の削除・選択等の操作は内部のボタン等が担う。
+            {viewMode === "page" ? (
+              pageView
+            ) : (
+              <>
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: ファイルのドラッグ＆ドロップ受け入れ領域。キーボード操作は「ファイルを追加」ボタンが担う。 */}
                 <div
-                  key={entry.id}
-                  draggable
-                  onDragStart={(e) => {
+                  ref={listRef}
+                  style={{ ...s.list, ...(dropOver ? s.listDrop : {}) }}
+                  onDragOver={(e) => {
+                    autoScrollOnDrag(e.clientY, listRef.current);
+                    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+                    e.preventDefault();
                     e.stopPropagation();
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("mergeId", String(entry.id));
-                    onDragStart(entry.id);
+                    e.dataTransfer.dropEffect = "copy";
                   }}
                   onDragEnter={(e) => {
-                    if (Array.from(e.dataTransfer.types).includes("Files")) return;
-                    onDragEnter(entry.id);
-                  }}
-                  onDragEnd={onDragEnd}
-                  onDragOver={(e) => {
-                    // 外部ファイルのドロップは親の一覧で受け取る。
-                    if (Array.from(e.dataTransfer.types).includes("Files")) return;
+                    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
                     e.preventDefault();
-                    e.stopPropagation(); // App.tsx のリスナーまでイベントを届けない
+                    dragCounter.current++;
+                    setDropOver(true);
                   }}
-                  style={{
-                    ...s.listItem,
-                    ...(dragId === entry.id ? s.itemDragging : {}),
-                    ...(dragOverId === entry.id && dragId !== entry.id ? s.itemTarget : {}),
+                  onDragLeave={(e) => {
+                    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+                    if (--dragCounter.current <= 0) {
+                      setDropOver(false);
+                      dragCounter.current = 0;
+                    }
+                  }}
+                  onDrop={(e) => {
+                    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDropOver(false);
+                    dragCounter.current = 0;
+                    const ps = Array.from(e.dataTransfer.files)
+                      .filter((f) => isMupdfExtension(f.name))
+                      .map((f) => (f as FileWithPath).path || f.webkitRelativePath || "")
+                      .filter((p) => p !== "");
+                    if (ps.length) loadPaths(ps);
                   }}
                 >
-                  <span style={s.itemSeq}>{i + 1}</span>
-                  <span style={s.handle}>⣿</span>
-                  <div style={s.itemThumbs}>
-                    {entry.thumbs.slice(0, thumbCount).map((b64, ti) => {
-                      const pb = entry.pages?.[ti];
-                      const aspect = pb ? pb.w / pb.h : undefined;
-                      return (
-                        <ThumbCard
-                          // biome-ignore lint/suspicious/noArrayIndexKey: entry.thumbsはページ順固定配列で並び替え・挿抜が起きないため、ページ位置(ti)の使用は安全。
-                          key={`${entry.id}-${ti}`}
-                          b64={b64}
-                          pageNum={ti + 1}
-                          width={thumbWidth}
-                          aspectRatio={aspect}
-                        />
-                      );
-                    })}
-                    {entry.pageCount > thumbCount && (
+                  {entries.map((entry, i) => (
+                    <div key={entry.id} style={s.entryWrap}>
+                      {/* biome-ignore lint/a11y/noStaticElementInteractions: マウスドラッグによる並び替え用ハンドル。項目の削除・選択等の操作は内部のボタン等が担う。 */}
                       <div
+                        draggable
+                        onDragStart={(e) => {
+                          e.stopPropagation();
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("mergeId", String(entry.id));
+                          onDragStart(entry.id);
+                        }}
+                        onDragEnter={(e) => {
+                          if (Array.from(e.dataTransfer.types).includes("Files")) return;
+                          onDragEnter(entry.id);
+                        }}
+                        onDragEnd={onDragEnd}
+                        onDragOver={(e) => {
+                          autoScrollOnDrag(e.clientY, listRef.current);
+                          // 外部ファイルのドロップは親の一覧で受け取る。
+                          if (Array.from(e.dataTransfer.types).includes("Files")) return;
+                          e.preventDefault();
+                          e.stopPropagation(); // App.tsx のリスナーまでイベントを届けない
+                        }}
                         style={{
-                          ...s.thumbMore,
-                          width: thumbWidth,
-                          height: Math.round(thumbWidth * Math.SQRT2),
+                          ...s.listItem,
+                          ...(dragId === entry.id ? s.itemDragging : {}),
+                          ...(dragOverId === entry.id && dragId !== entry.id ? s.itemTarget : {}),
                         }}
                       >
-                        +{entry.pageCount - thumbCount}
+                        <span style={s.itemSeq}>{i + 1}</span>
+                        <span style={s.handle}>⣿</span>
+                        <div style={s.itemThumbs}>
+                          {entry.thumbs.slice(0, thumbCount).map((b64, ti) => {
+                            const pb = entry.pages?.[ti];
+                            const aspect = pb ? pb.w / pb.h : undefined;
+                            return (
+                              <ThumbCard
+                                // biome-ignore lint/suspicious/noArrayIndexKey: entry.thumbsはページ順固定配列で並び替え・挿抜が起きないため、ページ位置(ti)の使用は安全。
+                                key={`${entry.id}-${ti}`}
+                                b64={b64}
+                                pageNum={ti + 1}
+                                width={thumbWidth}
+                                aspectRatio={aspect}
+                              />
+                            );
+                          })}
+                          {entry.pageCount > thumbCount && (
+                            <div
+                              style={{
+                                ...s.thumbMore,
+                                width: thumbWidth,
+                                height: Math.round(thumbWidth * Math.SQRT2),
+                              }}
+                            >
+                              +{entry.pageCount - thumbCount}
+                            </div>
+                          )}
+                        </div>
+                        <div style={s.itemInfo}>
+                          <TapRevealText
+                            // フルパスは表示しない方針（Android対策）。fullTextも
+                            // ファイル名のみとする
+                            text={entry.filename}
+                            fullText={entry.filename}
+                            mobilePlatform={mobilePlatform}
+                            style={s.itemName}
+                          />
+                          <span style={s.itemPages}>
+                            {t("common.pages", { count: String(entry.pageCount) })}
+                            {statText(entry.id)}
+                            {formatModified(entry.modifiedMs)
+                              ? `  ${formatModified(entry.modifiedMs)}`
+                              : ""}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          style={{ ...s.expandBtn, ...(entry.expanded ? s.expandBtnOn : {}) }}
+                          onClick={() => toggleExpand(entry)}
+                          aria-expanded={entry.expanded}
+                          aria-label={t(
+                            entry.expanded ? "merge.collapse_aria" : "merge.expand_aria",
+                            {
+                              name: entry.filename,
+                            },
+                          )}
+                          title={t(entry.expanded ? "merge.collapse_aria" : "merge.expand_aria", {
+                            name: entry.filename,
+                          })}
+                        >
+                          {t(entry.expanded ? "merge.collapse_btn" : "merge.expand_btn")}
+                        </button>
+                        <div style={s.moveBtns}>
+                          <button
+                            type="button"
+                            style={s.moveBtn}
+                            onClick={() => moveUp(i)}
+                            disabled={i === 0}
+                            title={t("common.up")}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            style={s.moveBtn}
+                            onClick={() => moveDown(i)}
+                            disabled={i === entries.length - 1}
+                            title={t("common.down")}
+                          >
+                            ↓
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          style={s.delBtn}
+                          onClick={() => remove(entry.id)}
+                          title={t("merge.delete_btn")}
+                        >
+                          ✕
+                        </button>
                       </div>
-                    )}
-                  </div>
-                  <div style={s.itemInfo}>
-                    <TapRevealText
-                      // フルパスは表示しない方針（Android対策）。fullTextも
-                      // ファイル名のみとする
-                      text={entry.filename}
-                      fullText={entry.filename}
-                      mobilePlatform={mobilePlatform}
-                      style={s.itemName}
-                    />
-                    <span style={s.itemPages}>
-                      {t("common.pages", { count: String(entry.pageCount) })}
-                      {formatModified(entry.modifiedMs)
-                        ? `  ${formatModified(entry.modifiedMs)}`
-                        : ""}
-                    </span>
-                  </div>
-                  <div style={s.moveBtns}>
-                    <button
-                      type="button"
-                      style={s.moveBtn}
-                      onClick={() => moveUp(i)}
-                      disabled={i === 0}
-                      title={t("common.up")}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      style={s.moveBtn}
-                      onClick={() => moveDown(i)}
-                      disabled={i === entries.length - 1}
-                      title={t("common.down")}
-                    >
-                      ↓
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    style={s.delBtn}
-                    onClick={() => remove(entry.id)}
-                    title={t("merge.delete_btn")}
-                  >
-                    ✕
-                  </button>
+                      {entry.expanded && (
+                        <div style={s.pagePanel}>
+                          {(() => {
+                            const sub = items.filter((it) => it.entryId === entry.id);
+                            const pristine = sub.every((it, k) => it.orig === k && !it.excluded);
+                            return (
+                              <>
+                                <div style={s.pagePanelBar}>
+                                  <button
+                                    type="button"
+                                    style={{ ...s.btnSm, ...(pristine ? s.btnDis : {}) }}
+                                    disabled={pristine}
+                                    onClick={() => {
+                                      setItems((p) =>
+                                        remapEntry(p, entry.id, (x) =>
+                                          [...x]
+                                            .sort((a, b) => a.orig - b.orig)
+                                            .map((it) => ({ ...it, excluded: false })),
+                                        ),
+                                      );
+                                      announceSuccess("merge.reset_done");
+                                    }}
+                                  >
+                                    {t("merge.reset_btn")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    style={{ ...s.btnSm, ...(sub.length < 2 ? s.btnDis : {}) }}
+                                    disabled={sub.length < 2}
+                                    onClick={() => {
+                                      setItems((p) =>
+                                        remapEntry(p, entry.id, (x) => [...x].reverse()),
+                                      );
+                                      announceSuccess("merge.reverse_done");
+                                    }}
+                                  >
+                                    {t("merge.reverse_btn")}
+                                  </button>
+                                  <span style={s.pageHint}>{t("merge.pages_hint")}</span>
+                                </div>
+                                {/* 横スクロールにせず、幅に収まらない分は折り返して縦に積む（狭幅でも同じ） */}
+                                <div style={s.pageGrid}>
+                                  {sub.map((it, pos) => {
+                                    const pb = entry.pages?.[it.orig];
+                                    const n = String(pos + 1);
+                                    return (
+                                      <MergePageCell
+                                        key={it.key}
+                                        b64={thumbCache.current.get(tkey(entry.path, it.orig))}
+                                        width={isNarrow ? 56 : 72}
+                                        aspect={pb ? pb.w / pb.h : undefined}
+                                        label={it.excluded ? "–" : n}
+                                        sublabel={
+                                          it.orig !== pos
+                                            ? t("merge.from_page", { n: String(it.orig + 1) })
+                                            : ""
+                                        }
+                                        selected={it.orig !== pos}
+                                        excluded={it.excluded}
+                                        dragging={dragKey === it.key}
+                                        drag={dragFor(it.key, entry.id, listRef.current)}
+                                        onThumb={() => openZoom(sub, it.key)}
+                                        thumbAria={t("merge.zoom_aria", { n })}
+                                        onToggleExclude={() => toggleExclude(it.key)}
+                                        excludeAria={t(
+                                          it.excluded ? "merge.include_aria" : "merge.exclude_aria",
+                                          { n },
+                                        )}
+                                        move={{
+                                          onPrev: () => moveInEntry(entry.id, pos, -1),
+                                          onNext: () => moveInEntry(entry.id, pos, 1),
+                                          prevDisabled: pos === 0,
+                                          nextDisabled: pos === sub.length - 1,
+                                          prevAria: t("merge.move_prev", { n }),
+                                          nextAria: t("merge.move_next", { n }),
+                                        }}
+                                      />
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </>
+            )}
             {toolbarPos === "bottom" && listToolbar}
 
             <div style={s.execArea}>
@@ -966,26 +1478,57 @@ useEffect(() => {
               <div style={execBtnsStyle}>
                 <button
                   type="button"
-                  style={{ ...s.btnPreview, ...(entries.length < 2 ? s.btnDis : {}) }}
+                  style={{ ...s.btnPreview, ...(!canRun ? s.btnDis : {}) }}
                   onClick={handlePreview}
-                  disabled={entries.length < 2}
+                  disabled={!canRun}
                 >
                   {t("merge.preview_btn")}
                 </button>
-                <BtnPrimary onClick={() => handleSave(true)} disabled={entries.length < 2}>
+                <BtnPrimary onClick={() => handleSave(true)} disabled={!canRun}>
                   {t("merge.execute_compress_btn")}
                 </BtnPrimary>
-                <BtnPrimary onClick={() => handleSave(false)} disabled={entries.length < 2}>
+                <BtnPrimary onClick={() => handleSave(false)} disabled={!canRun}>
                   {t("merge.execute_btn")}
                 </BtnPrimary>
               </div>
-              {entries.length < 2 && <span style={s.execHint}>{t("merge.need_min")}</span>}
+              {!canRun && <span style={s.execHint}>{t("merge.need_min")}</span>}
             </div>
           </div>
         )}
       </div>
       <LiveRegion message={statusMsg} />
       <div style={s.footer} />
+      {editZoom &&
+        (() => {
+          const pages: ZoomPage[] = editZoom.list.flatMap((it, pos) => {
+            const e = entries.find((x) => x.id === it.entryId);
+            if (!e) return [];
+            return [
+              {
+                path: e.path,
+                page: it.orig,
+                caption: `${e.filename} · ${t("merge.zoom_caption_single", {
+                  pos: String(pos + 1),
+                  orig: String(it.orig + 1),
+                })}`,
+              },
+            ];
+          });
+          if (pages.length === 0) return null;
+          return (
+            <PageZoomModal
+              pages={pages}
+              index={Math.min(editZoom.pos, pages.length - 1)}
+              onIndexChange={(pos) => setEditZoom({ list: editZoom.list, pos })}
+              onClose={() => setEditZoom(null)}
+              layout={{
+                layoutW: convertLayoutW,
+                layoutH: convertLayoutH,
+                layoutEm: convertLayoutEm,
+              }}
+            />
+          );
+        })()}
     </div>
   );
 }
@@ -1105,6 +1648,140 @@ const s: Record<string, React.CSSProperties> = {
     cursor: "grab",
     transition: "all 0.1s",
     userSelect: "none",
+  },
+  viewSwitch: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap" as const,
+    gap: 8,
+    padding: "0 0 8px",
+    flexShrink: 0,
+  },
+  viewGroup: { display: "flex", border: "none", padding: 0, margin: 0, minWidth: 0 },
+  viewBtn: {
+    padding: "5px 14px",
+    background: "transparent",
+    border: "1px solid var(--c-borderHi)",
+    color: "var(--c-textSub)",
+    cursor: "pointer",
+    fontSize: FS.body,
+    fontFamily: F,
+  },
+  viewBtnOn: {
+    background: "var(--c-accentBg)",
+    borderColor: "var(--c-accent)",
+    color: "var(--c-accent)",
+    fontWeight: 700,
+  },
+  viewNote: { fontSize: FS.caption, color: "var(--c-textDim)" },
+  pageViewWrap: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 6 },
+  pageViewHint: { fontSize: FS.caption, color: "var(--c-textDim)", flexShrink: 0 },
+  pageViewScroll: {
+    flex: 1,
+    minHeight: 0,
+    overflowY: "auto" as const,
+    padding: "4px 2px 8px",
+    border: "1px solid var(--c-border)",
+    borderRadius: 9,
+    background: "var(--c-bgCard)",
+  },
+  selBar: {
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap" as const,
+    gap: 6,
+    padding: "6px 8px",
+    border: "1px solid var(--c-borderHi)",
+    borderRadius: 9,
+    background: "var(--c-bgCard)",
+  },
+  selCount: { fontSize: FS.caption, color: "var(--c-textSub)", flex: "1 1 120px", minWidth: 0 },
+  selBtns: { display: "flex", flexWrap: "wrap" as const, gap: 5 },
+  selBtn: {
+    minWidth: 38,
+    height: 32,
+    padding: "0 8px",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: "var(--c-bg)",
+    border: "1px solid var(--c-borderHi)",
+    borderRadius: 7,
+    color: "var(--c-textSub)",
+    cursor: "pointer",
+    fontSize: FS.body,
+    fontFamily: F,
+  },
+  selBtnOn: {
+    borderColor: "var(--c-accent)",
+    color: "var(--c-accent)",
+    background: "var(--c-accentBg)",
+  },
+  // 横長画面でファイル行が画面幅いっぱいに伸びると、右端の操作ボタン（ページ展開・上下矢印・削除）が
+  // サムネイルから遠く離れて分かりにくいので、行の幅に上限を設ける（狭幅では画面幅に従う）。
+  entryWrap: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+    width: "100%",
+    maxWidth: 720,
+  },
+  expandBtn: {
+    padding: "4px 10px",
+    background: "var(--c-bgCard)",
+    border: "1px solid var(--c-borderHi)",
+    borderRadius: 6,
+    color: "var(--c-textSub)",
+    cursor: "pointer",
+    fontSize: FS.caption,
+    fontFamily: F,
+    flexShrink: 0,
+    whiteSpace: "nowrap" as const,
+  },
+  expandBtnOn: {
+    borderColor: "var(--c-accent)",
+    color: "var(--c-accent)",
+    background: "var(--c-accentBg)",
+  },
+  pagePanel: {
+    margin: "0 0 4px 22px",
+    padding: "8px 10px 10px",
+    background: "var(--c-bgCard)",
+    border: "1px solid var(--c-border)",
+    borderRadius: 9,
+    display: "flex",
+    flexDirection: "column",
+    gap: 8,
+  },
+  pagePanelBar: { display: "flex", alignItems: "center", flexWrap: "wrap" as const, gap: 8 },
+  pageHint: { fontSize: FS.caption, color: "var(--c-textDim)" },
+  pageGrid: { display: "flex", flexWrap: "wrap" as const, gap: 8, alignContent: "flex-start" },
+  pageCell: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: 3,
+    cursor: "grab",
+    userSelect: "none",
+    transition: "opacity 0.1s",
+  },
+  pageCellDragging: { opacity: 0.3 },
+  fromLabel: { fontSize: FS.caption, color: "var(--c-accent)" },
+  pageMoveRow: { display: "flex", gap: 4 },
+  pageMoveBtn: {
+    width: 28,
+    height: 24,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: "var(--c-bgCard)",
+    border: "1px solid var(--c-borderHi)",
+    borderRadius: 5,
+    color: "var(--c-textSub)",
+    cursor: "pointer",
+    fontSize: FS.caption,
+    fontFamily: F,
   },
   itemDragging: { opacity: 0.3, transform: "scale(0.97)" },
   itemTarget: {

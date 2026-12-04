@@ -315,6 +315,8 @@ export function ThumbCard({
   aspectRatio,
   pageColor,
   onClick,
+  ariaLabel,
+  label,
 }: {
   b64?: string;
   pageNum: number;
@@ -326,6 +328,10 @@ export function ThumbCard({
    *  省略時は従来どおりカード背景色。 */
   pageColor?: string;
   onClick?: () => void;
+  /** ボタンの読み上げ名。クリックで拡大表示などの操作を持たせるときに指定する。 */
+  ariaLabel?: string;
+  /** ページ番号の代わりに下へ表示する文字（除外ページの「–」など）。省略時は pageNum。 */
+  label?: string;
 }) {
   // aspectRatio = w/h。横長(>1)でも縦長(<1)でも適切な高さに
   const ratio = aspectRatio ?? 1 / Math.SQRT2;
@@ -334,6 +340,7 @@ export function ThumbCard({
     <button
       type="button"
       onClick={onClick}
+      aria-label={ariaLabel}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -377,7 +384,7 @@ export function ThumbCard({
         )}
       </div>
       <span style={{ fontSize: FS.body, color: selected ? "var(--c-accent)" : "var(--c-textDim)" }}>
-        {pageNum}
+        {label ?? pageNum}
       </span>
     </button>
   );

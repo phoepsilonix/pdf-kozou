@@ -178,6 +178,7 @@ pub fn run() {
             core::split_pdf,
             core::merge_pdf,
             core::rotate_pdf,
+            core::reorder_pdf,
             core::export_images,
             core::export_image_pdf,
             core::export_image_pdf_keep_text,

@@ -657,6 +657,11 @@ pub async fn rotate_pdf(request: Value) -> Result<Value> {
     call_core_json("rotate", request).await
 }
 
+#[tauri::command]
+pub async fn reorder_pdf(request: Value) -> Result<Value> {
+    call_core_json("reorder", request).await
+}
+
 /// 全ページを画像ファイルとして出力する
 ///
 /// 旧: pdf-kozou-core を `render --out-dir <dir> ...` で sidecar 起動していたが、

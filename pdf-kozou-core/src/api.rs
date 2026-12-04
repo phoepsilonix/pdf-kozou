@@ -331,6 +331,22 @@ pub fn dispatch_json(line: &str) -> String {
                 }
                 Ok(serde_json::to_string(&crate::rotate::rotate(&req)?)?)
             }
+            "reorder" => {
+                let mut req: crate::reorder::ReorderRequest = serde_json::from_str(line)?;
+                let _tmp = auto_convert_if_needed(
+                    &req.input.clone(),
+                    lw,
+                    lh,
+                    lem,
+                    pw_pt,
+                    ph_pt,
+                    auto_orient,
+                )?;
+                if let Some((_, ref tmp_path)) = _tmp {
+                    req.input = tmp_path.clone();
+                }
+                Ok(serde_json::to_string(&crate::reorder::reorder(&req)?)?)
+            }
             "sanitize_hidden" => {
                 let mut req: crate::stext::SanitizeRequest = serde_json::from_str(line)?;
                 // 文字コードが GID の CID フォントがあれば、直した一時コピーを入力にする

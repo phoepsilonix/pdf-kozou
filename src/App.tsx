@@ -147,7 +147,7 @@ export type ToolId =
 // ラベルと説明は App コンポーネント内で useI18n() を使って動的生成する
 const TOOL_DEFS: { id: ToolId; icon: string; minFiles: number; maxFiles: number | null }[] = [
   { id: "split", icon: "⊗", minFiles: 1, maxFiles: null },
-  { id: "merge", icon: "⊕", minFiles: 2, maxFiles: null },
+  { id: "merge", icon: "⊕", minFiles: 1, maxFiles: null },
   { id: "trim", icon: "✂", minFiles: 1, maxFiles: null },
   { id: "rotate", icon: "↻", minFiles: 1, maxFiles: null },
   { id: "compress", icon: "⊙", minFiles: 1, maxFiles: null },
@@ -1077,14 +1077,14 @@ export default function App() {
                     disabled={!enabled}
                     aria-label={`Alt+${TOOL_DEFS.findIndex((d) => d.id === tool.id) + 1} ${tool.label}: ${tool.desc}${!enabled ? ` (${t("app.select_prompt")})` : ""}`}
                     onFocus={() => {
-                      const num = TOOL_DEFS.findIndex((d) => d.id === tool.id) + 1;
+                      const num = String(TOOL_DEFS.findIndex((d) => d.id === tool.id) + 1);
                       const msg = enabled
                         ? t("home.tool_focus", {
-                            num: String(num),
+                            num,
                             name: tool.label,
                             desc: tool.desc,
                           })
-                        : t("home.tool_focus_disabled", { num: String(num), name: tool.label });
+                        : t("home.tool_focus_disabled", { num, name: tool.label });
                       tts.speak(msg);
                     }}
                   >

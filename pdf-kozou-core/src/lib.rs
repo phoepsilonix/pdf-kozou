@@ -40,6 +40,7 @@ pub mod pixmap;
 pub mod render;
 #[cfg(feature = "hayro")]
 pub mod render_hayro;
+pub mod reorder;
 mod resource_prune;
 pub mod rotate;
 pub mod safe_load;

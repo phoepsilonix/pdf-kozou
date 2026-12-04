@@ -355,6 +355,11 @@ enum Commands {
         /// 出力 PDF
         #[arg(long, short)]
         output: String,
+        /// 取り込むページと順序 (例: "2:3,1:1,2:1")。"ファイル番号:ページ番号" をカンマ区切り
+        /// （どちらも 1始まり。ファイル番号は INPUTS の並び順）。
+        /// 指定しなかったページは除外される。省略時は全ファイルの全ページを順に結合。
+        #[arg(long)]
+        pages: Option<String>,
     },
 
     /// PDF ページを回転
@@ -374,6 +379,18 @@ enum Commands {
         /// --angle より優先される。
         #[arg(long)]
         page_angles: Option<String>,
+    },
+
+    /// PDF のページを並び替え
+    Reorder {
+        /// 入力 PDF
+        input: String,
+        /// 出力 PDF
+        output: String,
+        /// 出力順に並べた元ページ番号 (例: "3,1,2" / "2-4,1")。
+        /// 全ページをちょうど1回ずつ指定すること。
+        #[arg(long)]
+        order: String,
     },
 
     /// stdin から JSON リクエストを受け取って実行 (Tauri sidecar モード)
@@ -882,7 +899,11 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             println!("{}", serde_json::to_string(&resp)?);
         }
 
-        Commands::Merge { inputs, output } => {
+        Commands::Merge {
+            inputs,
+            output,
+            pages,
+        } => {
             let mut tmps: Vec<(tempfile::NamedTempFile, String)> = Vec::new();
             let inputs = inputs
                 .into_iter()
@@ -898,7 +919,31 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     }
                 })
                 .collect::<Vec<_>>();
-            let req = pdf_kozou_core::merge::MergeRequest { inputs, output };
+            // --pages "ファイル番号:ページ番号,…" (1始まり) → PageRef (入力は0始まり)
+            let pages = pages
+                .as_deref()
+                .map(|spec| {
+                    spec.split(',')
+                        .map(|pair| {
+                            let (f, p) = pair
+                                .trim()
+                                .split_once(':')
+                                .ok_or_else(|| anyhow::anyhow!("invalid page spec: {pair}"))?;
+                            let f: usize = f.trim().parse()?;
+                            let page: i32 = p.trim().parse()?;
+                            if f < 1 {
+                                anyhow::bail!("file number must be >= 1: {pair}");
+                            }
+                            Ok(pdf_kozou_core::merge::PageRef { input: f - 1, page })
+                        })
+                        .collect::<anyhow::Result<Vec<_>>>()
+                })
+                .transpose()?;
+            let req = pdf_kozou_core::merge::MergeRequest {
+                inputs,
+                output,
+                pages,
+            };
             let resp = pdf_kozou_core::merge::merge(&req)?;
             drop(tmps);
             println!("{}", serde_json::to_string(&resp)?);
@@ -957,6 +1002,27 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 rotations,
             };
             let resp = pdf_kozou_core::rotate::rotate(&req)?;
+            println!("{}", serde_json::to_string(&resp)?);
+        }
+
+        Commands::Reorder {
+            input,
+            output,
+            order,
+        } => {
+            let _tmp = auto_convert_if_needed(&input, None, None, None, None, None, None)?;
+            let input = if let Some((_, ref p)) = _tmp {
+                p.clone()
+            } else {
+                input
+            };
+            let order = parse_page_list(&order)?;
+            let req = pdf_kozou_core::reorder::ReorderRequest {
+                input,
+                output,
+                order,
+            };
+            let resp = pdf_kozou_core::reorder::reorder(&req)?;
             println!("{}", serde_json::to_string(&resp)?);
         }
 

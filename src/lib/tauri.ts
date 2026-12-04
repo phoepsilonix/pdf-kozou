@@ -1227,6 +1227,44 @@ export async function rotatePdf(
   });
 }
 
+// ── ページ並び替え ────────────────────────────────────────────────────────────
+// core.rs: reorder_pdf(request: Value) -> call_core_json("reorder", request)
+// ReorderRequest: { input, output, order }
+// order は「出力順に並べた元ページ番号 (1始まり)」。全ページをちょうど1回ずつ含むこと。
+
+export interface ReorderResponse {
+  ok: boolean;
+  page_count: number;
+  output_bytes: number;
+}
+
+export async function reorderPdf(
+  inputPath: string,
+  outputPath: string,
+  order: number[],
+  layoutW?: number,
+  layoutH?: number,
+  layoutEm?: number,
+  pageWPt?: number,
+  pageHPt?: number,
+  autoOrient?: boolean,
+): Promise<ReorderResponse> {
+  await guardOutput("pdf", inputPath);
+  return invoke<ReorderResponse>("reorder_pdf", {
+    request: {
+      input: inputPath,
+      output: outputPath,
+      order,
+      layout_w: layoutW ?? null,
+      layout_h: layoutH ?? null,
+      layout_em: layoutEm ?? null,
+      page_w_pt: pageWPt ?? null,
+      page_h_pt: pageHPt ?? null,
+      auto_orient: autoOrient ?? null,
+    },
+  });
+}
+
 // ── 圧縮 ──────────────────────────────────────────────────────────────────────
 // CompressRequest: { input, output, preset?, compress_images?, compress_fonts?,
 //                   garbage_level?, clean?, sanitize? }
@@ -1381,12 +1419,17 @@ export async function mergePdf(
   pageWPt?: number,
   pageHPt?: number,
   autoOrient?: boolean,
+  /** 取り込むページと順序。省略時は全ファイルの全ページを入力順に結合する。
+   *  指定時は、挙げたページだけを挙げた順に並べる（挙げなかったページは除外）。
+   *  input は inputs 内の位置 (0始まり)、page は 1始まり。 */
+  pages?: { input: number; page: number }[],
 ): Promise<MergeResponse> {
   await guardOutput("pdf", ...inputs);
   return invoke<MergeResponse>("merge_pdf", {
     request: {
       inputs,
       output: outputPath,
+      pages: pages ?? null,
       layout_w: layoutW ?? null,
       layout_h: layoutH ?? null,
       layout_em: layoutEm ?? null,

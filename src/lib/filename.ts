@@ -12,6 +12,7 @@ export function stem(path: string): string {
 export type FileOp =
   | "trimmed"
   | "rotated"
+  | "reordered"
   | "compressed"
   | "merged"
   | "composed"
