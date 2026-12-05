@@ -85,6 +85,27 @@ interface PdfEntry {
   expanded: boolean;
 }
 
+/** ページ展開ボタンのアイコン: 重なったページ + 開閉を示す矢印 */
+function PagesIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <rect x="2.5" y="1.5" width="8" height="10.5" rx="1" />
+      <rect x="6.5" y="4.5" width="8" height="10.5" rx="1" fill="var(--c-bgCard)" />
+      <path d={open ? "M8.8 12.2l2-2 2 2" : "M8.8 9.8l2 2 2-2"} />
+    </svg>
+  );
+}
+
 /** ふたつの並びが、同じページを同じ順・同じ除外状態で並べているか */
 const sameItems = (a: PageItem[], b: PageItem[]) =>
   a.length === b.length && a.every((it, i) => it.key === b[i].key && it.excluded === b[i].excluded);
@@ -1358,8 +1379,51 @@ useEffect(() => {
                           ...(dragOverId === entry.id && dragId !== entry.id ? s.itemTarget : {}),
                         }}
                       >
-                        <span style={s.itemSeq}>{i + 1}</span>
-                        <span style={s.handle}>⣿</span>
+                        {/* 左端 1列目: 番号 と ページ展開（アイコン） */}
+                        <div style={s.seqCol}>
+                          <span style={s.itemSeq}>{i + 1}</span>
+                          <button
+                            type="button"
+                            style={{ ...s.expandBtn, ...(entry.expanded ? s.expandBtnOn : {}) }}
+                            onClick={() => toggleExpand(entry)}
+                            aria-expanded={entry.expanded}
+                            aria-label={t(
+                              entry.expanded ? "merge.collapse_aria" : "merge.expand_aria",
+                              { name: entry.filename },
+                            )}
+                            title={t(entry.expanded ? "merge.collapse_aria" : "merge.expand_aria", {
+                              name: entry.filename,
+                            })}
+                          >
+                            <PagesIcon open={entry.expanded} />
+                          </button>
+                        </div>
+                        {/* 2列目: 取っ手と上下矢印（3段）。並び順に関する操作をここに集める */}
+                        <div style={s.reorderCol}>
+                          <button
+                            type="button"
+                            style={s.moveBtn}
+                            onClick={() => moveUp(i)}
+                            disabled={i === 0}
+                            title={t("common.up")}
+                            aria-label={t("common.up")}
+                          >
+                            ↑
+                          </button>
+                          <span style={s.handle} aria-hidden="true">
+                            ⣿
+                          </span>
+                          <button
+                            type="button"
+                            style={s.moveBtn}
+                            onClick={() => moveDown(i)}
+                            disabled={i === entries.length - 1}
+                            title={t("common.down")}
+                            aria-label={t("common.down")}
+                          >
+                            ↓
+                          </button>
+                        </div>
                         <div style={s.itemThumbs}>
                           {entry.thumbs.slice(0, thumbCount).map((b64, ti) => {
                             const pb = entry.pages?.[ti];
@@ -1403,43 +1467,6 @@ useEffect(() => {
                               ? `  ${formatModified(entry.modifiedMs)}`
                               : ""}
                           </span>
-                        </div>
-                        <button
-                          type="button"
-                          style={{ ...s.expandBtn, ...(entry.expanded ? s.expandBtnOn : {}) }}
-                          onClick={() => toggleExpand(entry)}
-                          aria-expanded={entry.expanded}
-                          aria-label={t(
-                            entry.expanded ? "merge.collapse_aria" : "merge.expand_aria",
-                            {
-                              name: entry.filename,
-                            },
-                          )}
-                          title={t(entry.expanded ? "merge.collapse_aria" : "merge.expand_aria", {
-                            name: entry.filename,
-                          })}
-                        >
-                          {t(entry.expanded ? "merge.collapse_btn" : "merge.expand_btn")}
-                        </button>
-                        <div style={s.moveBtns}>
-                          <button
-                            type="button"
-                            style={s.moveBtn}
-                            onClick={() => moveUp(i)}
-                            disabled={i === 0}
-                            title={t("common.up")}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            style={s.moveBtn}
-                            onClick={() => moveDown(i)}
-                            disabled={i === entries.length - 1}
-                            title={t("common.down")}
-                          >
-                            ↓
-                          </button>
                         </div>
                         <button
                           type="button"
@@ -1811,17 +1838,34 @@ const s: Record<string, React.CSSProperties> = {
     width: "100%",
     maxWidth: 720,
   },
+  // 左端の2列: 1列目=番号+ページ展開、2列目=上矢印・取っ手・下矢印
+  seqCol: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  reorderCol: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
+  },
   expandBtn: {
-    padding: "4px 10px",
+    width: 30,
+    height: 28,
+    padding: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
     background: "var(--c-bgCard)",
     border: "1px solid var(--c-borderHi)",
     borderRadius: 6,
     color: "var(--c-textSub)",
     cursor: "pointer",
-    fontSize: FS.caption,
-    fontFamily: F,
     flexShrink: 0,
-    whiteSpace: "nowrap" as const,
   },
   expandBtnOn: {
     borderColor: "var(--c-accent)",
@@ -1903,7 +1947,6 @@ const s: Record<string, React.CSSProperties> = {
     whiteSpace: "nowrap",
   },
   itemPages: { fontSize: FS.small, color: "var(--c-textSub)" },
-  moveBtns: { display: "flex", flexDirection: "column", gap: 3, flexShrink: 0 },
   moveBtn: {
     width: 30,
     height: 26,
