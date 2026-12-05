@@ -47,6 +47,7 @@ import { useFocusAnnouncer } from "./hooks/useFocusAnnouncer";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useIsMobilePlatform } from "./hooks/usePlatform";
 import { useViewport } from "./hooks/useViewport";
+import { checkDuplicate } from "./lib/duplicate";
 import { initEngineFallback } from "./lib/engineFallback";
 import {
   invokeDialog,
@@ -67,7 +68,7 @@ import { loadLastTool, saveLastTool } from "./lib/lastTool";
 import { initPdfBackend } from "./lib/pdfBackend";
 import { initRenderEngine } from "./lib/renderEngine";
 import { formatFilenameForSpeech } from "./lib/speakName";
-import { fileContentHash, getOriginalUri, getPdfInfo, type PdfInfo } from "./lib/tauri";
+import { getOriginalUri, getPdfInfo, type PdfInfo } from "./lib/tauri";
 //import { C, F, setTheme, loadThemeId, getTheme, THEMES, applyThemeCssVars, initThemeCssVars } from "./lib/theme";
 import {
   applyThemeCssVars,
@@ -315,37 +316,18 @@ export default function App() {
             // モバイルでは元の URI（重複判定用）。デスクトップでは null。
             const sourceUri = (await getOriginalUri(path)) ?? undefined;
 
-            // 重複の判定（誤操作の防止）:
-            //  1. 同じパス → 重複
-            //  2. 両方が元URIを持つ → URI が一致するときだけ重複
-            //  3. 片方だけが元URIを持つ → 別のファイル（パスが違うと判定）
-            //  4. どちらも元URIが無い(モバイル) → 名前・サイズ・更新日時が一致し、
-            //     さらに内容のハッシュも一致するときだけ重複（日時が不明(0)なら一致とは見なさない）
-            //     デスクトップは実パスなので 1 だけで足りる（別フォルダの同名ファイルは別物）。
-            const known = usePdfStore.getState().fileList;
-            let duplicate = known.some((f) => f.path === path);
-            let contentHash: string | undefined;
-            if (!duplicate && sourceUri) {
-              duplicate = known.some((f) => f.sourceUri === sourceUri);
-            } else if (!duplicate && mobilePlatform && (stat.modified ?? 0) !== 0) {
-              const cands = known.filter(
-                (f) =>
-                  !f.sourceUri &&
-                  f.filename === fname &&
-                  f.sizeBytes === stat.size &&
-                  (f.modifiedMs ?? 0) === stat.modified,
-              );
-              if (cands.length > 0) {
-                contentHash = await fileContentHash(path).catch(() => undefined);
-                for (const c of cands) {
-                  const h = c.contentHash ?? (await fileContentHash(c.path).catch(() => undefined));
-                  if (contentHash !== undefined && h === contentHash) {
-                    duplicate = true;
-                    break;
-                  }
-                }
-              }
-            }
+            // 重複の判定（誤操作の防止）。規則は lib/duplicate.ts を参照。
+            const { duplicate, contentHash } = await checkDuplicate(
+              {
+                path,
+                sourceUri,
+                filename: fname,
+                sizeBytes: stat.size,
+                modifiedMs: stat.modified ?? 0,
+              },
+              usePdfStore.getState().fileList,
+              mobilePlatform,
+            );
             if (duplicate) {
               setStatusMsg(t("file.duplicate_skipped", { name: fname }));
               announceSuccess("file.duplicate_skipped", { name: formatFilenameForSpeech(fname) });

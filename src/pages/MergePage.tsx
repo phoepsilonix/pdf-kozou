@@ -28,6 +28,7 @@ import { useIsMobilePlatform } from "../hooks/usePlatform";
 import { useSaveDialog } from "../hooks/useSaveDialog";
 import { useViewport } from "../hooks/useViewport";
 import { autoScrollOnDrag } from "../lib/dragAutoScroll";
+import { checkDuplicate, type FileIdentity } from "../lib/duplicate";
 import { invokeDialog, useProcessingGuard } from "../lib/fileDialogGuard";
 import { setMergeListToolbarPosition, useMergeListToolbarPosition } from "../lib/fileListToolbar";
 import { buildName, opSuffix, stem } from "../lib/filename";
@@ -52,6 +53,7 @@ import {
 import { resolvePageSizePt } from "../lib/pageSize";
 import { formatFilenameForSpeech } from "../lib/speakName";
 import {
+  getOriginalUri,
   getPdfInfo,
   getUniqueTempPath,
   type MergeResponse,
@@ -72,7 +74,11 @@ interface PdfEntry {
   path: string;
   filename: string;
   pageCount: number;
-  modifiedMs?: number; // 更新日時(並び替え用)
+  modifiedMs?: number; // 更新日時(並び替え用・重複判定用)
+  /** 重複判定用: ファイルサイズ・モバイルで取り込んだときの元URI・内容ハッシュ */
+  sizeBytes?: number;
+  sourceUri?: string;
+  contentHash?: string;
   thumbs: (string | undefined)[];
   pages?: { w: number; h: number }[]; // アスペクト比用
   /** ページを展開して並び替えパネルを開いているか */
@@ -192,8 +198,18 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
   // 音声ガイドで読み上げるため、重複・既存を同期的に判定するのに使う。
   // entries の変化（削除を含む）に追従させる。
   const knownPaths = useRef<Set<string>>(new Set());
+  // 重複判定用: 一覧にあるファイルと、このバッチで追加済みのファイル
+  const knownFiles = useRef<FileIdentity[]>([]);
   useEffect(() => {
     knownPaths.current = new Set(entries.map((e) => e.path));
+    knownFiles.current = entries.map((e) => ({
+      path: e.path,
+      sourceUri: e.sourceUri,
+      filename: e.filename,
+      sizeBytes: e.sizeBytes,
+      modifiedMs: e.modifiedMs,
+      contentHash: e.contentHash,
+    }));
   }, [entries]);
 
   // ファイルの増減・並びの変化を items へ反映する。
@@ -243,6 +259,27 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
         // 既存・このバッチで追加済みのパスはスキップ（同期判定）。
         if (knownPaths.current.has(path)) continue;
         try {
+          const filename = path.split(/[/\\]/).pop() ?? path;
+          const stat = await invoke<{ size?: number; modified?: number }>("get_file_stat", {
+            path,
+          }).catch(() => ({ size: 0, modified: 0 }));
+          const sourceUri = (await getOriginalUri(path)) ?? undefined;
+          // 重複の判定（誤操作の防止）。規則は lib/duplicate.ts を参照。
+          const { duplicate, contentHash } = await checkDuplicate(
+            {
+              path,
+              sourceUri,
+              filename,
+              sizeBytes: stat.size,
+              modifiedMs: stat.modified ?? 0,
+            },
+            knownFiles.current,
+            mobilePlatform,
+          );
+          if (duplicate) {
+            announceSuccess("file.duplicate_skipped", { name: formatFilenameForSpeech(filename) });
+            continue;
+          }
           const info = await getPdfInfo(path, {
             layoutW: convertLayoutW,
             layoutH: convertLayoutH,
@@ -262,12 +299,16 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
               thumbs[i] = undefined;
             }
           }
-          const filename = path.split(/[/\\]/).pop() ?? path;
-          const stat = await invoke<{ modified?: number }>("get_file_stat", { path }).catch(() => ({
-            modified: 0,
-          }));
-          // 取り込み確定したパスを即座に既知集合へ（連続追加時の重複防止）。
+          // 取り込み確定したファイルを即座に既知集合へ（連続追加時の重複防止）。
           knownPaths.current.add(path);
+          knownFiles.current.push({
+            path,
+            sourceUri,
+            filename,
+            sizeBytes: stat.size,
+            modifiedMs: stat.modified ?? 0,
+            contentHash,
+          });
           added.push(filename);
           setEntries((prev) => {
             // 同じパスの重複追加を防ぐ
@@ -280,6 +321,9 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
                 filename,
                 pageCount: info.page_count,
                 modifiedMs: stat.modified ?? 0,
+                sizeBytes: stat.size,
+                sourceUri,
+                contentHash,
                 thumbs,
                 pages: info.pages,
                 expanded: false,
@@ -301,7 +345,15 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
         });
       }
     },
-    [setError, convertLayoutW, convertLayoutH, convertLayoutEm, announceSuccess, tkey],
+    [
+      setError,
+      convertLayoutW,
+      convertLayoutH,
+      convertLayoutEm,
+      announceSuccess,
+      tkey,
+      mobilePlatform,
+    ],
   );
 
   const pickFiles = useCallback(async () => {
