@@ -83,7 +83,7 @@ import { tts } from "./lib/tts";
 import { FS } from "./lib/typography";
 import { applyUiScale, loadUiScale, saveUiScale } from "./lib/uiScale";
 import { uniqueFileNames } from "./lib/uniqueName";
-import { type FileEntry, usePdfStore } from "./store/usePdfStore";
+import { type FileEntry, setIdentityDedup, usePdfStore } from "./store/usePdfStore";
 
 const copyToClipboard = async (text: string) => {
   try {
@@ -191,6 +191,11 @@ export default function App() {
   const [activeTool, setActiveTool] = useState<ToolId | null>(null);
   const { isNarrow, width: viewportWidth, useFloatingMenu } = useViewport();
   const mobilePlatform = useIsMobilePlatform();
+  // 一覧への追加時の「同名・同サイズ・同ページ数なら重複」判定は、毎回パスが変わる
+  // 一時コピーを使うモバイルでだけ有効にする（デスクトップはパスの比較のみ）
+  useEffect(() => {
+    setIdentityDedup(mobilePlatform);
+  }, [mobilePlatform]);
   const fileListTopRef = useRef<HTMLDivElement>(null);
   const optionsTopRef = useRef<HTMLDivElement>(null);
   const mobileMenuToggleRef = useRef<HTMLButtonElement>(null);
