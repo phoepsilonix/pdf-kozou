@@ -1829,14 +1829,14 @@ const s: Record<string, React.CSSProperties> = {
     color: "var(--c-accent)",
     background: "var(--c-accentBg)",
   },
-  // 横長画面でファイル行が画面幅いっぱいに伸びると、右端の操作ボタン（ページ展開・上下矢印・削除）が
-  // サムネイルから遠く離れて分かりにくいので、行の幅に上限を設ける（狭幅では画面幅に従う）。
+  // 超横長の画面で行が伸びすぎないよう、行の幅に上限を設ける（狭幅では画面幅に従う）。
+  // 順序・展開の操作は左に集めてあるので、右端は削除ボタンだけ。上限は広めでよい。
   entryWrap: {
     display: "flex",
     flexDirection: "column",
     gap: 4,
     width: "100%",
-    maxWidth: 720,
+    maxWidth: 1000,
   },
   // 左端の2列: 1列目=番号+ページ展開、2列目=上矢印・取っ手・下矢印
   seqCol: {
