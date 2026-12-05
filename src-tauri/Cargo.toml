@@ -52,6 +52,10 @@ which = "8"
 # 元のファイル名(拡張子込み)を復元するために使用 (percent-decode)。
 percent-encoding = "2"
 
+# ファイル内容のハッシュ (モバイルで元のURIが無いファイルの重複確認用)。
+# Cargo.lock に既にある 0.11 系(lopdf / tauri-codegen が使用)に合わせる。
+sha2 = "0.11"
+
 # 一時ファイル名の衝突回避 (gs.rs の2段階実行での中間ファイル名など)
 uuid = { version = "1", features = ["v4"] }
 

@@ -965,18 +965,17 @@ pub async fn get_file_stat(path: String) -> Result<Value> {
     Ok(json!({ "size": meta.len(), "modified": modified }))
 }
 
-/// ファイル内容のハッシュ値 (16進文字列) を返す。
+/// ファイル内容の SHA-256 (小文字16進64桁) を返す。
 ///
 /// モバイルで元の URI が分からないファイルを一覧へ追加するとき、名前・サイズ・更新日時が
 /// 一致する既存ファイルと「中身も同じか」を確かめるために使う（重複の誤操作防止）。
-/// 暗号用途ではなく、std の SipHash (64bit) で内容を読み流して求める。
-/// 名前・サイズ・更新日時の一致と合わせて判定するので、この強度で足りる。
+/// 64KB ずつ読み流すので、大きなファイルでもメモリを消費しない。
 #[tauri::command]
 pub async fn file_content_hash(path: String) -> Result<String> {
-    use std::hash::Hasher;
+    use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut f = std::fs::File::open(&path).map_err(|e| Error::Core(format!("open {path}: {e}")))?;
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
         let n = f
@@ -985,9 +984,13 @@ pub async fn file_content_hash(path: String) -> Result<String> {
         if n == 0 {
             break;
         }
-        hasher.write(&buf[..n]);
+        hasher.update(&buf[..n]);
     }
-    Ok(format!("{:016x}", hasher.finish()))
+    let digest = hasher.finalize();
+    Ok(digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>())
 }
 
 /// 指定パスにファイル(またはフォルダ)が既に存在するかを返す。
