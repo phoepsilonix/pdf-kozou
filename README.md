@@ -266,7 +266,7 @@ pdf-kozou
 | ---------- | ----------------------------------------------------------------- |
 | `Ctrl+O`   | ファイルを開く / Open files                                       |
 | `Alt+1`    | 分割ツールを起動 / Launch split tool                              |
-| `Alt+2`    | 結合・並び替えを起動 / Launch merge & reorder tool               |
+| `Alt+2`    | 結合・並び替えを起動 / Launch merge & reorder tool                |
 | `Alt+3`    | トリミングを起動 / Launch trim tool                               |
 | `Alt+4`    | 回転ツールを起動 / Launch rotate tool                             |
 | `Alt+5`    | 圧縮ツールを起動 / Launch compress tool                           |

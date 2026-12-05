@@ -320,7 +320,10 @@ pub struct ProgressiveStats {
 /// 環境変数 PDF_KOZOU_JPEG_OPTIMIZE の影響を受けず (ユーザーが明示した操作)、書き出した結果が元より小さいかの
 /// 判定もしない (後段の圧縮が続く)。画素は不変 (デコードして一致を確かめる)。1 枚も小さくならなければ
 /// `Ok(None)` (`output` は書かない)。暗号化 PDF など lopdf で扱えないものは `Err`。
-pub fn progressive_pdf_images(input: &str, output: &str) -> Result<Option<ProgressiveStats>, String> {
+pub fn progressive_pdf_images(
+    input: &str,
+    output: &str,
+) -> Result<Option<ProgressiveStats>, String> {
     use lopdf::{Document, Object};
     let mut doc = Document::load(input).map_err(|e| format!("lopdf load: {e}"))?;
     if doc.is_encrypted() {
@@ -448,7 +451,11 @@ mod tests {
     fn progressive_pdf_images_converts_baseline_jpegs_losslessly() {
         let dir = std::env::temp_dir().join(format!("kozou_prog_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (inp, out, out2) = (dir.join("in.pdf"), dir.join("out.pdf"), dir.join("out2.pdf"));
+        let (inp, out, out2) = (
+            dir.join("in.pdf"),
+            dir.join("out.pdf"),
+            dir.join("out2.pdf"),
+        );
         let src = sample_jpeg(320, 240, 85);
         assert!(!is_progressive(&src));
         write_pdf_with_jpeg(src.clone(), &inp);
