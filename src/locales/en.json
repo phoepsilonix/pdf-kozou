@@ -344,7 +344,6 @@
     "view_label": "Switch view",
     "view_file": "By file",
     "view_page": "By page",
-    "mixed_notice": "Moving files regroups pages by file, discarding page-level mixing",
     "page_view_hint": "Tap to select / long-press and drag to move / 🔍 to enlarge / ✕ to exclude. Tag \"2·p3\" = page 3 of file 2",
     "select_aria": "Select or deselect page {{n}}",
     "sel_bar": "Actions for selected pages",
@@ -360,7 +359,8 @@
     "sel_none": "Clear selection",
     "sel_moved": "Moved {{count}} pages.",
     "exclude_aria": "Exclude page {{n}}",
-    "include_aria": "Restore page {{n}}"
+    "include_aria": "Restore page {{n}}",
+    "regrouped_notice": "Pages mixed across files were regrouped by file."
   },
   "zoom": {
     "title": "Enlarged page view",

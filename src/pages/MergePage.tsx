@@ -85,6 +85,10 @@ interface PdfEntry {
   expanded: boolean;
 }
 
+/** ふたつの並びが、同じページを同じ順・同じ除外状態で並べているか */
+const sameItems = (a: PageItem[], b: PageItem[]) =>
+  a.length === b.length && a.every((it, i) => it.key === b[i].key && it.excluded === b[i].excluded);
+
 /** ファイルの札の色（ページ単位表示で、どのファイルのページかを見分ける） */
 const fileColor = (idx: number) => `hsl(${(idx * 67) % 360} 55% 40%)`;
 
@@ -182,6 +186,10 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
   const listRef = useRef<HTMLDivElement>(null);
   const pageScrollRef = useRef<HTMLDivElement>(null);
   const prevIdsRef = useRef<number[]>([]);
+  // ページ単位 → ファイル単位でまとめ直したときの、まとめ直し後と元の並び（復元用）
+  const pageSnapshot = useRef<{ grouped: PageItem[]; original: PageItem[] } | null>(null);
+  // ファイル単位に切り替えたときに、まとめ直しが起きたか（お知らせ表示用）
+  const [regrouped, setRegrouped] = useState(false);
   const thumbQueue = useRef<Promise<void>>(Promise.resolve());
   const loadedAll = useRef<Set<number>>(new Set());
   const [savePath, setSavePath] = useState("");
@@ -466,7 +474,6 @@ useEffect(() => {
   const inc = includedItems(items);
   const totalPages = inc.length;
   const excludedCount = items.length - inc.length;
-  const mixed = !isGrouped(items, entryIds);
   // 実行できる条件: 出力にページがあり、2ファイル以上の結合、または1ファイルのページ変更
   const canRun = inc.length > 0 && (entries.length >= 2 || !isPristine(items, entryIds));
 
@@ -1033,7 +1040,33 @@ useEffect(() => {
     return out;
   };
 
-  // ファイル単位 / ページ単位の切り替え
+  // ファイル単位 / ページ単位の切り替え。
+  // 保存・プレビューは、いま表示しているタブの状態で行われるようにする:
+  //  ・ページ単位 → ファイル単位: ファイルをまたいで混ぜた並びは、ファイル単位では表せないので、
+  //    ファイルごとにまとめ直す（表示と保存される内容を一致させるため）。
+  //  ・ファイル単位 → ページ単位: まとめ直した後に何も変更していなければ、直前のページ単位の並びを
+  //    復元する（タブを切り替えて見ただけで、混ぜた並びが失われないように）。
+  const switchView = (m: "file" | "page") => {
+    if (m === viewMode) return;
+    setPickTarget(false);
+    if (m === "file") {
+      if (!isGrouped(items, entryIds)) {
+        const grouped = regroup(items, entryIds);
+        pageSnapshot.current = { grouped, original: items };
+        setItems(grouped);
+        setRegrouped(true);
+        announceSuccess("merge.regrouped_notice");
+      }
+    } else {
+      const snap = pageSnapshot.current;
+      if (snap && sameItems(snap.grouped, items)) setItems(snap.original);
+      pageSnapshot.current = null;
+      setRegrouped(false);
+    }
+    setViewMode(m);
+  };
+
+  // ファイル単位 / ページ単位の切り替え（表示）
   const viewSwitch = (
     <div style={s.viewSwitch}>
       <fieldset aria-label={t("merge.view_label")} style={s.viewGroup}>
@@ -1043,10 +1076,7 @@ useEffect(() => {
             type="button"
             aria-pressed={viewMode === m}
             style={{ ...s.viewBtn, ...(viewMode === m ? s.viewBtnOn : {}) }}
-            onClick={() => {
-              setViewMode(m);
-              setPickTarget(false);
-            }}
+            onClick={() => switchView(m)}
           >
             {t(m === "file" ? "merge.view_file" : "merge.view_page")}
           </button>
@@ -1057,7 +1087,9 @@ useEffect(() => {
           {t("merge.excluded_count", { count: String(excludedCount) })}
         </span>
       )}
-      {viewMode === "file" && mixed && <span style={s.viewNote}>{t("merge.mixed_notice")}</span>}
+      {viewMode === "file" && regrouped && (
+        <span style={s.viewNote}>{t("merge.regrouped_notice")}</span>
+      )}
     </div>
   );
 
