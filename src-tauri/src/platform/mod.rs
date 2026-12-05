@@ -256,6 +256,9 @@ pub(crate) async fn filepath_to_local(
 
     // 1. すでに実パスならそのまま返す (デスクトップ等)
     if let Some(p) = file_path.as_path() {
+        // 元の場所の実パスそのものなので、file:// URI として元の場所を記録しておく
+        // (一覧の重複判定・ビューワの場所表示用。iOS でこの経路に来るかは実機未確認)。
+        record_original_source(app, p, format!("file://{}", p.display()));
         return Ok(p.to_path_buf());
     }
 
@@ -328,6 +331,12 @@ pub(crate) async fn filepath_to_local(
     // 4. 実ファイルとして保存
     std::fs::write(&dest, bytes).map_err(|e| format!("Write error: {e}"))?;
 
+    // 元の URI (Android の content:// など) を、一時コピーのパスに結びつけて覚えておく。
+    // 一時コピーは毎回パスが変わるので、これが無いと同じファイルかどうかを判別できない。
+    if let tauri_plugin_fs::FilePath::Url(url) = &file_path {
+        record_original_source(app, &dest, url.to_string());
+    }
+
     // 5. 元ファイルの更新日時を、取り込んだ一時ファイルへ引き継ぐ。
     //    一覧の「更新日時」表示・並び替えは一時ファイルの更新日時を参照するため、
     //    引き継がないと全ファイルが取り込み時刻になってしまう。
@@ -397,6 +406,23 @@ pub async fn open_pdfs_dialog(app: &tauri::AppHandle) -> Result<Vec<std::path::P
         out.push(filepath_to_local(app, fp).await?);
     }
     Ok(out)
+}
+
+/// 取り込んだファイルのパス(モバイルでは一時コピー)→ 元の URI (content:// / file://)。
+///
+/// 一覧の重複判定(同じファイルを選び直したか)と、ビューワでの元の場所の表示に使う。
+/// モバイルでのみ値が入る。デスクトップでは管理しないので、取得は常に None になる。
+#[derive(Default)]
+pub struct OriginalSources(pub std::sync::Mutex<std::collections::HashMap<String, String>>);
+
+#[cfg(mobile)]
+fn record_original_source(app: &tauri::AppHandle, local: &std::path::Path, uri: String) {
+    use tauri::Manager;
+    if let Some(state) = app.try_state::<OriginalSources>() {
+        if let Ok(mut map) = state.0.lock() {
+            map.insert(local.to_string_lossy().into_owned(), uri);
+        }
+    }
 }
 
 /// モバイル(Android/iOS)で「このアプリの一時パス → ユーザーが選んだ保存先」の

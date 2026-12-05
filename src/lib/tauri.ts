@@ -893,6 +893,18 @@ export async function isMobile(): Promise<boolean> {
   return _isMobileCache;
 }
 
+/**
+ * 取り込んだファイル(モバイルでは一時コピー)の元の URI (content:// / file://)。
+ * デスクトップや、記録のないパスでは null。
+ */
+export async function getOriginalUri(path: string): Promise<string | null> {
+  try {
+    return (await invoke<string | null>("get_original_uri", { path })) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** 指定パスにファイル/フォルダが既に存在するか(デスクトップのバッチ出力の上書き確認用)。 */
 export async function pathExists(path: string): Promise<boolean> {
   return await invoke<boolean>("path_exists", { path });

@@ -63,6 +63,16 @@ pub fn is_mobile() -> bool {
     cfg!(mobile)
 }
 
+/// 取り込んだファイル(モバイルでは一時コピー)の、元の URI を返す。
+/// content:// (Android) / file:// など。デスクトップや、記録のないパスでは None。
+#[tauri::command]
+pub fn get_original_uri(app: tauri::AppHandle, path: String) -> Option<String> {
+    use tauri::Manager;
+    let state = app.try_state::<platform::OriginalSources>()?;
+    let map = state.0.lock().ok()?;
+    map.get(&path).cloned()
+}
+
 /// 単一ファイル保存のB方式(`ACTION_OPEN_DOCUMENT_TREE` によるフォルダ単位
 /// アクセス、`pick_save_folder`/`check_save_name_exists`/`begin_folder_save`)
 /// は現状 Android にのみ実装されている。iOS では引き続き従来の

@@ -24,8 +24,10 @@ import { useGidFix } from "../lib/gidFix";
 import { useHayroJpeg } from "../lib/hayroJpeg";
 import { useHayroStroke } from "../lib/hayroStroke";
 import { useI18n } from "../lib/i18n";
+import { describeOriginalUri } from "../lib/originalUri";
 import { useRenderEngine } from "../lib/renderEngine";
 import {
+  getOriginalUri,
   getPageLinks,
   getPageText,
   getPdfInfo,
@@ -693,12 +695,30 @@ function InfoDrawer({
   // モバイル(Android/iOS)では、ファイルピッカーが返す content:// URI や
   // iOS のコピー済み一時ファイルから取り込み時にアプリ専用キャッシュへ
   // コピーしており、filePath はそのコピー先(import_<時刻>_<連番>/ファイル名
-  // のような内部パス)になる。元の保存場所の実パスはOSの仕様上取得できず、
-  // ユーザーにとって意味のない内部パスを見せても混乱を招くだけなので、
-  // モバイルではパスを表示・コピー対象にしない(ファイル名は別行で表示する)。
+  // のような内部パス)になる。この内部パスはユーザーにとって意味がなく混乱を招くだけなので、
+  // モバイルでは表示・コピー対象にしない(ファイル名は別行で表示する)。
+  // 代わりに、取り込み時に覚えた元の URI から場所が読み取れる場合だけ、その場所を表示する。
   // is_mobile の判定は非同期なので、デスクトップと確定するまでは表示しない
   // (判定前の一瞬だけモバイルでパスが見えてしまうのを避ける)。
-  const showPath = useMobilePlatformState() === false;
+  const mobileState = useMobilePlatformState();
+  const showPath = mobileState === false;
+  // モバイルでは一時コピーの内部パスは見せず、元の URI から場所が読み取れる場合だけ表示する
+  // （Android の内蔵ストレージ等。不透明な ID の場合は表示しない）。
+  const [originalUri, setOriginalUri] = useState<string | null>(null);
+  useEffect(() => {
+    if (mobileState !== true || !filePath) {
+      setOriginalUri(null);
+      return;
+    }
+    let cancelled = false;
+    getOriginalUri(filePath).then((u) => {
+      if (!cancelled) setOriginalUri(u);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mobileState, filePath]);
+  const displayPath = showPath ? filePath : originalUri ? describeOriginalUri(originalUri) : null;
   const [allCopied, setAllCopied] = useState(false);
   const [metaEditOpen, setMetaEditOpen] = useState(false);
   const meta: PdfMetadata = info?.metadata ?? {};
@@ -743,7 +763,7 @@ function InfoDrawer({
   const handleCopyAll = () => {
     const lines = [
       fileName && `${t("viewer.meta_filename")}: ${fileName}`,
-      showPath && filePath && `${t("viewer.meta_path")}: ${filePath}`,
+      displayPath && `${t("viewer.meta_path")}: ${displayPath}`,
       info?.file_size && `${t("viewer.meta_size")}: ${formatBytes(info.file_size)}`,
       info?.page_count && `${t("viewer.meta_pages")}: ${info.page_count}`,
       meta.title && `タイトル: ${meta.title}`,
@@ -810,16 +830,16 @@ function InfoDrawer({
             ⎘
           </button>
         </div>
-        {showPath && (
+        {displayPath && (
           <div style={ds.row}>
             <span style={ds.label}>{t("viewer.meta_path")}</span>
             <span style={{ ...ds.value, wordBreak: "break-all", fontSize: FS.caption }}>
-              {filePath}
+              {displayPath}
             </span>
             <button
               type="button"
               style={ds.copyBtn}
-              onClick={() => navigator.clipboard.writeText(filePath)}
+              onClick={() => navigator.clipboard.writeText(displayPath)}
             >
               ⎘
             </button>

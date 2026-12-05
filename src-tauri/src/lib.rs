@@ -213,6 +213,7 @@ pub fn run() {
             core::check_path_conflict,
             platform_cmd::get_screen_info,
             platform_cmd::is_mobile,
+            platform_cmd::get_original_uri,
             platform_cmd::is_android,
             platform_cmd::is_ios,
             platform_cmd::pick_open_file,
@@ -277,6 +278,7 @@ pub fn run() {
                     let _ = crate::tempdir::MOBILE_CACHE_DIR.set(cache_dir);
                 }
                 app.manage(crate::platform::PendingSaves::default());
+                app.manage(crate::platform::OriginalSources::default());
             }
 
             // ── メインウィンドウを生成(入口 index.html だけ Cache-Control: no-store)──

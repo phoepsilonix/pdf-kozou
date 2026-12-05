@@ -67,7 +67,7 @@ import { loadLastTool, saveLastTool } from "./lib/lastTool";
 import { initPdfBackend } from "./lib/pdfBackend";
 import { initRenderEngine } from "./lib/renderEngine";
 import { formatFilenameForSpeech } from "./lib/speakName";
-import { getPdfInfo, type PdfInfo } from "./lib/tauri";
+import { getOriginalUri, getPdfInfo, type PdfInfo } from "./lib/tauri";
 //import { C, F, setTheme, loadThemeId, getTheme, THEMES, applyThemeCssVars, initThemeCssVars } from "./lib/theme";
 import {
   applyThemeCssVars,
@@ -317,9 +317,12 @@ export default function App() {
             }).catch(() => ({ size: 0, modified: 0 }));
 
             const fname = path.split(/[/\\]/).pop() ?? path;
+            // モバイルでは元の URI（重複判定用）。デスクトップでは null。
+            const sourceUri = (await getOriginalUri(path)) ?? undefined;
             addFiles([
               {
                 path,
+                sourceUri,
                 filename: fname,
                 pageCount: info.page_count,
                 sizeBytes: stat.size,

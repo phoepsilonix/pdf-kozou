@@ -14,6 +14,8 @@ export interface FileEntry {
   sizeBytes: number;
   /** 更新日時(UNIX エポックからのミリ秒)。不明な場合は 0/未設定。 */
   modifiedMs?: number;
+  /** モバイルで取り込んだときの元の URI (content:// / file://)。重複判定に使う。 */
+  sourceUri?: string;
   selected: boolean;
 }
 
@@ -169,18 +171,27 @@ export const usePdfStore = create<PdfStore>()(
           // モバイル(Android/iOS)では content:// / file:// URI から都度新しい
           // 一時ファイルへコピーするため(src-tauri/src/platform/mod.rs の
           // filepath_to_local)、同じファイルを再度選んでも path は毎回異なる
-          // 値になり、path だけの比較では重複を検出できない。そこでモバイルに限り、
-          // ファイル名・サイズ・ページ数がすべて一致する場合も同一ファイルとみなして弾く。
+          // 値になり、path だけの比較では重複を検出できない。そこで:
+          //  - 元の URI を取得できたものは、URI が一致するときだけ同一ファイルとみなす
+          //    (別フォルダの同名ファイルは URI が違うので別ファイルとして追加される)
+          //  - 元の URI を取得できなかったものは、モバイルに限り、
+          //    ファイル名・サイズ・ページ数がすべて一致する場合も同一ファイルとみなして弾く。
           // デスクトップは実ファイルのパスなので path の比較だけで十分であり、
           // フォルダが違えば同名・同サイズ・同内容のファイルでも別のファイルとして追加する。
           const useIdentity = identityDedup;
           const identityOf = (f: { filename: string; sizeBytes?: number; pageCount: number }) =>
             `${f.filename}\u0000${f.sizeBytes}\u0000${f.pageCount}`;
           const existingIdentity = new Set(useIdentity ? s.fileList.map(identityOf) : []);
+          const existingUris = new Set(
+            s.fileList.map((f) => f.sourceUri).filter((u): u is string => !!u),
+          );
           const fresh: FileEntry[] = [];
           for (const e of entries) {
             if (existingPaths.has(e.path)) continue;
-            if (useIdentity) {
+            if (e.sourceUri) {
+              if (existingUris.has(e.sourceUri)) continue;
+              existingUris.add(e.sourceUri);
+            } else if (useIdentity) {
               const identity = identityOf(e);
               if (existingIdentity.has(identity)) continue;
               existingIdentity.add(identity);
