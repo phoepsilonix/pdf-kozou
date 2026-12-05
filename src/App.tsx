@@ -67,7 +67,7 @@ import { loadLastTool, saveLastTool } from "./lib/lastTool";
 import { initPdfBackend } from "./lib/pdfBackend";
 import { initRenderEngine } from "./lib/renderEngine";
 import { formatFilenameForSpeech } from "./lib/speakName";
-import { getOriginalUri, getPdfInfo, type PdfInfo } from "./lib/tauri";
+import { fileContentHash, getOriginalUri, getPdfInfo, type PdfInfo } from "./lib/tauri";
 //import { C, F, setTheme, loadThemeId, getTheme, THEMES, applyThemeCssVars, initThemeCssVars } from "./lib/theme";
 import {
   applyThemeCssVars,
@@ -83,7 +83,7 @@ import { tts } from "./lib/tts";
 import { FS } from "./lib/typography";
 import { applyUiScale, loadUiScale, saveUiScale } from "./lib/uiScale";
 import { uniqueFileNames } from "./lib/uniqueName";
-import { type FileEntry, setIdentityDedup, usePdfStore } from "./store/usePdfStore";
+import { type FileEntry, usePdfStore } from "./store/usePdfStore";
 
 const copyToClipboard = async (text: string) => {
   try {
@@ -191,11 +191,6 @@ export default function App() {
   const [activeTool, setActiveTool] = useState<ToolId | null>(null);
   const { isNarrow, width: viewportWidth, useFloatingMenu } = useViewport();
   const mobilePlatform = useIsMobilePlatform();
-  // 一覧への追加時の「同名・同サイズ・同ページ数なら重複」判定は、毎回パスが変わる
-  // 一時コピーを使うモバイルでだけ有効にする（デスクトップはパスの比較のみ）
-  useEffect(() => {
-    setIdentityDedup(mobilePlatform);
-  }, [mobilePlatform]);
   const fileListTopRef = useRef<HTMLDivElement>(null);
   const optionsTopRef = useRef<HTMLDivElement>(null);
   const mobileMenuToggleRef = useRef<HTMLButtonElement>(null);
@@ -319,10 +314,49 @@ export default function App() {
             const fname = path.split(/[/\\]/).pop() ?? path;
             // モバイルでは元の URI（重複判定用）。デスクトップでは null。
             const sourceUri = (await getOriginalUri(path)) ?? undefined;
+
+            // 重複の判定（誤操作の防止）:
+            //  1. 同じパス → 重複
+            //  2. 両方が元URIを持つ → URI が一致するときだけ重複
+            //  3. 片方だけが元URIを持つ → 別のファイル（パスが違うと判定）
+            //  4. どちらも元URIが無い(モバイル) → 名前・サイズ・更新日時が一致し、
+            //     さらに内容のハッシュも一致するときだけ重複（日時が不明(0)なら一致とは見なさない）
+            //     デスクトップは実パスなので 1 だけで足りる（別フォルダの同名ファイルは別物）。
+            const known = usePdfStore.getState().fileList;
+            let duplicate = known.some((f) => f.path === path);
+            let contentHash: string | undefined;
+            if (!duplicate && sourceUri) {
+              duplicate = known.some((f) => f.sourceUri === sourceUri);
+            } else if (!duplicate && mobilePlatform && (stat.modified ?? 0) !== 0) {
+              const cands = known.filter(
+                (f) =>
+                  !f.sourceUri &&
+                  f.filename === fname &&
+                  f.sizeBytes === stat.size &&
+                  (f.modifiedMs ?? 0) === stat.modified,
+              );
+              if (cands.length > 0) {
+                contentHash = await fileContentHash(path).catch(() => undefined);
+                for (const c of cands) {
+                  const h = c.contentHash ?? (await fileContentHash(c.path).catch(() => undefined));
+                  if (contentHash !== undefined && h === contentHash) {
+                    duplicate = true;
+                    break;
+                  }
+                }
+              }
+            }
+            if (duplicate) {
+              setStatusMsg(t("file.duplicate_skipped", { name: fname }));
+              announceSuccess("file.duplicate_skipped", { name: formatFilenameForSpeech(fname) });
+              return;
+            }
+
             addFiles([
               {
                 path,
                 sourceUri,
+                contentHash,
                 filename: fname,
                 pageCount: info.page_count,
                 sizeBytes: stat.size,
@@ -369,6 +403,7 @@ export default function App() {
     },
     [
       addFiles,
+      mobilePlatform,
       setError,
       convertLayoutW,
       convertLayoutH,

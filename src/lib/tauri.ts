@@ -905,6 +905,11 @@ export async function getOriginalUri(path: string): Promise<string | null> {
   }
 }
 
+/** ファイル内容のハッシュ値（16進文字列）。重複判定の「中身も同じか」の確認用。 */
+export async function fileContentHash(path: string): Promise<string> {
+  return invoke<string>("file_content_hash", { path });
+}
+
 /** 指定パスにファイル/フォルダが既に存在するか(デスクトップのバッチ出力の上書き確認用)。 */
 export async function pathExists(path: string): Promise<boolean> {
   return await invoke<boolean>("path_exists", { path });

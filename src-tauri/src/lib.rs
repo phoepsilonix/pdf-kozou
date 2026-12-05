@@ -171,6 +171,7 @@ pub fn run() {
             core::get_tmp_path,
             core::get_file_stat,
             core::path_exists,
+            core::file_content_hash,
             core::get_default_save_dir,
             core::trim_pdf,
             core::crop_to_page_pdf,

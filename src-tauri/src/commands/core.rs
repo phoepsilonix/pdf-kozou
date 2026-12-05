@@ -965,6 +965,31 @@ pub async fn get_file_stat(path: String) -> Result<Value> {
     Ok(json!({ "size": meta.len(), "modified": modified }))
 }
 
+/// ファイル内容のハッシュ値 (16進文字列) を返す。
+///
+/// モバイルで元の URI が分からないファイルを一覧へ追加するとき、名前・サイズ・更新日時が
+/// 一致する既存ファイルと「中身も同じか」を確かめるために使う（重複の誤操作防止）。
+/// 暗号用途ではなく、std の SipHash (64bit) で内容を読み流して求める。
+/// 名前・サイズ・更新日時の一致と合わせて判定するので、この強度で足りる。
+#[tauri::command]
+pub async fn file_content_hash(path: String) -> Result<String> {
+    use std::hash::Hasher;
+    use std::io::Read;
+    let mut f = std::fs::File::open(&path).map_err(|e| Error::Core(format!("open {path}: {e}")))?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = f
+            .read(&mut buf)
+            .map_err(|e| Error::Core(format!("read {path}: {e}")))?;
+        if n == 0 {
+            break;
+        }
+        hasher.write(&buf[..n]);
+    }
+    Ok(format!("{:016x}", hasher.finish()))
+}
+
 /// 指定パスにファイル(またはフォルダ)が既に存在するかを返す。
 ///
 /// デスクトップのバッチ出力で、書き出し前に同名ファイルの上書き確認を

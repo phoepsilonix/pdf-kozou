@@ -66,7 +66,8 @@
     "toolbar_moved_top": "Toolbar moved above the list.",
     "toolbar_moved_bottom": "Toolbar moved below the list.",
     "duplicate_name": "Another file has the same name, so the output uses “{{name}}”",
-    "pages_unit": " pages"
+    "pages_unit": " pages",
+    "duplicate_skipped": "{{name}} was not added because the same file is already in the list."
   },
   "tool": {
     "split": "Split",
@@ -705,7 +706,14 @@
     "info_title": "File Info",
     "title_single": "Viewer",
     "announce_page": "Page {{n}}",
-    "page_alt": "Page {{n}}"
+    "page_alt": "Page {{n}}",
+    "source_downloads": "Downloads",
+    "source_media": "Media (photos, videos, audio)",
+    "source_gdrive": "Google Drive",
+    "source_onedrive": "OneDrive",
+    "source_dropbox": "Dropbox",
+    "source_icloud": "iCloud Drive",
+    "source_file_provider": "External service (Files app)"
   },
   "page_selector": {
     "all": "All pages",

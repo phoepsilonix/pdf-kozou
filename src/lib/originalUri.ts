@@ -8,10 +8,45 @@
 //
 // Android のファイル選択は content:// の URI を返す。多くは
 // `content://com.android.providers.media.documents/document/msf%3A1000000123` のような
-// 不透明な ID で、場所は読み取れない（その場合は null を返し、表示しない）。
-// 内蔵ストレージ・SDカードを直接指す形式 (com.android.externalstorage.documents) だけは、
-// `primary:Download/foo.pdf` のように場所が入っているので、読める形にする。
-// file:// の URI (iOS で元の場所を指す場合など) はパスをそのまま返す。
+// 不透明な ID で、ファイルの場所そのものは読み取れない。そこで、
+//   1. 場所が URI に入っている形式（内蔵ストレージ・SDカード・ダウンロードの実パス・file://）
+//      は、その場所を `path` として返す
+//   2. 提供元（ダウンロード・メディア・Google ドライブ・OneDrive・Dropbox・iCloud Drive 等）
+//      が分かるものは、`provider` として返す（表示名は呼び出し側が翻訳する）
+//   3. どちらも分からなければ null（何も表示しない。誤解を招く表示は出さない）
+// 提供元の判定表は、実機の URI を見ながら増やせるよう、下の表だけを直せばよい作りにしている。
+
+export type SourceProvider =
+  | "downloads"
+  | "media"
+  | "gdrive"
+  | "onedrive"
+  | "dropbox"
+  | "icloud"
+  | "file_provider";
+
+export interface OriginalLocation {
+  /** ファイルの場所（読み取れた場合） */
+  path: string | null;
+  /** 提供元（判定できた場合） */
+  provider: SourceProvider | null;
+}
+
+// content:// の authority（前方一致）→ 提供元
+const AUTHORITY_PROVIDERS: [prefix: string, provider: SourceProvider][] = [
+  ["com.android.providers.downloads.documents", "downloads"],
+  ["com.android.providers.media.documents", "media"],
+  ["com.google.android.apps.docs.storage", "gdrive"],
+  ["com.microsoft.skydrive", "onedrive"],
+  ["com.dropbox", "dropbox"],
+];
+
+// file:// のパスに含まれる印 → 提供元（iOS のファイル App 経由など）
+const PATH_PROVIDERS: [needle: string, provider: SourceProvider][] = [
+  ["/com~apple~CloudDocs/", "icloud"],
+  ["/Mobile Documents/", "icloud"],
+  ["/File Provider Storage/", "file_provider"],
+];
 
 function safeDecode(s: string): string {
   try {
@@ -21,25 +56,41 @@ function safeDecode(s: string): string {
   }
 }
 
-/** 元の場所を表す文字列。読み取れない（不透明な ID など）場合は null。 */
-export function describeOriginalUri(uri: string): string | null {
+/** 元の URI から、場所・提供元を読み取る。何も分からなければ null。 */
+export function describeOriginalUri(uri: string): OriginalLocation | null {
   let u: URL;
   try {
     u = new URL(uri);
   } catch {
     return null;
   }
+
   if (u.protocol === "file:") {
-    const p = safeDecode(u.pathname);
-    return p || null;
+    const path = safeDecode(u.pathname);
+    if (!path) return null;
+    const hit = PATH_PROVIDERS.find(([needle]) => path.includes(needle));
+    return { path, provider: hit ? hit[1] : null };
   }
-  if (u.protocol === "content:" && u.hostname === "com.android.externalstorage.documents") {
-    // /document/primary%3ADownload%2Ffoo.pdf → /document/primary:Download/foo.pdf
-    const decoded = safeDecode(u.pathname);
-    const m = decoded.match(/\/document\/([^:/]+):(.*)$/);
-    if (!m) return null;
-    const [, volume, rest] = m;
-    return volume === "primary" ? `/${rest}` : `[${volume}] /${rest}`;
+
+  if (u.protocol !== "content:") return null;
+
+  const host = u.hostname;
+  const decoded = safeDecode(u.pathname); // /document/primary:Download/foo.pdf など
+  const doc = decoded.match(/\/document\/([^:/]+):(.*)$/);
+
+  // 内蔵ストレージ・SDカード: ボリューム + パスが入っている
+  if (host === "com.android.externalstorage.documents") {
+    if (!doc) return null;
+    const [, volume, rest] = doc;
+    return { path: volume === "primary" ? `/${rest}` : `[${volume}] /${rest}`, provider: null };
   }
-  return null;
+
+  const hit = AUTHORITY_PROVIDERS.find(([prefix]) => host.startsWith(prefix));
+  const provider = hit ? hit[1] : null;
+
+  // ダウンロード: raw:/storage/emulated/0/Download/foo.pdf の形なら実パスが入っている
+  if (provider === "downloads" && doc && doc[1] === "raw") {
+    return { path: doc[2], provider };
+  }
+  return provider ? { path: null, provider } : null;
 }

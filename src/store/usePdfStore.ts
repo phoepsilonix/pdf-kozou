@@ -16,6 +16,8 @@ export interface FileEntry {
   modifiedMs?: number;
   /** モバイルで取り込んだときの元の URI (content:// / file://)。重複判定に使う。 */
   sourceUri?: string;
+  /** 内容のハッシュ(元URIが無いモバイルのファイルで、重複確認のために求めたときだけ) */
+  contentHash?: string;
   selected: boolean;
 }
 
@@ -152,36 +154,16 @@ interface PdfStore {
   setFloatingMenuWide: (v: boolean) => void;
 }
 
-/**
- * 一覧への追加で「ファイル名・サイズ・ページ数が同じなら同一ファイル」とみなして弾くか。
- * 毎回パスが変わる一時コピーを使うモバイルでだけ有効にする(アプリ起動時に App が設定する)。
- */
-let identityDedup = false;
-export function setIdentityDedup(v: boolean) {
-  identityDedup = v;
-}
-
 export const usePdfStore = create<PdfStore>()(
   persist(
     (set, get) => ({
       fileList: [],
       addFiles: (entries) =>
         set((s) => {
+          // 重複判定の本体は App の追加処理(元URI・ハッシュによる判定)で行う。ここは最後の
+          // 安全網として、同じパス、または同じ元URIのファイルだけを弾く。
+          // 片方だけが元URIを持つ場合は、パスが違えば別のファイルとして扱う。
           const existingPaths = new Set(s.fileList.map((f) => f.path));
-          // モバイル(Android/iOS)では content:// / file:// URI から都度新しい
-          // 一時ファイルへコピーするため(src-tauri/src/platform/mod.rs の
-          // filepath_to_local)、同じファイルを再度選んでも path は毎回異なる
-          // 値になり、path だけの比較では重複を検出できない。そこで:
-          //  - 元の URI を取得できたものは、URI が一致するときだけ同一ファイルとみなす
-          //    (別フォルダの同名ファイルは URI が違うので別ファイルとして追加される)
-          //  - 元の URI を取得できなかったものは、モバイルに限り、
-          //    ファイル名・サイズ・ページ数がすべて一致する場合も同一ファイルとみなして弾く。
-          // デスクトップは実ファイルのパスなので path の比較だけで十分であり、
-          // フォルダが違えば同名・同サイズ・同内容のファイルでも別のファイルとして追加する。
-          const useIdentity = identityDedup;
-          const identityOf = (f: { filename: string; sizeBytes?: number; pageCount: number }) =>
-            `${f.filename}\u0000${f.sizeBytes}\u0000${f.pageCount}`;
-          const existingIdentity = new Set(useIdentity ? s.fileList.map(identityOf) : []);
           const existingUris = new Set(
             s.fileList.map((f) => f.sourceUri).filter((u): u is string => !!u),
           );
@@ -191,10 +173,6 @@ export const usePdfStore = create<PdfStore>()(
             if (e.sourceUri) {
               if (existingUris.has(e.sourceUri)) continue;
               existingUris.add(e.sourceUri);
-            } else if (useIdentity) {
-              const identity = identityOf(e);
-              if (existingIdentity.has(identity)) continue;
-              existingIdentity.add(identity);
             }
             existingPaths.add(e.path);
             fresh.push({ ...e, id: makeEntryId() });

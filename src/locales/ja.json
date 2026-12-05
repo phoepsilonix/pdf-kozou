@@ -66,7 +66,8 @@
     "toolbar_moved_top": "ツールバーを一覧の上に移動しました。",
     "toolbar_moved_bottom": "ツールバーを一覧の下に移動しました。",
     "duplicate_name": "同名のファイルがあるため、出力では「{{name}}」になります",
-    "pages_unit": "ページ"
+    "pages_unit": "ページ",
+    "duplicate_skipped": "{{name}} は同じファイルがすでに追加されているため、追加しませんでした。"
   },
   "tool": {
     "split": "分割",
@@ -705,7 +706,14 @@
     "info_title": "ファイル情報",
     "title_single": "ビューワ",
     "announce_page": "{{n}}ページ",
-    "page_alt": "ページ {{n}}"
+    "page_alt": "ページ {{n}}",
+    "source_downloads": "ダウンロード",
+    "source_media": "メディア（写真・動画・音声）",
+    "source_gdrive": "Google ドライブ",
+    "source_onedrive": "OneDrive",
+    "source_dropbox": "Dropbox",
+    "source_icloud": "iCloud Drive",
+    "source_file_provider": "外部サービス（ファイルApp）"
   },
   "page_selector": {
     "all": "全ページ",

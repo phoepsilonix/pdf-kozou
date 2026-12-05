@@ -718,7 +718,12 @@ function InfoDrawer({
       cancelled = true;
     };
   }, [mobileState, filePath]);
-  const displayPath = showPath ? filePath : originalUri ? describeOriginalUri(originalUri) : null;
+  const loc = originalUri ? describeOriginalUri(originalUri) : null;
+  const displayPath = showPath
+    ? filePath
+    : loc
+      ? [loc.provider && t(`viewer.source_${loc.provider}`), loc.path].filter(Boolean).join("  ")
+      : null;
   const [allCopied, setAllCopied] = useState(false);
   const [metaEditOpen, setMetaEditOpen] = useState(false);
   const meta: PdfMetadata = info?.metadata ?? {};
