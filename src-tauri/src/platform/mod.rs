@@ -17,6 +17,9 @@ pub use screen_info::{DisplayServer, ScreenInfo};
 pub mod folder_ops;
 
 #[cfg(target_os = "ios")]
+pub mod ios_file;
+
+#[cfg(target_os = "ios")]
 pub mod ios_folder;
 
 #[cfg(target_os = "android")]
@@ -247,7 +250,10 @@ fn source_modified_time(
 // `commands::platform::get_pending_open_files` (Android の共有/Open with で
 // 渡された content:// URI をローカル実パスへ変換する処理) からも呼べるように
 // `pub(crate)` にしている。
+// iOS のファイル選択は ios_pick (ios_file) へ移ったため、iOS ではこの関数を呼ぶ経路が
+// 無い (Android の共有/Open with と、従来のピッカー経由でのみ使う)。警告を抑える。
 #[cfg(mobile)]
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) async fn filepath_to_local(
     app: &tauri::AppHandle,
     file_path: tauri_plugin_fs::FilePath,
@@ -378,56 +384,94 @@ const PDF_PICKER_EXTENSIONS: &[&str] = &[
     "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
 ];
 
+/// iOS: 元の場所を保ったまま選ぶピッカー (ios_file) で開く。
+///
+/// tauri-plugin-dialog のピッカーは Inbox へコピーしたパスしか返さず、元の場所が
+/// 分からない。ここでは security-scoped URL から一時ディレクトリへコピーし、
+/// 元の URL(file://...)を一時コピーのパスに結びつけて覚える
+/// (一覧の重複判定・ビューワの場所表示用)。
+#[cfg(target_os = "ios")]
+async fn ios_pick(
+    app: &tauri::AppHandle,
+    multiple: bool,
+) -> Result<Vec<std::path::PathBuf>, String> {
+    let picked = ios_file::pick_files(multiple, PDF_PICKER_EXTENSIONS).await?;
+    let mut out = Vec::with_capacity(picked.len());
+    for f in picked {
+        if !f.uri.is_empty() {
+            record_original_source(app, &f.path, f.uri);
+        }
+        out.push(f.path);
+    }
+    Ok(out)
+}
+
 #[cfg(mobile)]
 pub async fn open_pdf_dialog(app: &tauri::AppHandle) -> Result<Option<std::path::PathBuf>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .add_filter("PDF・対応ファイル", PDF_PICKER_EXTENSIONS)
-        .pick_file(move |result| {
-            let _ = tx.send(result);
-        });
-
-    let picked = match rx
-        .await
-        .map_err(|e| format!("picker channel closed: {e}"))?
+    #[cfg(target_os = "ios")]
     {
-        Some(p) => p,
-        None => return Ok(None), // ユーザーがキャンセルした場合。エラーではない。
-    };
+        return Ok(ios_pick(app, false).await?.into_iter().next());
+    }
 
-    filepath_to_local(app, picked).await.map(Some)
+    #[cfg(not(target_os = "ios"))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.dialog()
+            .file()
+            .add_filter("PDF・対応ファイル", PDF_PICKER_EXTENSIONS)
+            .pick_file(move |result| {
+                let _ = tx.send(result);
+            });
+
+        let picked = match rx
+            .await
+            .map_err(|e| format!("picker channel closed: {e}"))?
+        {
+            Some(p) => p,
+            None => return Ok(None), // ユーザーがキャンセルした場合。エラーではない。
+        };
+
+        filepath_to_local(app, picked).await.map(Some)
+    }
 }
 
 #[cfg(mobile)]
 pub async fn open_pdfs_dialog(app: &tauri::AppHandle) -> Result<Vec<std::path::PathBuf>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .add_filter("PDF・対応ファイル", PDF_PICKER_EXTENSIONS)
-        .pick_files(move |result| {
-            let _ = tx.send(result);
-        });
-
-    let result = rx
-        .await
-        .map_err(|e| format!("picker channel closed: {e}"))?;
-    let picked = match result {
-        Some(files) => files,
-        None => return Ok(vec![]), // ユーザーがキャンセルした場合。エラーではない。空配列を返す。
-    };
-
-    let mut out = Vec::with_capacity(picked.len());
-    // 1件でも読み込みに失敗したら、無視して黙って続けるのではなく
-    // まとめてエラーを返す (原因がフロントエンドで見えるように)。
-    for fp in picked {
-        out.push(filepath_to_local(app, fp).await?);
+    #[cfg(target_os = "ios")]
+    {
+        return ios_pick(app, true).await;
     }
-    Ok(out)
+
+    #[cfg(not(target_os = "ios"))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.dialog()
+            .file()
+            .add_filter("PDF・対応ファイル", PDF_PICKER_EXTENSIONS)
+            .pick_files(move |result| {
+                let _ = tx.send(result);
+            });
+
+        let result = rx
+            .await
+            .map_err(|e| format!("picker channel closed: {e}"))?;
+        let picked = match result {
+            Some(files) => files,
+            None => return Ok(vec![]), // ユーザーがキャンセルした場合。エラーではない。空配列を返す。
+        };
+
+        let mut out = Vec::with_capacity(picked.len());
+        // 1件でも読み込みに失敗したら、無視して黙って続けるのではなく
+        // まとめてエラーを返す (原因がフロントエンドで見えるように)。
+        for fp in picked {
+            out.push(filepath_to_local(app, fp).await?);
+        }
+        Ok(out)
+    }
 }
 
 /// 取り込んだファイルのパス(モバイルでは一時コピー)→ 元の URI (content:// / file://)。

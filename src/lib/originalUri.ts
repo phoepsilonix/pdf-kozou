@@ -69,7 +69,11 @@ export function describeOriginalUri(uri: string): OriginalLocation | null {
     const path = safeDecode(u.pathname);
     if (!path) return null;
     const hit = PATH_PROVIDERS.find(([needle]) => path.includes(needle));
-    return { path, provider: hit ? hit[1] : null };
+    if (!hit) return { path, provider: null };
+    // iOS の実パスは /private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/… のように
+    // 長い内部パスなので、提供元の中の場所（印より後ろ）だけを見せる。
+    const rest = path.slice(path.indexOf(hit[0]) + hit[0].length);
+    return { path: rest ? `/${rest}` : null, provider: hit[1] };
   }
 
   if (u.protocol !== "content:") return null;

@@ -51,7 +51,10 @@ export async function checkDuplicate(
   if (!mobile) return { duplicate: false };
 
   const cands = known.filter(
-    (f) => !f.sourceUri && f.filename === candidate.filename && f.sizeBytes === candidate.sizeBytes,
+    (f) =>
+      !f.sourceUri &&
+      f.filename === candidate.filename &&
+      f.sizeBytes === candidate.sizeBytes,
   );
   if (cands.length === 0) return { duplicate: false };
 
