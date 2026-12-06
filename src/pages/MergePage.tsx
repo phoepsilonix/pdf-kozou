@@ -20,6 +20,7 @@ import {
 import { FileSortSelect } from "../components/FileSortSelect";
 import { MergePageCell } from "../components/MergePageCell";
 import { MetadataEditModal } from "../components/MetadataEditModal";
+import { PageSelectionBar } from "../components/PageSelectionBar";
 import { PageSizeSelector } from "../components/PageSizeSelector";
 import { PageZoomModal, type ZoomPage } from "../components/PageZoomModal";
 import { useA11y } from "../hooks/useA11y";
@@ -201,7 +202,8 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
   // ページ単位表示で選択中のページ（PageItem.key）
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // 「指定のページの後ろへ移動」の移動先をタップで選んでいる最中か
-  const [pickTarget, setPickTarget] = useState(false);
+  // 「指定のページの後ろへ」の移動先を選んでいる範囲: "all"=ページ単位表示の全体 / 数値=そのファイルの展開パネル
+  const [pickScope, setPickScope] = useState<"all" | number | null>(null);
   // ドラッグ中のページ（PageItem.key）
   const [dragKey, setDragKey] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -538,15 +540,6 @@ useEffect(() => {
   const toggleExclude = (key: string) =>
     setItems((p) => p.map((it) => (it.key === key ? { ...it, excluded: !it.excluded } : it)));
 
-  // ファイル内でのみ ◀ ▶ 移動（他ファイルのページが挟まった並びは保つ）
-  const moveInEntry = (entryId: number, pos: number, delta: -1 | 1) => {
-    const sub = items.filter((it) => it.entryId === entryId);
-    const to = pos + delta;
-    if (to < 0 || to >= sub.length) return;
-    announceSuccess("merge.page_moved", { page: String(sub[pos].orig + 1), pos: String(to + 1) });
-    setItems((p) => remapEntry(p, entryId, (x) => moveItem(x, pos, to)));
-  };
-
   const toggleSelect = (key: string) =>
     setSelected((p) => {
       const n = new Set(p);
@@ -554,19 +547,62 @@ useEffect(() => {
       return n;
     });
 
-  const doMoveSelected = (mode: MoveMode) => {
-    if (selected.size === 0) return;
-    setItems((p) => moveSelected(p, selected, mode));
-    announceSuccess("merge.sel_moved", { count: String(selected.size) });
+  // 選択・移動・除外は、ファイルごとの展開パネル(scope=ファイルの id)と、ページ単位表示
+  // (scope=null)で同じ操作にする。ファイルの展開パネルでは、そのファイルのページだけが対象で、
+  // 他のファイルのページに入り込まない。
+  const scopedSel = (scope: number | null): Set<string> =>
+    scope === null
+      ? selected
+      : new Set(
+          items.filter((it) => it.entryId === scope && selected.has(it.key)).map((it) => it.key),
+        );
+
+  const applyScoped = (
+    scope: number | null,
+    fn: (list: PageItem[], sel: Set<string>) => PageItem[],
+  ) => {
+    const sel = scopedSel(scope);
+    if (sel.size === 0) return;
+    setItems((p) => (scope === null ? fn(p, sel) : remapEntry(p, scope, (sub) => fn(sub, sel))));
+    announceSuccess("merge.sel_moved", { count: String(sel.size) });
   };
 
-  // ページ単位表示でのサムネイルのタップ: 通常は選択の切り替え。移動先選択中は、その後ろへ移す。
-  const onPageThumb = (key: string) => {
-    if (pickTarget) {
-      if (selected.has(key)) return;
-      setItems((p) => moveSelectedAfter(p, selected, key));
-      setPickTarget(false);
-      announceSuccess("merge.sel_moved", { count: String(selected.size) });
+  const doMove = (scope: number | null, mode: MoveMode) =>
+    applyScoped(scope, (l, sel) => moveSelected(l, sel, mode));
+  const doExclude = (scope: number | null) =>
+    applyScoped(scope, (l, sel) => toggleExcludeSelected(l, sel));
+
+  const selectAll = (scope: number | null) =>
+    setSelected((p) => {
+      const n = new Set(p);
+      for (const it of items) if (scope === null || it.entryId === scope) n.add(it.key);
+      return n;
+    });
+  const clearSel = (scope: number | null) => {
+    setSelected((p) => {
+      if (scope === null) return new Set();
+      const n = new Set(p);
+      for (const it of items) if (it.entryId === scope) n.delete(it.key);
+      return n;
+    });
+    setPickScope(null);
+  };
+  const togglePick = (scope: number | null) =>
+    setPickScope((v) => (v === (scope ?? "all") ? null : (scope ?? "all")));
+
+  // サムネイルのタップ（展開パネル・ページ単位表示で共通）: 通常は選択の切り替え。
+  // 「指定のページの後ろへ」の移動先選択中は、そのページの後ろへ選択を移す。
+  const onCellThumb = (key: string, scope: number | null) => {
+    if (pickScope !== null && pickScope === (scope ?? "all")) {
+      const sel = scopedSel(scope);
+      if (sel.has(key)) return;
+      setItems((p) =>
+        scope === null
+          ? moveSelectedAfter(p, sel, key)
+          : remapEntry(p, scope, (sub) => moveSelectedAfter(sub, sel, key)),
+      );
+      setPickScope(null);
+      announceSuccess("merge.sel_moved", { count: String(sel.size) });
       return;
     }
     toggleSelect(key);
@@ -1069,7 +1105,7 @@ useEffect(() => {
   //    復元する（タブを切り替えて見ただけで、混ぜた並びが失われないように）。
   const switchView = (m: "file" | "page") => {
     if (m === viewMode) return;
-    setPickTarget(false);
+    setPickScope(null);
     if (m === "file") {
       if (!isGrouped(items, entryIds)) {
         const grouped = regroup(items, entryIds);
@@ -1118,32 +1154,33 @@ useEffect(() => {
   // ドラッグ（PC のマウス・タッチの長押し）でも動かせる。端に近づくと自動でスクロールする。
   const includedPos = new Map<string, number>();
   for (const it of items) if (!it.excluded) includedPos.set(it.key, includedPos.size + 1);
-  const hasSel = selected.size > 0;
-  const selBtn = (
-    label: string,
-    aria: string,
-    onClick: () => void,
-    opts: { disabled?: boolean; on?: boolean } = {},
-  ) => (
-    <button
-      type="button"
-      style={{
-        ...s.selBtn,
-        ...(opts.on ? s.selBtnOn : {}),
-        ...(opts.disabled ? s.btnDis : {}),
-      }}
-      disabled={opts.disabled}
-      aria-pressed={opts.on}
-      aria-label={aria}
-      title={aria}
-      onClick={onClick}
-    >
-      {label}
-    </button>
-  );
   const pageView = (
     <div style={s.pageViewWrap}>
-      <div style={s.pageViewHint}>{t("merge.page_view_hint")}</div>
+      <div style={s.pagePanelBar}>
+        <button
+          type="button"
+          style={{ ...s.btnSm, ...(isPristine(items, entryIds) ? s.btnDis : {}) }}
+          disabled={isPristine(items, entryIds)}
+          onClick={() => {
+            setItems(entries.flatMap((e) => itemsForEntry(e.id, e.pageCount)));
+            announceSuccess("merge.reset_done");
+          }}
+        >
+          {t("merge.reset_btn")}
+        </button>
+        <button
+          type="button"
+          style={{ ...s.btnSm, ...(items.length < 2 ? s.btnDis : {}) }}
+          disabled={items.length < 2}
+          onClick={() => {
+            setItems((p) => [...p].reverse());
+            announceSuccess("merge.reverse_done");
+          }}
+        >
+          {t("merge.reverse_btn")}
+        </button>
+        <span style={s.pageHint}>{t("merge.page_view_hint")}</span>
+      </div>
       <div ref={pageScrollRef} style={s.pageViewScroll}>
         <div style={s.pageGrid}>
           {items.map((it) => {
@@ -1166,7 +1203,7 @@ useEffect(() => {
                 excluded={it.excluded}
                 dragging={dragKey === it.key}
                 drag={dragFor(it.key, null, pageScrollRef.current)}
-                onThumb={() => onPageThumb(it.key)}
+                onThumb={() => onCellThumb(it.key, null)}
                 thumbAria={t("merge.select_aria", { n })}
                 onZoom={() => openZoom(items, it.key)}
                 zoomAria={t("merge.zoom_aria", { n })}
@@ -1178,43 +1215,15 @@ useEffect(() => {
         </div>
       </div>
       {/* 操作バー: スクロール領域の外に置き、縦積みで長く続いても常に見える */}
-      <div role="toolbar" aria-label={t("merge.sel_bar")} style={s.selBar}>
-        <span style={s.selCount} aria-live="polite">
-          {pickTarget
-            ? t("merge.sel_pick_hint")
-            : t("merge.sel_count", { count: String(selected.size) })}
-        </span>
-        <div style={s.selBtns}>
-          {selBtn("⤒", t("merge.sel_front"), () => doMoveSelected("front"), { disabled: !hasSel })}
-          {selBtn("◀", t("merge.sel_earlier"), () => doMoveSelected("earlier"), {
-            disabled: !hasSel,
-          })}
-          {selBtn("▶", t("merge.sel_later"), () => doMoveSelected("later"), { disabled: !hasSel })}
-          {selBtn("⤓", t("merge.sel_back"), () => doMoveSelected("back"), { disabled: !hasSel })}
-          {selBtn("⇢", t("merge.sel_pick"), () => setPickTarget((v) => !v), {
-            disabled: !hasSel,
-            on: pickTarget,
-          })}
-          {selBtn(
-            "✕/↩",
-            t("merge.sel_exclude"),
-            () => setItems((p) => toggleExcludeSelected(p, selected)),
-            {
-              disabled: !hasSel,
-            },
-          )}
-          {selBtn("☑", t("merge.sel_all"), () => setSelected(new Set(items.map((it) => it.key))))}
-          {selBtn(
-            "☐",
-            t("merge.sel_none"),
-            () => {
-              setSelected(new Set());
-              setPickTarget(false);
-            },
-            { disabled: !hasSel },
-          )}
-        </div>
-      </div>
+      <PageSelectionBar
+        count={selected.size}
+        picking={pickScope === "all"}
+        onMove={(mode) => doMove(null, mode)}
+        onPick={() => togglePick(null)}
+        onExclude={() => doExclude(null)}
+        onSelectAll={() => selectAll(null)}
+        onClear={() => clearSel(null)}
+      />
     </div>
   );
 
@@ -1557,29 +1566,33 @@ useEffect(() => {
                                             ? t("merge.from_page", { n: String(it.orig + 1) })
                                             : ""
                                         }
-                                        selected={it.orig !== pos}
+                                        selected={selected.has(it.key)}
                                         excluded={it.excluded}
                                         dragging={dragKey === it.key}
                                         drag={dragFor(it.key, entry.id, listRef.current)}
-                                        onThumb={() => openZoom(sub, it.key)}
-                                        thumbAria={t("merge.zoom_aria", { n })}
+                                        onThumb={() => onCellThumb(it.key, entry.id)}
+                                        thumbAria={t("merge.select_aria", { n })}
+                                        onZoom={() => openZoom(sub, it.key)}
+                                        zoomAria={t("merge.zoom_aria", { n })}
                                         onToggleExclude={() => toggleExclude(it.key)}
                                         excludeAria={t(
                                           it.excluded ? "merge.include_aria" : "merge.exclude_aria",
                                           { n },
                                         )}
-                                        move={{
-                                          onPrev: () => moveInEntry(entry.id, pos, -1),
-                                          onNext: () => moveInEntry(entry.id, pos, 1),
-                                          prevDisabled: pos === 0,
-                                          nextDisabled: pos === sub.length - 1,
-                                          prevAria: t("merge.move_prev", { n }),
-                                          nextAria: t("merge.move_next", { n }),
-                                        }}
                                       />
                                     );
                                   })}
                                 </div>
+                                <PageSelectionBar
+                                  sticky
+                                  count={scopedSel(entry.id).size}
+                                  picking={pickScope === entry.id}
+                                  onMove={(mode) => doMove(entry.id, mode)}
+                                  onPick={() => togglePick(entry.id)}
+                                  onExclude={() => doExclude(entry.id)}
+                                  onSelectAll={() => selectAll(entry.id)}
+                                  onClear={() => clearSel(entry.id)}
+                                />
                               </>
                             );
                           })()}
@@ -1818,39 +1831,6 @@ const s: Record<string, React.CSSProperties> = {
     border: "1px solid var(--c-border)",
     borderRadius: 9,
     background: "var(--c-bgCard)",
-  },
-  selBar: {
-    flexShrink: 0,
-    display: "flex",
-    alignItems: "center",
-    flexWrap: "wrap" as const,
-    gap: 6,
-    padding: "6px 8px",
-    border: "1px solid var(--c-borderHi)",
-    borderRadius: 9,
-    background: "var(--c-bgCard)",
-  },
-  selCount: { fontSize: FS.caption, color: "var(--c-textSub)", flex: "1 1 120px", minWidth: 0 },
-  selBtns: { display: "flex", flexWrap: "wrap" as const, gap: 5 },
-  selBtn: {
-    minWidth: 38,
-    height: 32,
-    padding: "0 8px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    background: "var(--c-bg)",
-    border: "1px solid var(--c-borderHi)",
-    borderRadius: 7,
-    color: "var(--c-textSub)",
-    cursor: "pointer",
-    fontSize: FS.body,
-    fontFamily: F,
-  },
-  selBtnOn: {
-    borderColor: "var(--c-accent)",
-    color: "var(--c-accent)",
-    background: "var(--c-accentBg)",
   },
   // 超横長の画面で行が伸びすぎないよう、行の幅に上限を設ける（狭幅では画面幅に従う）。
   // 順序・展開の操作は左に集めてあるので、右端は削除ボタンだけ。上限は広めでよい。
