@@ -18,6 +18,7 @@ import {
   ThumbCard,
 } from "../components/common";
 import { FileSortSelect } from "../components/FileSortSelect";
+import { HintPopup } from "../components/HintPopup";
 import { MergePageCell } from "../components/MergePageCell";
 import { MetadataEditModal } from "../components/MetadataEditModal";
 import { PageSelectionBar } from "../components/PageSelectionBar";
@@ -1193,7 +1194,7 @@ useEffect(() => {
         >
           {t("merge.reverse_btn")}
         </button>
-        <span style={s.pageHint}>{t("merge.page_view_hint")}</span>
+        <HintPopup text={t("merge.page_view_hint")} />
       </div>
       <div ref={pageScrollRef} style={s.pageViewScroll}>
         <div style={s.pageGrid}>
@@ -1569,7 +1570,7 @@ useEffect(() => {
                                   >
                                     {t("merge.reverse_btn")}
                                   </button>
-                                  <span style={s.pageHint}>{t("merge.pages_hint")}</span>
+                                  <HintPopup text={t("merge.pages_hint")} />
                                 </div>
                                 {/* 横スクロールにせず、幅に収まらない分は折り返して縦に積む（狭幅でも同じ） */}
                                 <div style={s.pageGrid}>
@@ -1916,7 +1917,6 @@ const s: Record<string, React.CSSProperties> = {
     gap: 8,
   },
   pagePanelBar: { display: "flex", alignItems: "center", flexWrap: "wrap" as const, gap: 8 },
-  pageHint: { fontSize: FS.caption, color: "var(--c-textDim)" },
   pageGrid: { display: "flex", flexWrap: "wrap" as const, gap: 8, alignContent: "flex-start" },
   pageCell: {
     display: "flex",

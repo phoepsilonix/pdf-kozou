@@ -207,6 +207,7 @@
     "current_tool": "current tool"
   },
   "common": {
+    "hint_btn": "Show tips",
     "processing": "Processing…",
     "select_dir": "(not selected)",
     "browse": "Browse…",
