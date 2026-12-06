@@ -1050,7 +1050,7 @@ export function RotatePage({ filePath, pdfInfo, batchFiles }: Props) {
 
                 return (
                   <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: iはページ番号そのもの。nページ分を毎回全件生成するため配列の並び替え・挿抜は起きない。
+                    // biome-ignore lint/suspicious/noArrayIndexKey: iはページ番号そのもの。nページ分を毎回全件生成するため配列の並べ替え・挿抜は起きない。
                     key={i}
                     style={{
                       ...s.pageCard,

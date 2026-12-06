@@ -2864,7 +2864,7 @@ function ImpositionPreview({
                 const b64 = pageNo > 0 ? thumbs[pageNo - 1] : undefined;
                 return (
                   <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: ciはcols×rowsグリッド上の固定セル位置。並び替え・挿抜は起きない。
+                    // biome-ignore lint/suspicious/noArrayIndexKey: ciはcols×rowsグリッド上の固定セル位置。並べ替え・挿抜は起きない。
                     key={ci}
                     style={{
                       width: CELL_W,
@@ -3064,7 +3064,7 @@ function DeImpositionPreview({
                 }}
               >
                 {badgesByRow[row].map((outPage, col) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: colはdef.cols列グリッド上の固定列位置。並び替え・挿抜は起きない。
+                  // biome-ignore lint/suspicious/noArrayIndexKey: colはdef.cols列グリッド上の固定列位置。並べ替え・挿抜は起きない。
                   <div key={col} style={{ textAlign: "center" }}>
                     <span style={s.deimpPageBadge}>
                       {t("image.deimp_cell_prefix")}
@@ -3149,7 +3149,7 @@ function DeImpositionPreview({
                     >
                       {Array.from({ length: def.cols * def.rows }).map((_, k) => (
                         <div
-                          // biome-ignore lint/suspicious/noArrayIndexKey: kはdef.cols×def.rowsグリッド上の固定セル位置。並び替え・挿抜は起きない。
+                          // biome-ignore lint/suspicious/noArrayIndexKey: kはdef.cols×def.rowsグリッド上の固定セル位置。並べ替え・挿抜は起きない。
                           key={k}
                           style={{
                             border: "1px dashed var(--c-accent, #e0457b)",

@@ -1244,7 +1244,7 @@ export async function rotatePdf(
   });
 }
 
-// ── ページ並び替え ────────────────────────────────────────────────────────────
+// ── ページ並べ替え ────────────────────────────────────────────────────────────
 // core.rs: reorder_pdf(request: Value) -> call_core_json("reorder", request)
 // ReorderRequest: { input, output, order }
 // order は「出力順に並べた元ページ番号 (1始まり)」。全ページをちょうど1回ずつ含むこと。

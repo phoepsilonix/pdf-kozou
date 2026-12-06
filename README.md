@@ -100,7 +100,7 @@ v1.8.4より、画像のダウンサンプリングを追加しました。必�
 | `split`        | 1ページずつ・N ページごと・ページ範囲で分割                       |
 | `merge`        | 複数の PDF を結合                                                 |
 | `rotate`       | ページを 90 / 180 / 270 度回転                                    |
-| `reorder`      | ページの順序を並び替え                                            |
+| `reorder`      | ページの順序を並べ替え                                            |
 | `convert`      | 非 PDF ファイル（EPUB, DOCX, XPS, HTML, 画像等）を PDF に変換する |
 | `rasterize`    | PDF を全ページ画像化して PDF に再出力（ラスタライズ）             |
 | `json`         | stdin から JSON リクエストを受け取って実行 (Tauri sidecar モード) |
@@ -227,7 +227,7 @@ pdf-kozou-core merge a.pdf b.pdf c.pdf --output merged.pdf
 # 全ページを 90 度回転
 pdf-kozou-core rotate input.pdf output.pdf --angle 90
 
-# ページを並び替え（出力順に元ページ番号を全て指定）
+# ページを並べ替え（出力順に元ページ番号を全て指定）
 pdf-kozou-core reorder input.pdf output.pdf --order "3,1,2"
 
 # Tauri sidecar / JSON モード (stdin に JSON を流す)
@@ -266,7 +266,7 @@ pdf-kozou
 | ---------- | ----------------------------------------------------------------- |
 | `Ctrl+O`   | ファイルを開く / Open files                                       |
 | `Alt+1`    | 分割ツールを起動 / Launch split tool                              |
-| `Alt+2`    | 結合・並び替えを起動 / Launch merge & reorder tool                |
+| `Alt+2`    | 結合・並べ替えを起動 / Launch merge & reorder tool                |
 | `Alt+3`    | トリミングを起動 / Launch trim tool                               |
 | `Alt+4`    | 回転ツールを起動 / Launch rotate tool                             |
 | `Alt+5`    | 圧縮ツールを起動 / Launch compress tool                           |

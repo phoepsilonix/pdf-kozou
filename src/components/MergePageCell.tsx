@@ -6,7 +6,7 @@
 //
 // 結合画面のページ1枚ぶんのカード。ファイルごとの展開パネルと、ページ単位表示の両方で使う。
 // - サムネイル（クリックの動作は呼び出し側が決める: 拡大 or 選択）
-// - ドラッグ（PC のマウス・タッチの長押し）で並び替えるためのイベント
+// - ドラッグ（PC のマウス・タッチの長押し）で並べ替えるためのイベント
 // - 除外トグル、拡大ボタン（任意）、◀ ▶ 移動ボタン（任意）
 
 import type { DragEvent } from "react";
@@ -54,7 +54,7 @@ interface Props {
 
 export function MergePageCell(p: Props) {
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: ドラッグ(PCのマウス・タッチの長押し)による並び替え用。キーボード操作は内部のボタンが担う。
+    // biome-ignore lint/a11y/noStaticElementInteractions: ドラッグ(PCのマウス・タッチの長押し)による並べ替え用。キーボード操作は内部のボタンが担う。
     <div
       draggable
       onDragStart={p.drag.onDragStart}

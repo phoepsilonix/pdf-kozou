@@ -356,7 +356,7 @@ enum Commands {
         #[arg(long, short)]
         output: String,
         /// 取り込むページと順序 (例: "2:3,1:1,2:1")。"ファイル番号:ページ番号" をカンマ区切り
-        /// （どちらも 1始まり。ファイル番号は INPUTS の並び順）。
+        /// （どちらも 1始まり。ファイル番号は INPUTS の並べ順）。
         /// 指定しなかったページは除外される。省略時は全ファイルの全ページを順に結合。
         #[arg(long)]
         pages: Option<String>,
@@ -381,7 +381,7 @@ enum Commands {
         page_angles: Option<String>,
     },
 
-    /// PDF のページを並び替え
+    /// PDF のページを並べ替え
     Reorder {
         /// 入力 PDF
         input: String,

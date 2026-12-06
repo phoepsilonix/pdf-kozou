@@ -774,7 +774,7 @@ export default function PageSizeBookletPage({ filePath, pdfInfo, batchFiles }: P
   }
 
   // 狭い画面（スマホ / 縦長に狭めたPCウィンドウ）では設定とプレビューを
-  // 横並びではなく縦積みにする。設定変更は今まで通り即座にプレビューへ
+  // 横並べではなく縦積みにする。設定変更は今まで通り即座にプレビューへ
   // 反映されるため、両方を常にマウントしたままスクロールで行き来する。
   //
   // 【重要】leftCol/rightCol は flex-shrink: 0 を明示すること。
@@ -1169,7 +1169,7 @@ export default function PageSizeBookletPage({ filePath, pdfInfo, batchFiles }: P
                         const p = sh.pages[c] ?? 0;
                         const thumb = p > 0 ? thumbCache.current.get(p - 1) : undefined;
                         return (
-                          // biome-ignore lint/suspicious/noArrayIndexKey: cはcols×rowsグリッド上の固定セル位置。並び替え・挿抜は起きない。
+                          // biome-ignore lint/suspicious/noArrayIndexKey: cはcols×rowsグリッド上の固定セル位置。並べ替え・挿抜は起きない。
                           <div key={c} style={s.cell}>
                             {thumb && (
                               <img

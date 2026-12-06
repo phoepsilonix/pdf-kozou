@@ -12,7 +12,7 @@ pub struct MergeRequest {
     pub output: String,
     /// 取り込むページとその並び順。None なら、全入力の全ページを入力順に並べる。
     /// Some のときは、ここに挙げたページだけを挙げた順に並べる（挙げなかったページは
-    /// 除外される）。ファイルをまたいだ並び替え・ページの除外に使う。
+    /// 除外される）。ファイルをまたいだ並べ替え・ページの除外に使う。
     #[serde(default)]
     pub pages: Option<Vec<PageRef>>,
 }
@@ -421,7 +421,7 @@ mod tests {
         let r = merge(&mk(None)).unwrap();
         assert_eq!(r.page_count, 5);
         assert_eq!(widths_of(&r_out(&out)), vec![101, 102, 103, 201, 202]);
-        // ファイルをまたいだ並び替え + 除外 (a の 2 ページ目を除外)
+        // ファイルをまたいだ並べ替え + 除外 (a の 2 ページ目を除外)
         let r = merge(&mk(Some(vec![
             PageRef { input: 1, page: 2 },
             PageRef { input: 0, page: 3 },

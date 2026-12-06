@@ -4,16 +4,16 @@
 
 // pdf-kozou-core/src/reorder.rs
 //
-// ページの並び替え。
+// ページの並べ替え。
 //
 // 設計方針:
 //   - 指定は「出力順に並べた元ページ番号(1始まり)」の列 (`order`)。全ページを
 //     ちょうど1回ずつ含む順列に限る（指定漏れでページが黙って消えるのを防ぐ）。
 //   - lopdf 実装はページ辞書を動かさず、ページツリー (/Pages) の /Kids の順序だけを
 //     組み替える。ページ辞書・リソース・しおり・注釈・フォーム・/Info はそのまま残る
-//     （しおりやリンクはページオブジェクトを参照しているので、並び替え後も正しい
+//     （しおりやリンクはページオブジェクトを参照しているので、並べ替え後も正しい
 //     ページを指す）。
-//   - ページ番号(0始まりの位置)をキーにする /PageLabels だけは、並び替えると
+//   - ページ番号(0始まりの位置)をキーにする /PageLabels だけは、並べ替えると
 //     意味がずれるため取り除く。
 //   - 順序が元のままなら、入力をそのままコピーする。
 
@@ -35,7 +35,7 @@ pub struct ReorderResponse {
     pub output_bytes: u64,
 }
 
-/// 並び替えのエントリポイント。
+/// 並べ替えのエントリポイント。
 ///
 /// まず lopdf 実装を試し、読み込み不能・暗号化など lopdf が扱えない入力のときだけ
 /// 従来の MuPDF 実装へフォールバックする（rotate / split / merge と同じ方針）。
@@ -127,7 +127,7 @@ pub(crate) fn apply_order(
     match doc.get_object_mut(root_id) {
         Ok(Object::Dictionary(catalog)) => {
             catalog.set("Pages", Object::Reference(pages_id));
-            // ページ位置をキーにするページラベルは、並び替えると意味がずれる
+            // ページ位置をキーにするページラベルは、並べ替えると意味がずれる
             catalog.remove(b"PageLabels");
         }
         _ => return Err(CoreError::Parse("catalog is not a dictionary".into())),
@@ -135,7 +135,7 @@ pub(crate) fn apply_order(
     Ok(())
 }
 
-/// lopdf による並び替え。
+/// lopdf による並べ替え。
 fn reorder_with_lopdf(req: &ReorderRequest) -> Result<ReorderResponse> {
     let (mut doc, _) = crate::safe_load::load_checked(&req.input)?;
     if doc.is_encrypted() {
@@ -223,7 +223,7 @@ mod tests {
     use lopdf::{Dictionary, Document, Object, Stream};
 
     /// n ページの PDF を作る。ページ i (0始まり) の MediaBox 幅を 100+i にして、
-    /// 並び替え後にどのページがどこへ来たか判別できるようにする。
+    /// 並べ替え後にどのページがどこへ来たか判別できるようにする。
     fn make_doc(n: usize) -> Document {
         let mut doc = Document::with_version("1.5");
         let pages_id = doc.new_object_id();
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn apply_order_flattens_inherited_attrs() {
-        // MediaBox を親 Pages ノードにだけ持たせても、並び替え後に失われない
+        // MediaBox を親 Pages ノードにだけ持たせても、並べ替え後に失われない
         let mut doc = make_doc(2);
         let page_ids: Vec<_> = doc.get_pages().into_values().collect();
         let parent = doc

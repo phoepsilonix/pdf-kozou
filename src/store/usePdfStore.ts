@@ -35,7 +35,7 @@ interface PdfStore {
   selectNone: () => void;
   clearList: () => void;
   reorderFiles: (fromId: number, toId: number) => void;
-  /** ファイル名(数値順またはハッシュ名の文字コード順)または更新日時の昇順/降順に一覧を並び替える。 */
+  /** ファイル名(数値順またはハッシュ名の文字コード順)または更新日時の昇順/降順に一覧を並べ替える。 */
   sortFiles: (key: SortKey, direction: SortDirection) => void;
 
   filePath: string | null;

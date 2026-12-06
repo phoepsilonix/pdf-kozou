@@ -698,7 +698,7 @@ export default function App() {
   // 狭幅時は % ではなく実測pxから計算した固定値を使う。
   const narrowContentWidth = Math.max(240, Math.min(720, viewportWidth - 48));
 
-  // 選択数・ページ数・サイズのサマリ。ファイル一覧ツールバー(並び替え等)の
+  // 選択数・ページ数・サイズのサマリ。ファイル一覧ツールバー(並べ替え等)の
   // 上下位置に合わせ、ツールバーが上なら一覧の上、下なら一覧の下に出す。
   const summaryEl =
     fileList.length > 0 ? (
@@ -721,13 +721,13 @@ export default function App() {
       </div>
     ) : null;
 
-  // ファイル一覧のツールバー(追加・全選択・解除・並び替え・クリア)。
+  // ファイル一覧のツールバー(追加・全選択・解除・並べ替え・クリア)。
   // 一覧の上(標準)/下に置けるよう、JSXを1つにまとめて配置側で出し分ける。
   const listToolbar = (
     <div
       style={{
         ...(toolbarPos === "top" ? s.listHeader : s.listFooter),
-        // 狭幅では、並び替え等が増えてもクリア・移動ボタンが隠れないよう折り返し可にし、
+        // 狭幅では、並べ替え等が増えてもクリア・移動ボタンが隠れないよう折り返し可にし、
         // 余白も詰める。
         ...(isNarrow ? { flexWrap: "wrap" as const, gap: 6, padding: "8px 10px" } : {}),
       }}
@@ -787,7 +787,7 @@ export default function App() {
       onDragOver={(e) => e.preventDefault()}
       onDragEnter={(e) => {
         e.preventDefault();
-        // このオーバーレイはOSからのファイルドロップ専用。ファイル一覧内の並び替え
+        // このオーバーレイはOSからのファイルドロップ専用。ファイル一覧内の並べ替え
         // ドラッグ（dataTransferに "fileId" のみをセットしたもの）はここでは扱わず、
         // dataTransfer.types に "Files" を含む場合（外部ファイルのドラッグ）だけ反応する。
         if (!Array.from(e.dataTransfer.types).includes("Files")) return;
@@ -1395,7 +1395,7 @@ function FileRow({
   const modified = formatModified(entry.modifiedMs);
   return (
     <li
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: 各行はフォーカス時にファイル情報を読み上げ、ドラッグでの並び替えにも対応する操作対象。選択/削除自体は内部のボタンが担う。
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: 各行はフォーカス時にファイル情報を読み上げ、ドラッグでの並べ替えにも対応する操作対象。選択/削除自体は内部のボタンが担う。
       tabIndex={0}
       draggable
       // 行・チェック・✘ の汎用読み上げは抑止し、行は下の onFocus（整形済み
@@ -1416,7 +1416,7 @@ function FileRow({
         setIsDragOver(false);
       }}
       onDragEnter={(e) => {
-        // 一覧内の並び替えドラッグを、ルート要素の外部ファイルドロップ検出から隔離する。
+        // 一覧内の並べ替えドラッグを、ルート要素の外部ファイルドロップ検出から隔離する。
         e.preventDefault();
         e.stopPropagation();
       }}

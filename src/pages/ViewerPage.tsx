@@ -1853,7 +1853,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
                     return (
                       <button
                         type="button"
-                        // biome-ignore lint/suspicious/noArrayIndexKey: iはページ番号そのもの。total件を毎回全件生成するため並び替え・挿抜は起きない。
+                        // biome-ignore lint/suspicious/noArrayIndexKey: iはページ番号そのもの。total件を毎回全件生成するため並べ替え・挿抜は起きない。
                         key={i}
                         style={{ ...thumbItemStyle, ...(i === viewPage ? s.thumbItemOn : {}) }}
                         onClick={() => setViewPage(i)}

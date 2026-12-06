@@ -75,14 +75,14 @@ interface PdfEntry {
   path: string;
   filename: string;
   pageCount: number;
-  modifiedMs?: number; // 更新日時(並び替え用・重複判定用)
+  modifiedMs?: number; // 更新日時(並べ替え用・重複判定用)
   /** 重複判定用: ファイルサイズ・モバイルで取り込んだときの元URI・内容ハッシュ */
   sizeBytes?: number;
   sourceUri?: string;
   contentHash?: string;
   thumbs: (string | undefined)[];
   pages?: { w: number; h: number }[]; // アスペクト比用
-  /** ページを展開して並び替えパネルを開いているか */
+  /** ページを展開して並べ替えパネルを開いているか */
   expanded: boolean;
 }
 
@@ -195,7 +195,7 @@ export function MergePage({ initPaths = [] }: { initPaths?: string[] }) {
   const [editZoom, setEditZoom] = useState<{ list: PageItem[]; pos: number } | null>(null);
   // 展開パネルのサムネイル読み込みが進んだことを再描画へ伝える（実体は thumbCache）
   const [, setThumbTick] = useState(0);
-  // 全ファイルのページを出力順に1列に並べたもの（結合・並び替え・除外の唯一の正）。
+  // 全ファイルのページを出力順に1列に並べたもの（結合・並べ替え・除外の唯一の正）。
   // ファイルごとの展開パネルも、ページ単位表示も、これを編集する。
   const [items, setItems] = useState<PageItem[]>([]);
   const [viewMode, setViewMode] = useState<"file" | "page">("file");
@@ -480,7 +480,7 @@ useEffect(() => {
       return a;
     });
   const remove = (id: number) => setEntries((p) => p.filter((e) => e.id !== id));
-  // ファイル名(数値順またはハッシュ名の文字コード順)または更新日時の昇順/降順に並び替える。
+  // ファイル名(数値順またはハッシュ名の文字コード順)または更新日時の昇順/降順に並べ替える。
   const sortEntries = (key: SortKey, direction: SortDirection) => {
     setEntries((p) =>
       sortFileEntries(
@@ -678,8 +678,8 @@ useEffect(() => {
       ),
     });
 
-  // 並び替え・除外を反映して結合する。
-  // ・1ファイルで除外なし: 並び替えた結果をそのまま出力（しおり等を保てる）
+  // 並べ替え・除外を反映して結合する。
+  // ・1ファイルで除外なし: 並べ替えた結果をそのまま出力（しおり等を保てる）
   // ・それ以外: 取り込むページと順序を core の merge に渡す（ファイルをまたいだ並びも可）
   const runMerge = useCallback(
     async (output: string): Promise<MergeResponse> => {
@@ -1099,8 +1099,8 @@ useEffect(() => {
     : s.summaryRow;
 
   // ── 編集画面 ─────────────────────────────────────────────────────────────
-  // 追加・並び替え・クリア。一覧の上(標準)か下。ホーム画面とは別に覚える。
-  // ファイル行に出す、並び替え・除外の件数
+  // 追加・並べ替え・クリア。一覧の上(標準)か下。ホーム画面とは別に覚える。
+  // ファイル行に出す、並べ替え・除外の件数
   const statText = (entryId: number) => {
     const sub = items.filter((it) => it.entryId === entryId);
     const moved = sub.filter((it, k) => it.orig !== k && !it.excluded).length;
@@ -1383,7 +1383,7 @@ useEffect(() => {
                 >
                   {entries.map((entry, i) => (
                     <div key={entry.id} style={s.entryWrap}>
-                      {/* biome-ignore lint/a11y/noStaticElementInteractions: マウスドラッグによる並び替え用ハンドル。項目の削除・選択等の操作は内部のボタン等が担う。 */}
+                      {/* biome-ignore lint/a11y/noStaticElementInteractions: マウスドラッグによる並べ替え用ハンドル。項目の削除・選択等の操作は内部のボタン等が担う。 */}
                       <div
                         draggable
                         onDragStart={(e) => {

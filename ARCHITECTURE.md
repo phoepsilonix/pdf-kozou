@@ -17,7 +17,7 @@ pdf-kozou/                     (Cargo workspace)
 │   │   ├── split.rs           PDF 分割
 │   │   ├── merge.rs           PDF 結合
 │   │   ├── rotate.rs          ページ回転
-│   │   ├── reorder.rs         ページ並び替え
+│   │   ├── reorder.rs         ページ並べ替え
 │   │   ├── pixmap.rs          ピクセルマップ → JPEG/PNG 変換
 │   │   └── error.rs           エラー型定義
 │   └── Cargo.toml             mupdf = "0.6" など
