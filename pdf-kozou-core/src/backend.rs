@@ -65,7 +65,7 @@ impl Backend {
 /// GUI 等から設定するプロセス全体の既定 (0 = 未設定)
 static OVERRIDE: AtomicU8 = AtomicU8::new(0);
 
-/// 現在のバックエンド (set_backend → 環境変数 → mupdf)
+/// 現在のバックエンド (set_backend → 環境変数 → auto)
 pub fn current() -> Backend {
     if let Some(b) = Backend::from_code(OVERRIDE.load(Ordering::Relaxed)) {
         return b;
@@ -76,11 +76,11 @@ pub fn current() -> Backend {
         match Backend::parse(&v) {
             Some(b) => return b,
             None => eprintln!(
-                "[backend] unknown PDF_KOZOU_PDF_BACKEND={v:?} (use auto|mupdf|lopdf); using mupdf"
+                "[backend] unknown PDF_KOZOU_PDF_BACKEND={v:?} (use auto|mupdf|lopdf); using auto"
             ),
         }
     }
-    Backend::MuPdf
+    Backend::Auto
 }
 
 /// プロセス全体のバックエンドを設定する。"auto" | "mupdf" | "lopdf"。

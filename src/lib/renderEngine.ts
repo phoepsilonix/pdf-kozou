@@ -27,7 +27,7 @@ interface State {
   available: RenderEngine[];
 }
 
-let state: State = { engine: "mupdf", available: ["mupdf"] };
+let state: State = { engine: "auto", available: ["auto"] };
 const listeners = new Set<() => void>();
 
 function emit(next: State) {
@@ -52,12 +52,12 @@ export async function initRenderEngine(): Promise<void> {
     const info = await getRenderEngineInfo();
     const available = info.available.filter(isEngine);
     const saved = loadSaved();
-    let engine: RenderEngine = isEngine(info.current) ? info.current : "mupdf";
+    let engine: RenderEngine = isEngine(info.current) ? info.current : "auto";
     if (saved && available.includes(saved)) {
       engine = saved;
       await setRenderEngineCore(saved);
     }
-    emit({ engine, available: available.length ? available : ["mupdf"] });
+    emit({ engine, available: available.length ? available : ["auto"] });
   } catch {
     // ブラウザ単体 (vite dev) など Tauri 外: 選択肢なし
     emit({ engine: "mupdf", available: ["mupdf"] });

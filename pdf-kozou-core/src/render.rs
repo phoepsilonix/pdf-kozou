@@ -95,11 +95,11 @@ impl Engine {
             match Self::parse(&v) {
                 Some(e) => return e,
                 None => eprintln!(
-                    "[render] unknown PDF_KOZOU_RENDER_ENGINE={v:?} (use mupdf|auto|hayro); using mupdf"
+                    "[render] unknown PDF_KOZOU_RENDER_ENGINE={v:?} (use mupdf|auto|hayro); using auto"
                 ),
             }
         }
-        Engine::MuPdf
+        Engine::Auto
     }
 
     fn code(self) -> u8 {
@@ -146,7 +146,7 @@ pub fn default_engine_name() -> &'static str {
                 .ok()
                 .and_then(|v| Engine::parse(&v))
         })
-        .unwrap_or(Engine::MuPdf)
+        .unwrap_or(Engine::Auto)
         .name()
 }
 
