@@ -4,8 +4,8 @@
 
 // src/lib/renderEngine.ts — 描画エンジン (MuPDF / hayro) の選択の永続化とコアへの反映
 //
-//   mupdf : 従来どおり MuPDF で描画 (既定)
-//   auto  : hayro (純 Rust) で描画し、失敗・未対応機能のときだけ MuPDF にフォールバック
+//   mupdf : 従来どおり MuPDF で描画
+//   auto  : hayro (純 Rust) で描画し、失敗・未対応機能のときだけ MuPDF にフォールバック (既定)
 //   hayro : hayro のみ (失敗はエラー)。比較・検証用
 //
 // hayro を含まないビルドでは選択肢が "mupdf" だけになり、UI は表示されない。
@@ -27,7 +27,7 @@ interface State {
   available: RenderEngine[];
 }
 
-let state: State = { engine: "auto", available: ["auto"] };
+let state: State = { engine: "mupdf", available: ["mupdf"] };
 const listeners = new Set<() => void>();
 
 function emit(next: State) {
@@ -57,7 +57,11 @@ export async function initRenderEngine(): Promise<void> {
       engine = saved;
       await setRenderEngineCore(saved);
     }
-    emit({ engine, available: available.length ? available : ["auto"] });
+    // hayro を含まないビルドではコアの既定が "auto" でも選べるのは mupdf だけ。
+    // 選択肢に無い値のままだと、engine === "mupdf" で分岐する処理 (補正の確認など) が狂う
+    const list: RenderEngine[] = available.length ? available : ["mupdf"];
+    if (!list.includes(engine)) engine = list[0];
+    emit({ engine, available: list });
   } catch {
     // ブラウザ単体 (vite dev) など Tauri 外: 選択肢なし
     emit({ engine: "mupdf", available: ["mupdf"] });

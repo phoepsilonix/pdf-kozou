@@ -6,15 +6,15 @@
 // PDF 操作 (結合・分割・回転・トリミング・ページサイズ化・情報取得・メタデータ・面付け)
 // の実装エンジンの選択。
 //
-// 各操作には lopdf 実装と従来の MuPDF 実装がある。既定は従来どおり MuPDF だけを使う。
-// auto を選ぶと lopdf を先に試し、lopdf が扱えない入力のときだけ MuPDF にフォールバックする。
+// 各操作には lopdf 実装と従来の MuPDF 実装がある。既定は auto で、lopdf を先に試し、
+// lopdf が扱えない入力のときだけ MuPDF にフォールバックする。
 //
-//   auto  : lopdf を試し、失敗したら MuPDF へフォールバック
-//   mupdf : lopdf を使わず、従来の MuPDF 実装だけを使う (既定)
+//   auto  : lopdf を試し、失敗したら MuPDF へフォールバック (既定)
+//   mupdf : lopdf を使わず、従来の MuPDF 実装だけを使う
 //   lopdf : lopdf だけを使う。失敗はフォールバックせずエラーにする
 //           (MuPDF への依存がどの操作に残っているかを調べる検証用)
 //
-// 設定の優先順位: set_backend (GUI) → 環境変数 PDF_KOZOU_PDF_BACKEND → mupdf
+// 設定の優先順位: set_backend (GUI) → 環境変数 PDF_KOZOU_PDF_BACKEND → auto
 // 描画 (ラスタライズ) エンジンの選択 (render::Engine) とは独立。
 
 use std::sync::atomic::{AtomicU8, Ordering};

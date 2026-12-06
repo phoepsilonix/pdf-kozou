@@ -947,9 +947,9 @@
     "title": "描画エンジン",
     "short": "描画",
     "mupdf": "MuPDF",
-    "mupdf_desc": "従来の描画。互換性が最も高い（既定）",
+    "mupdf_desc": "従来の描画。互換性が最も高い",
     "auto": "hayro（自動）",
-    "auto_desc": "hayroで描画し、失敗・未対応の機能はMuPDFに切り替える",
+    "auto_desc": "hayroで描画し、失敗・未対応の機能はMuPDFに切り替える（既定）",
     "hayro": "hayroのみ",
     "hayro_desc": "hayroだけで描画する（失敗時はエラー）。比較・検証用"
   },
@@ -982,9 +982,9 @@
     "title": "PDF処理エンジン",
     "short": "処理",
     "auto": "自動（lopdf→MuPDF）",
-    "auto_desc": "lopdfで処理し、扱えない入力だけMuPDFに切り替える",
+    "auto_desc": "lopdfで処理し、扱えない入力だけMuPDFに切り替える（既定）",
     "mupdf": "MuPDFのみ",
-    "mupdf_desc": "従来のMuPDF実装だけを使う。lopdfは使わない（既定）",
+    "mupdf_desc": "従来のMuPDF実装だけを使う。lopdfは使わない",
     "lopdf": "lopdfのみ",
     "lopdf_desc": "lopdfだけを使う（MuPDFに切り替えず、失敗はエラーにする）。検証用"
   },

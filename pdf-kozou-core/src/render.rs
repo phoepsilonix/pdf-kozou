@@ -35,7 +35,7 @@ pub struct RenderRequest {
     /// 描画エンジン: "mupdf" / "auto" (hayro を試し、失敗時は MuPDF) /
     /// "hayro" (hayro のみ。失敗はエラー)。
     /// 省略時の優先順位: `set_default_engine` (GUI の設定) → 環境変数
-    /// PDF_KOZOU_RENDER_ENGINE → "mupdf"。
+    /// PDF_KOZOU_RENDER_ENGINE → "auto"。
     /// hayro は feature "hayro" を付けてビルドした場合のみ有効 (無効時 "auto" は MuPDF)。
     #[serde(default)]
     pub engine: Option<String>,
@@ -70,7 +70,7 @@ impl Engine {
         }
     }
 
-    /// 優先順位: リクエスト → set_default_engine → 環境変数 → MuPDF
+    /// 優先順位: リクエスト → set_default_engine → 環境変数 → auto
     fn resolve(req: &RenderRequest) -> Self {
         Self::resolve_with(req.engine.as_deref())
     }

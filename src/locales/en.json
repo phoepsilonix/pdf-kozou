@@ -947,9 +947,9 @@
     "title": "Rendering engine",
     "short": "Render",
     "mupdf": "MuPDF",
-    "mupdf_desc": "Classic renderer, best compatibility (default)",
+    "mupdf_desc": "Classic renderer, best compatibility",
     "auto": "hayro (auto)",
-    "auto_desc": "Render with hayro; fall back to MuPDF on failure or unsupported features",
+    "auto_desc": "Render with hayro; fall back to MuPDF on failure or unsupported features (default)",
     "hayro": "hayro only",
     "hayro_desc": "Render with hayro only (errors on failure). For comparison and testing"
   },
@@ -982,9 +982,9 @@
     "title": "PDF processing engine",
     "short": "Process",
     "auto": "Auto (lopdf → MuPDF)",
-    "auto_desc": "Use lopdf; switch to MuPDF only for inputs lopdf cannot handle",
+    "auto_desc": "Use lopdf; switch to MuPDF only for inputs lopdf cannot handle (default)",
     "mupdf": "MuPDF only",
-    "mupdf_desc": "Use the classic MuPDF implementation only; lopdf is not used (default)",
+    "mupdf_desc": "Use the classic MuPDF implementation only; lopdf is not used",
     "lopdf": "lopdf only",
     "lopdf_desc": "Use lopdf only, never fall back to MuPDF (errors are reported). For testing"
   },
