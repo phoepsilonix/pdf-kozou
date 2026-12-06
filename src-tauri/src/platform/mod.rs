@@ -395,9 +395,30 @@ async fn ios_pick(
     app: &tauri::AppHandle,
     multiple: bool,
 ) -> Result<Vec<std::path::PathBuf>, String> {
-    let picked = ios_file::pick_files(multiple, PDF_PICKER_EXTENSIONS).await?;
+    let picked = match ios_file::pick_files(multiple, PDF_PICKER_EXTENSIONS).await {
+        Ok(p) => p,
+        Err(e) => {
+            crate::diag_log::push(format!("iOSファイル選択: 失敗 ({e})"));
+            return Err(e);
+        }
+    };
+    crate::diag_log::push(format!(
+        "iOSファイル選択: {}件 (複数選択={multiple})",
+        picked.len()
+    ));
     let mut out = Vec::with_capacity(picked.len());
     for f in picked {
+        let size = std::fs::metadata(&f.path)
+            .map_or_else(|e| format!("取得不可: {e}"), |m| m.len().to_string());
+        crate::diag_log::push(format!(
+            "  コピー先={} / 元URL={} / サイズ={size}",
+            f.path.display(),
+            if f.uri.is_empty() {
+                "(なし)"
+            } else {
+                f.uri.as_str()
+            }
+        ));
         if !f.uri.is_empty() {
             record_original_source(app, &f.path, f.uri);
         }

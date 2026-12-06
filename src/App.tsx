@@ -24,6 +24,8 @@ import { A11yControls, LiveRegion } from "./components/A11yControls";
 import { BatchSaveConflictModal } from "./components/BatchSaveConflictModal";
 import { ConvertOptionsPanel } from "./components/ConvertOptionsPanel";
 import { TapRevealText } from "./components/common";
+import { DiagLogControl } from "./components/DiagLogControl";
+import { DiagLogModal } from "./components/DiagLogModal";
 import { FileSortSelect } from "./components/FileSortSelect";
 import { FloatingMenu } from "./components/FloatingMenu";
 import { FolderChooserModal } from "./components/FolderChooserModal";
@@ -47,6 +49,7 @@ import { useFocusAnnouncer } from "./hooks/useFocusAnnouncer";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useIsMobilePlatform } from "./hooks/usePlatform";
 import { useViewport } from "./hooks/useViewport";
+import { diagLog } from "./lib/diagLog";
 import { checkDuplicate } from "./lib/duplicate";
 import { initEngineFallback } from "./lib/engineFallback";
 import {
@@ -354,6 +357,7 @@ export default function App() {
               pages: String(info.page_count),
             });
           } catch (e) {
+            diagLog(`ファイル追加に失敗: ${path} / ${e}`);
             announceError(String(e));
             setError(`${path.split(/[/\\]/).pop()}: ${e}`);
           }
@@ -850,6 +854,7 @@ export default function App() {
                   <GidFixControl />
                   <HayroStrokeControl />
                   <HayroJpegControl />
+                  <DiagLogControl />
                   <LayoutModeControl
                     mode={layoutModeOverride}
                     onChange={setLayoutModeOverride}
@@ -883,6 +888,7 @@ export default function App() {
               <GidFixControl />
               <HayroStrokeControl />
               <HayroJpegControl />
+              <DiagLogControl />
               <LayoutModeControl
                 mode={layoutModeOverride}
                 onChange={setLayoutModeOverride}
@@ -1643,6 +1649,7 @@ function ToolShell({
       <GidFixControl />
       <HayroStrokeControl />
       <HayroJpegControl />
+      <DiagLogControl />
       <LayoutModeControl
         mode={layoutModeOverride}
         onChange={setLayoutModeOverride}
@@ -1791,6 +1798,7 @@ function ToolShell({
       </div>
       <SaveConflictModal />
       <GidFixConfirmModal />
+      <DiagLogModal />
       <GidFixNotice />
       <SaveNamePromptModal />
       <FolderChooserModal />

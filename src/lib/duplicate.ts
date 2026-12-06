@@ -18,6 +18,7 @@
 //
 // ハッシュは、名前・サイズが一致する候補があるときだけ計算する。
 
+import { diagLog } from "./diagLog";
 import { fileContentHash } from "./tauri";
 
 export interface FileIdentity {
@@ -42,27 +43,40 @@ export async function checkDuplicate(
   known: readonly FileIdentity[],
   mobile: boolean,
 ): Promise<DuplicateResult> {
-  if (known.some((f) => f.path === candidate.path)) return { duplicate: true };
+  // 判定結果と理由を診断ログへ残す（モバイルのみ。実機で重複判定の挙動を確かめるため）。
+  const done = (result: DuplicateResult, reason: string): DuplicateResult => {
+    if (mobile) {
+      diagLog(
+        `重複判定: ${result.duplicate ? "重複(追加しない)" : "追加"} / ${reason} / ` +
+          `${candidate.filename} ${candidate.sizeBytes ?? "?"}B ` +
+          `元URI=${candidate.sourceUri ?? "(なし)"} 一覧=${known.length}件`,
+      );
+    }
+    return result;
+  };
+
+  if (known.some((f) => f.path === candidate.path)) {
+    return done({ duplicate: true }, "同じパス");
+  }
 
   if (candidate.sourceUri) {
-    return { duplicate: known.some((f) => f.sourceUri === candidate.sourceUri) };
+    const same = known.some((f) => f.sourceUri === candidate.sourceUri);
+    return done({ duplicate: same }, same ? "元URIが一致" : "元URIが一致するものなし");
   }
 
   if (!mobile) return { duplicate: false };
 
   const cands = known.filter(
-    (f) =>
-      !f.sourceUri &&
-      f.filename === candidate.filename &&
-      f.sizeBytes === candidate.sizeBytes,
+    (f) => !f.sourceUri && f.filename === candidate.filename && f.sizeBytes === candidate.sizeBytes,
   );
-  if (cands.length === 0) return { duplicate: false };
+  if (cands.length === 0) return done({ duplicate: false }, "名前・サイズが一致するものなし");
 
   const contentHash = await fileContentHash(candidate.path).catch(() => undefined);
-  if (contentHash === undefined) return { duplicate: false };
+  if (contentHash === undefined) return done({ duplicate: false }, "内容ハッシュを取得できない");
   for (const c of cands) {
     const h = c.contentHash ?? (await fileContentHash(c.path).catch(() => undefined));
-    if (h === contentHash) return { duplicate: true, contentHash };
+    if (h === contentHash)
+      return done({ duplicate: true, contentHash }, "名前・サイズ・内容が一致");
   }
-  return { duplicate: false, contentHash };
+  return done({ duplicate: false, contentHash }, "名前・サイズは同じだが内容が違う");
 }

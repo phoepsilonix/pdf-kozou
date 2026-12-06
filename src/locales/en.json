@@ -966,6 +966,17 @@
     "path_value": "Lines",
     "text_value": "Text"
   },
+  "diag_log": {
+    "title": "Diagnostic log",
+    "short": "Log",
+    "hint": "A record of file imports and duplicate checks. It is cleared when the app quits. To report a problem, use Copy all and paste it.",
+    "refresh": "Refresh",
+    "copy_all": "Copy all",
+    "copied": "✓ Copied",
+    "clear": "Clear",
+    "close": "Close",
+    "empty": "No entries yet"
+  },
   "hayro_jpeg": {
     "title": "JPEG output (hayro rendering)",
     "short": "JPEG",

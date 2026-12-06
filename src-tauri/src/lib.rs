@@ -4,6 +4,7 @@
 
 // src-tauri/src/lib.rs
 mod commands;
+mod diag_log;
 mod error;
 // Ghostscript 検出・実行は「システムにインストール済みの外部バイナリを探して
 // spawn する」機能のため、Android/iOS には存在しない（そもそも spawn 自体が
@@ -215,6 +216,9 @@ pub fn run() {
             platform_cmd::get_screen_info,
             platform_cmd::is_mobile,
             platform_cmd::get_original_uri,
+            diag_log::diag_log_push,
+            diag_log::get_diag_log,
+            diag_log::clear_diag_log,
             platform_cmd::is_android,
             platform_cmd::is_ios,
             platform_cmd::pick_open_file,

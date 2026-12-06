@@ -966,6 +966,17 @@
     "path_value": "線",
     "text_value": "文字"
   },
+  "diag_log": {
+    "title": "診断ログ",
+    "short": "ログ",
+    "hint": "ファイルの取り込みや重複判定の記録です。アプリを終了すると消えます。不具合の報告には「全コピー」で貼り付けてください",
+    "refresh": "更新",
+    "copy_all": "全コピー",
+    "copied": "✓ コピー済",
+    "clear": "クリア",
+    "close": "閉じる",
+    "empty": "まだ記録はありません"
+  },
   "hayro_jpeg": {
     "title": "JPEG 出力の設定（hayro 描画時）",
     "short": "JPEG",
