@@ -540,6 +540,20 @@ useEffect(() => {
   const toggleExclude = (key: string) =>
     setItems((p) => p.map((it) => (it.key === key ? { ...it, excluded: !it.excluded } : it)));
 
+  // 1つ前・1つ後ろへ（各ページの ◀ ▶）。scope: ファイルの id=そのファイルのページ内 / null=全体
+  const movePage = (key: string, scope: number | null, delta: -1 | 1) => {
+    const list = scope === null ? items : items.filter((it) => it.entryId === scope);
+    const from = list.findIndex((it) => it.key === key);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= list.length) return;
+    announceSuccess("merge.page_moved", { page: String(list[from].orig + 1), pos: String(to + 1) });
+    setItems((p) =>
+      scope === null
+        ? moveItem(p, from, to)
+        : remapEntry(p, scope, (sub) => moveItem(sub, from, to)),
+    );
+  };
+
   const toggleSelect = (key: string) =>
     setSelected((p) => {
       const n = new Set(p);
@@ -1183,7 +1197,7 @@ useEffect(() => {
       </div>
       <div ref={pageScrollRef} style={s.pageViewScroll}>
         <div style={s.pageGrid}>
-          {items.map((it) => {
+          {items.map((it, idx) => {
             const entryIdx = entries.findIndex((e) => e.id === it.entryId);
             const entry = entries[entryIdx];
             if (!entry) return null;
@@ -1209,6 +1223,14 @@ useEffect(() => {
                 zoomAria={t("merge.zoom_aria", { n })}
                 onToggleExclude={() => toggleExclude(it.key)}
                 excludeAria={t(it.excluded ? "merge.include_aria" : "merge.exclude_aria", { n })}
+                move={{
+                  onPrev: () => movePage(it.key, null, -1),
+                  onNext: () => movePage(it.key, null, 1),
+                  prevDisabled: idx === 0,
+                  nextDisabled: idx === items.length - 1,
+                  prevAria: t("merge.move_prev", { n }),
+                  nextAria: t("merge.move_next", { n }),
+                }}
               />
             );
           })}
@@ -1579,6 +1601,14 @@ useEffect(() => {
                                           it.excluded ? "merge.include_aria" : "merge.exclude_aria",
                                           { n },
                                         )}
+                                        move={{
+                                          onPrev: () => movePage(it.key, entry.id, -1),
+                                          onNext: () => movePage(it.key, entry.id, 1),
+                                          prevDisabled: pos === 0,
+                                          nextDisabled: pos === sub.length - 1,
+                                          prevAria: t("merge.move_prev", { n }),
+                                          nextAria: t("merge.move_next", { n }),
+                                        }}
                                       />
                                     );
                                   })}

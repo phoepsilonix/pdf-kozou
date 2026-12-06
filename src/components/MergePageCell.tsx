@@ -89,8 +89,9 @@ export function MergePageCell(p: Props) {
           {p.sublabel || "\u00a0"}
         </span>
       )}
-      <div style={s.row}>
-        {p.move && (
+      {/* ◀ ▶: 1つ前・1つ後ろへ。ページ数が多くても、操作バーを使わずその場で動かせる */}
+      {p.move && (
+        <div style={s.row}>
           <button
             type="button"
             style={{ ...s.btn, ...(p.move.prevDisabled ? s.btnOff : {}) }}
@@ -101,7 +102,19 @@ export function MergePageCell(p: Props) {
           >
             ◀
           </button>
-        )}
+          <button
+            type="button"
+            style={{ ...s.btn, ...(p.move.nextDisabled ? s.btnOff : {}) }}
+            onClick={p.move.onNext}
+            disabled={p.move.nextDisabled}
+            aria-label={p.move.nextAria}
+            title={p.move.nextAria}
+          >
+            ▶
+          </button>
+        </div>
+      )}
+      <div style={s.row}>
         {p.onZoom && (
           <button
             type="button"
@@ -123,18 +136,6 @@ export function MergePageCell(p: Props) {
         >
           {p.excluded ? "↩" : "✕"}
         </button>
-        {p.move && (
-          <button
-            type="button"
-            style={{ ...s.btn, ...(p.move.nextDisabled ? s.btnOff : {}) }}
-            onClick={p.move.onNext}
-            disabled={p.move.nextDisabled}
-            aria-label={p.move.nextAria}
-            title={p.move.nextAria}
-          >
-            ▶
-          </button>
-        )}
       </div>
     </div>
   );
