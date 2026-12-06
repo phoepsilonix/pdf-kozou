@@ -484,9 +484,13 @@ fn save(doc: &mut Document, output: &str, object_stream: bool) -> Result<()> {
     let file = std::fs::File::create(output)?;
     let mut w = std::io::BufWriter::new(file);
     let wrote = if object_stream {
+        // compression_level を指定しないと lopdf は 0 (= 圧縮なし) で ObjStm を書き、
+        // MuPDF 出力より大きくなる。Flate レベル 9 を明示する。
+        // (xref ストリームは lopdf 0.47 では常に無圧縮で書かれる)
         let opts = SaveOptions::builder()
             .use_object_streams(true)
             .use_xref_streams(true)
+            .compression_level(9)
             .build();
         doc.save_with_options(&mut w, opts)
     } else {
@@ -680,6 +684,30 @@ mod tests {
                 .entries
                 .values()
                 .any(|e| matches!(e, lopdf::xref::XrefEntry::Compressed { .. }))
+        );
+    }
+
+    /// オブジェクトストリームは Flate で圧縮して書く (compression_level 未指定だと無圧縮になる)
+    #[test]
+    fn object_stream_is_flate_compressed() {
+        let mut p = params();
+        p.object_stream = true;
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("in.pdf");
+        let dst = dir.path().join("out.pdf");
+        sample(&src);
+        compress_with_lopdf(src.to_str().unwrap(), dst.to_str().unwrap(), &p).unwrap();
+        let bytes = std::fs::read(&dst).unwrap();
+        let find = |h: &[u8], n: &[u8]| h.windows(n.len()).position(|w| w == n);
+        let at = find(&bytes, b"/ObjStm").expect("ObjStm が書かれていない");
+        let start = bytes[..at]
+            .windows(4)
+            .rposition(|w| w == b" obj")
+            .unwrap_or(0);
+        let end = (at + 200).min(bytes.len());
+        assert!(
+            find(&bytes[start..end], b"/FlateDecode").is_some(),
+            "ObjStm が Flate 圧縮されていない"
         );
     }
 
