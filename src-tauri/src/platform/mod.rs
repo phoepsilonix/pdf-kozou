@@ -254,12 +254,23 @@ pub(crate) async fn filepath_to_local(
 ) -> Result<std::path::PathBuf, String> {
     use tauri_plugin_fs::FsExt;
 
-    // 1. すでに実パスならそのまま返す (デスクトップ等)
-    if let Some(p) = file_path.as_path() {
-        // 元の場所の実パスそのものなので、file:// URI として元の場所を記録しておく
-        // (一覧の重複判定・ビューワの場所表示用。iOS でこの経路に来るかは実機未確認)。
-        record_original_source(app, p, format!("file://{}", p.display()));
-        return Ok(p.to_path_buf());
+    // 1. すでに実パスならそのまま返す (デスクトップ等)。
+    //
+    // iOS は除く。iOS のピッカーが返す実パスは、元の場所ではなくアプリの一時領域
+    // (tmp/<bundle>-Inbox/<元のファイル名>) へ作られたコピーで、同名のファイルを選ぶと
+    // 同じパスに上書きされる。そのまま返すと
+    //   - 同名でサイズ・内容が違うファイルが「同じパス」として重複扱いされ追加できない
+    //   - 先に追加したファイルの中身が、後から選んだファイルで入れ替わってしまう
+    // ため、Android の content:// と同様に、取り込みごとに専用の一時サブディレクトリへ
+    // コピーして、パスが必ず一意になるようにする（下の 2. 以降）。
+    #[cfg(not(target_os = "ios"))]
+    {
+        if let Some(p) = file_path.as_path() {
+            // 元の場所の実パスそのものなので、file:// URI として元の場所を記録しておく
+            // (一覧の重複判定・ビューワの場所表示用)。
+            record_original_source(app, p, format!("file://{}", p.display()));
+            return Ok(p.to_path_buf());
+        }
     }
 
     // 名前(拡張子込み)を復元しておく。
@@ -344,6 +355,17 @@ pub(crate) async fn filepath_to_local(
     if let Some(modified) = source_modified_time(app, &file_path) {
         if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&dest) {
             let _ = f.set_modified(modified);
+        }
+    }
+
+    // 6. iOS: ピッカーが作った一時コピー(Inbox)は取り込み済みなので片付ける。
+    //    アプリの一時領域にあるものだけを対象にし、それ以外の場所は触らない。
+    #[cfg(target_os = "ios")]
+    {
+        if let Some(p) = file_path.as_path() {
+            if p.starts_with(std::env::temp_dir()) {
+                let _ = std::fs::remove_file(p);
+            }
         }
     }
 
