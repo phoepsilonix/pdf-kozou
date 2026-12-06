@@ -360,7 +360,8 @@
     "sel_moved": "Moved {{count}} pages.",
     "exclude_aria": "Exclude page {{n}}",
     "include_aria": "Restore page {{n}}",
-    "regrouped_notice": "Pages mixed across files were regrouped by file."
+    "regrouped_notice": "Pages mixed across files were regrouped by file.",
+    "zoom_more_aria": "Enlarge pages from page {{n}}"
   },
   "zoom": {
     "title": "Enlarged page view",

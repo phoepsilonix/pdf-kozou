@@ -1424,33 +1424,56 @@ useEffect(() => {
                             ↓
                           </button>
                         </div>
-                        <div style={s.itemThumbs}>
-                          {entry.thumbs.slice(0, thumbCount).map((b64, ti) => {
-                            const pb = entry.pages?.[ti];
-                            const aspect = pb ? pb.w / pb.h : undefined;
-                            return (
-                              <ThumbCard
-                                // biome-ignore lint/suspicious/noArrayIndexKey: entry.thumbsはページ順固定配列で並び替え・挿抜が起きないため、ページ位置(ti)の使用は安全。
-                                key={`${entry.id}-${ti}`}
-                                b64={b64}
-                                pageNum={ti + 1}
-                                width={thumbWidth}
-                                aspectRatio={aspect}
-                              />
-                            );
-                          })}
-                          {entry.pageCount > thumbCount && (
-                            <div
-                              style={{
-                                ...s.thumbMore,
-                                width: thumbWidth,
-                                height: Math.round(thumbWidth * Math.SQRT2),
-                              }}
-                            >
-                              +{entry.pageCount - thumbCount}
+                        {/* 先頭の数ページを、現在の並び順・除外を反映して表示する。
+                            クリックで拡大表示（そのファイルの全ページを前後に移動して見られる。
+                            4ページ目以降は「+N」から開く）。 */}
+                        {(() => {
+                          const shown = items.filter(
+                            (it) => it.entryId === entry.id && !it.excluded,
+                          );
+                          const first = shown.slice(0, thumbCount);
+                          return (
+                            <div style={s.itemThumbs}>
+                              {first.map((it, ti) => {
+                                const pb = entry.pages?.[it.orig];
+                                return (
+                                  <ThumbCard
+                                    key={it.key}
+                                    b64={
+                                      entry.thumbs[it.orig] ??
+                                      thumbCache.current.get(tkey(entry.path, it.orig))
+                                    }
+                                    pageNum={ti + 1}
+                                    width={thumbWidth}
+                                    aspectRatio={pb ? pb.w / pb.h : undefined}
+                                    onClick={() => openZoom(shown, it.key)}
+                                    ariaLabel={t("merge.zoom_aria", { n: String(ti + 1) })}
+                                  />
+                                );
+                              })}
+                              {shown.length > thumbCount && (
+                                <button
+                                  type="button"
+                                  style={{
+                                    ...s.thumbMore,
+                                    width: thumbWidth,
+                                    height: Math.round(thumbWidth * Math.SQRT2),
+                                    border: "none",
+                                    cursor: "pointer",
+                                    fontFamily: F,
+                                  }}
+                                  onClick={() => openZoom(shown, shown[thumbCount].key)}
+                                  aria-label={t("merge.zoom_more_aria", {
+                                    n: String(thumbCount + 1),
+                                  })}
+                                  title={t("merge.zoom_more_aria", { n: String(thumbCount + 1) })}
+                                >
+                                  +{shown.length - thumbCount}
+                                </button>
+                              )}
                             </div>
-                          )}
-                        </div>
+                          );
+                        })()}
                         <div style={s.itemInfo}>
                           <TapRevealText
                             // フルパスは表示しない方針（Android対策）。fullTextも

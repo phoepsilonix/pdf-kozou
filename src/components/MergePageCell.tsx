@@ -61,6 +61,8 @@ export function MergePageCell(p: Props) {
       onDragEnter={p.drag.onDragEnter}
       onDragOver={p.drag.onDragOver}
       onDragEnd={p.drag.onDragEnd}
+      // PC: ダブルクリックでも拡大表示（1回目・2回目のクリックで選択が入れ替わるだけで、結果は変わらない）
+      onDoubleClick={p.onZoom}
       style={{
         ...s.cell,
         ...(p.dragging ? { opacity: 0.3 } : p.excluded ? { opacity: 0.45 } : {}),

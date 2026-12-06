@@ -360,7 +360,8 @@
     "sel_moved": "{{count}}ページを移動しました。",
     "exclude_aria": "{{n}}ページ目を除外",
     "include_aria": "{{n}}ページ目を戻す",
-    "regrouped_notice": "ページ単位で混ぜた並びを、ファイルごとにまとめ直しました。"
+    "regrouped_notice": "ページ単位で混ぜた並びを、ファイルごとにまとめ直しました。",
+    "zoom_more_aria": "{{n}}ページ目以降を拡大表示"
   },
   "zoom": {
     "title": "ページの拡大表示",
