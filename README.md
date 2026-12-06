@@ -152,7 +152,7 @@ GhostScriptは呼び出せないので、圧縮でのGS連携機能は取り除�
 
 ### MacBook(MacOS)
 
-TestFlightで公開テスト中（2026/11/03から90日間有効）  
+TestFlightで公開テスト中（2026/12/06から90日間有効）  
 https://testflight.apple.com/join/WTt5ZVsH
 
 実機環境がないため動作未確認です。
@@ -162,7 +162,7 @@ https://testflight.apple.com/join/WTt5ZVsH
 App Store
 https://apps.apple.com/jp/app/pdf%E5%B0%8F%E5%83%A7/id6818161708
 
-TestFlight（公開テスト）（2026/11/03から90日間有効）  
+TestFlight（公開テスト）（2026/12/06から90日間有効）  
 https://testflight.apple.com/join/WTt5ZVsH
 
 GhostScriptは呼び出せないので、圧縮でのGS連携機能は取り除いています。
