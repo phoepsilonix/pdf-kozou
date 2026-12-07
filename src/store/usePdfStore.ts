@@ -2,7 +2,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { type SortDirection, type SortKey, sortFileEntries } from "../lib/fileSort";
-import { sourceUriKey } from "../lib/originalUri";
 import type { PdfInfo, TrimMargins } from "../lib/tauri";
 
 export type ImpositionMode = "1up" | "2up" | "4up" | "booklet" | "booklet-rtl";
@@ -166,18 +165,14 @@ export const usePdfStore = create<PdfStore>()(
           // 片方だけが元URIを持つ場合は、パスが違えば別のファイルとして扱う。
           const existingPaths = new Set(s.fileList.map((f) => f.path));
           const existingUris = new Set(
-            s.fileList
-              .map((f) => f.sourceUri)
-              .filter((u): u is string => !!u)
-              .map(sourceUriKey),
+            s.fileList.map((f) => f.sourceUri).filter((u): u is string => !!u),
           );
           const fresh: FileEntry[] = [];
           for (const e of entries) {
             if (existingPaths.has(e.path)) continue;
             if (e.sourceUri) {
-              const key = sourceUriKey(e.sourceUri);
-              if (existingUris.has(key)) continue;
-              existingUris.add(key);
+              if (existingUris.has(e.sourceUri)) continue;
+              existingUris.add(e.sourceUri);
             }
             existingPaths.add(e.path);
             fresh.push({ ...e, id: makeEntryId() });

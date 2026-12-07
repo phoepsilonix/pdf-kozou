@@ -50,13 +50,6 @@ struct GetLastModifiedResponse {
     last_modified: Option<u64>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GetMediaLocationResponse {
-    path: Option<String>,
-    reason: Option<String>,
-}
-
 /// Kotlin 側の `FsInfoPlugin` へのハンドル。`tauri::AppHandle` の state
 /// として管理する (`run()` の `.plugin(kozou_fs_info_plugin())` で登録)。
 pub struct KozouFsInfo(PluginHandle<tauri::Wry>);
@@ -92,21 +85,6 @@ impl KozouFsInfo {
             .ok()
             .and_then(|r| r.last_modified)
             .filter(|&ms| ms > 0)
-    }
-}
-
-impl KozouFsInfo {
-    /// content:// URI (ダウンロード・メディアの提供元) から、フォルダ込みの場所
-    /// (例: `/Download/請求書/a.pdf`) を MediaStore から調べる。
-    /// 戻り値は (場所, 取得できなかった理由)。診断ログ用に理由も返す。
-    pub fn get_media_location(&self, uri: &str) -> (Option<String>, Option<String>) {
-        match self.0.run_mobile_plugin::<GetMediaLocationResponse>(
-            "getMediaLocation",
-            GetDisplayNameArgs { uri },
-        ) {
-            Ok(r) => (r.path.filter(|s| !s.trim().is_empty()), r.reason),
-            Err(e) => (None, Some(format!("プラグイン呼び出しに失敗: {e}"))),
-        }
     }
 }
 

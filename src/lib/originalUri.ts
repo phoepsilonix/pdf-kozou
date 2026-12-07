@@ -48,20 +48,6 @@ const PATH_PROVIDERS: [needle: string, provider: SourceProvider][] = [
   ["/File Provider Storage/", "file_provider"],
 ];
 
-// Android の取り込み時に、Rust 側が元の URI の末尾へ付ける「場所」のフラグメント。
-// ダウンロード等の URI は不透明な ID で場所が読めないため、MediaStore から調べた
-// フォルダ込みの場所をここに入れて持ち回る (src-tauri/src/platform/mod.rs と揃える)。
-const LOCATION_FRAGMENT = "kozou-loc=";
-
-/**
- * 元の URI の「同じファイルか」の比較に使うキー。場所のフラグメントは表示用の付加情報で、
- * 取得できたかどうかで変わりうるので、比較からは外す。
- */
-export function sourceUriKey(uri: string): string {
-  const i = uri.indexOf(`#${LOCATION_FRAGMENT}`);
-  return i < 0 ? uri : uri.slice(0, i);
-}
-
 function safeDecode(s: string): string {
   try {
     return decodeURIComponent(s);
@@ -110,10 +96,5 @@ export function describeOriginalUri(uri: string): OriginalLocation | null {
   if (provider === "downloads" && doc && doc[1] === "raw") {
     return { path: doc[2], provider };
   }
-  // 取り込み時に MediaStore から調べた、フォルダ込みの場所 (取れたときだけ付いている)
-  const loc = u.hash.startsWith(`#${LOCATION_FRAGMENT}`)
-    ? safeDecode(u.hash.slice(LOCATION_FRAGMENT.length + 1))
-    : "";
-  if (loc) return { path: loc, provider };
   return provider ? { path: null, provider } : null;
 }
