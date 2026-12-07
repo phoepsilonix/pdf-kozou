@@ -1174,6 +1174,8 @@ useEffect(() => {
       <div style={s.pagePanelBar}>
         <button
           type="button"
+          aria-label={t("merge.reset_aria")}
+          title={t("merge.reset_aria")}
           style={{ ...s.btnSm, ...(isPristine(items, entryIds) ? s.btnDis : {}) }}
           disabled={isPristine(items, entryIds)}
           onClick={() => {
@@ -1185,6 +1187,8 @@ useEffect(() => {
         </button>
         <button
           type="button"
+          aria-label={t("merge.reverse_aria")}
+          title={t("merge.reverse_aria")}
           style={{ ...s.btnSm, ...(items.length < 2 ? s.btnDis : {}) }}
           disabled={items.length < 2}
           onClick={() => {
@@ -1542,6 +1546,8 @@ useEffect(() => {
                                 <div style={s.pagePanelBar}>
                                   <button
                                     type="button"
+                                    aria-label={t("merge.reset_aria")}
+                                    title={t("merge.reset_aria")}
                                     style={{ ...s.btnSm, ...(pristine ? s.btnDis : {}) }}
                                     disabled={pristine}
                                     onClick={() => {
@@ -1559,6 +1565,8 @@ useEffect(() => {
                                   </button>
                                   <button
                                     type="button"
+                                    aria-label={t("merge.reverse_aria")}
+                                    title={t("merge.reverse_aria")}
                                     style={{ ...s.btnSm, ...(sub.length < 2 ? s.btnDis : {}) }}
                                     disabled={sub.length < 2}
                                     onClick={() => {
@@ -1659,13 +1667,23 @@ useEffect(() => {
                   style={{ ...s.btnPreview, ...(!canRun ? s.btnDis : {}) }}
                   onClick={handlePreview}
                   disabled={!canRun}
+                  aria-label={t("merge.preview_aria")}
+                  title={t("merge.preview_aria")}
                 >
                   {t("merge.preview_btn")}
                 </button>
-                <BtnPrimary onClick={() => handleSave(true)} disabled={!canRun}>
+                <BtnPrimary
+                  onClick={() => handleSave(true)}
+                  disabled={!canRun}
+                  ariaLabel={t("merge.execute_compress_aria")}
+                >
                   {t("merge.execute_compress_btn")}
                 </BtnPrimary>
-                <BtnPrimary onClick={() => handleSave(false)} disabled={!canRun}>
+                <BtnPrimary
+                  onClick={() => handleSave(false)}
+                  disabled={!canRun}
+                  ariaLabel={t("merge.execute_aria")}
+                >
                   {t("merge.execute_btn")}
                 </BtnPrimary>
               </div>
