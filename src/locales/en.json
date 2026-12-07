@@ -315,7 +315,6 @@
     "execute_aria": "Merge and save",
     "execute_compress_aria": "Merge, compress and save",
     "select_placeholder": "Select files…",
-    "need_min": "Add 2 or more files, or reorder pages of one file",
     "done_title": "Merge complete",
     "done_detail": "Merged {{count}} files",
     "preview_title": "Merge preview",
@@ -992,8 +991,7 @@
     "trellis": "Trellis quantization",
     "trellis_desc": "Optimizes the size/quality balance. Slows down image conversion. Not used for viewer display",
     "trellis_on": "trellis: on",
-    "trellis_off": "trellis: off",
-    "trellis_viewer": "trellis: n/a (viewer)"
+    "trellis_off": "trellis: off"
   },
   "pdf_backend": {
     "title": "PDF processing engine",

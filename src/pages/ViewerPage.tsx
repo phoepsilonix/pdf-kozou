@@ -13,7 +13,6 @@ export default ViewerPage;
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader, Spinner } from "../components/common";
-import { HayroJpegControl } from "../components/HayroJpegControl";
 import { MetadataEditModal, type PdfMeta } from "../components/MetadataEditModal";
 import { useA11y } from "../hooks/useA11y";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
@@ -2015,7 +2014,6 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
               >
                 ▶
               </button>
-              <HayroJpegControl context="viewer" />
             </div>
           </div>
           <div style={s.footer} />

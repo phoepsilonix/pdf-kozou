@@ -9,10 +9,8 @@
 // hayro を使わない設定 (描画エンジン = MuPDF) のときは何も表示しない。
 //
 // ボタンには現在の設定 (サブサンプリング / トレリスのオン・オフ) を常に表示する。
-// 置き場所ごとに context を渡す:
-//   menu    : ヘッダーのメニュー (既定)
-//   convert : 画像変換 (画像書き出し) の画面。トレリスの設定がそのまま出力に効く
-//   viewer  : ビューワー。表示用の描画ではトレリスを使わないので、その旨を表示する
+// 置き場所は、ヘッダーのメニューと、画像変換 (画像書き出し) の画面。
+// (ビューワーの下部には出さない)
 import { changeHayroJpeg, type JpegSubsampling, useHayroJpeg } from "../lib/hayroJpeg";
 import { useI18n } from "../lib/i18n";
 import { useRenderEngine } from "../lib/renderEngine";
@@ -21,9 +19,7 @@ import { EngineDropdown } from "./EngineDropdown";
 
 const SUBSAMPLING: JpegSubsampling[] = [444, 420];
 
-export type HayroJpegContext = "menu" | "convert" | "viewer";
-
-export function HayroJpegControl({ context = "menu" }: { context?: HayroJpegContext }) {
+export function HayroJpegControl() {
   const { t } = useI18n();
   const { engine, available } = useRenderEngine();
   const { subsampling, trellis } = useHayroJpeg();
@@ -32,10 +28,7 @@ export function HayroJpegControl({ context = "menu" }: { context?: HayroJpegCont
   const label = (id: JpegSubsampling) => {
     const base = t(`hayro_jpeg.s${id}`);
     if (id !== subsampling) return base;
-    const tr =
-      context === "viewer"
-        ? t("hayro_jpeg.trellis_viewer")
-        : t(trellis ? "hayro_jpeg.trellis_on" : "hayro_jpeg.trellis_off");
+    const tr = t(trellis ? "hayro_jpeg.trellis_on" : "hayro_jpeg.trellis_off");
     return `${base} / ${tr}`;
   };
   return (

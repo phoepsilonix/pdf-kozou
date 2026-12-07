@@ -1685,7 +1685,6 @@ useEffect(() => {
                   {t("merge.execute_btn")}
                 </BtnPrimary>
               </div>
-              {!canRun && <span style={s.execHint}>{t("merge.need_min")}</span>}
             </div>
           </div>
         )}
@@ -2065,7 +2064,6 @@ const s: Record<string, React.CSSProperties> = {
     fontFamily: F,
   },
   btnDis: { opacity: 0.35, cursor: "not-allowed" },
-  execHint: { textAlign: "center" as const, fontSize: FS.body, color: "var(--c-textDim)" },
 
   // プレビュー
   previewBody: { flex: 1, overflowY: "auto", padding: "0 18px 16px", minHeight: 0 },

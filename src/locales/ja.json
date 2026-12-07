@@ -315,7 +315,6 @@
     "execute_aria": "結合して保存",
     "execute_compress_aria": "結合して圧縮保存",
     "select_placeholder": "ファイルを選択…",
-    "need_min": "2ファイル以上、または1ファイルのページ並べ替えが必要です",
     "done_title": "結合完了",
     "done_detail": "{{count}}ファイルを結合しました",
     "preview_title": "結合プレビュー",
@@ -992,8 +991,7 @@
     "trellis": "トレリス量子化",
     "trellis_desc": "サイズ・画質のバランスを最適化する。画像変換が遅くなる。ビューワー表示には使わない",
     "trellis_on": "トレリス:オン",
-    "trellis_off": "トレリス:オフ",
-    "trellis_viewer": "トレリス:なし（表示用）"
+    "trellis_off": "トレリス:オフ"
   },
   "pdf_backend": {
     "title": "PDF処理エンジン",
