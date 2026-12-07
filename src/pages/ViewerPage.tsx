@@ -1159,9 +1159,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
 
   // ショートカット（ビューワー固有）
   useKeyboardShortcuts({
-    // biome-ignore lint/correctness/noComponentHookFactories: ショートカットマップのキー名（Escape/F1等）であり、コンポーネント定義ではない（誤検出）
     ArrowLeft: () => setViewPage((p) => Math.max(0, p - 1)),
-    // biome-ignore lint/correctness/noComponentHookFactories: ショートカットマップのキー名（Escape/F1等）であり、コンポーネント定義ではない（誤検出）
     ArrowRight: () => setViewPage((p) => Math.min(total - 1, p + 1)),
     "Ctrl+F": () => {
       if (showSearch) {
@@ -1173,7 +1171,6 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
         setShowSearch(true);
       }
     },
-    // biome-ignore lint/correctness/noComponentHookFactories: ショートカットマップのキー名（Escape/F1等）であり、コンポーネント定義ではない（誤検出）
     F1: () => announceKey("shortcut.viewer"),
   });
   const [activeInfo, setActiveInfo] = useState<PdfInfo | null>(pdfInfo ?? null);

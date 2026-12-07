@@ -265,14 +265,12 @@ export function ImageExportPage({ filePath, pdfInfo, batchFiles }: Props) {
       pagesInputRef.current?.focus();
       tts.speak(t("aria.range_input"));
     },
-    // biome-ignore lint/correctness/noComponentHookFactories: ショートカットマップのキー名（Escape/F1等）であり、コンポーネント定義ではない（誤検出）
     Escape: () => {
       if (phase === "result") {
         setPhase("edit");
         tts.speak(t("shortcut.back_to_edit"));
       }
     },
-    // biome-ignore lint/correctness/noComponentHookFactories: ショートカットマップのキー名（Escape/F1等）であり、コンポーネント定義ではない（誤検出）
     F1: () => announceKey("shortcut.tool"),
   });
   const isBatch = (batchFiles?.length ?? 0) > 1;

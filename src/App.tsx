@@ -584,7 +584,6 @@ export default function App() {
     },
     "Alt+T": () => tts.toggle(),
     "Alt+L": () => setLocale(locale === "ja" ? "en" : "ja"),
-    // biome-ignore lint/correctness/noComponentHookFactories: ショートカットマップのキー名（Escape/F1等）であり、コンポーネント定義ではない（誤検出）
     F1: () => announceKey(activeTool ? "shortcut.tool" : "shortcut.home"),
   });
 
@@ -1608,7 +1607,6 @@ function ToolShell({
       onHome();
       tts.speak(t("screen.home"));
     },
-    // biome-ignore lint/correctness/noComponentHookFactories: ショートカットマップのキー名（Escape/F1等）であり、コンポーネント定義ではない（誤検出）
     F1: () => announceKey("shortcut.tool"),
   });
 
