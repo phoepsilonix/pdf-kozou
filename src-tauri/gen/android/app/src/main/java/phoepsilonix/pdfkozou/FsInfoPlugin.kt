@@ -74,17 +74,21 @@ class FsInfoPlugin(private val activity: android.app.Activity) : Plugin(activity
     }
   }
 
-  // 選んだファイルの「場所」(フォルダ込みのパス)を MediaStore から調べる。
+  // 選んだファイルの「場所」(フォルダ込みのパス)を調べる。
   //
   // 「ダウンロード」「メディア」の提供元は、URI のドキュメントID が
   // "msf:1000000123" のような不透明な数字で、URI だけでは場所が分からない。
-  // これらは中身が MediaStore の行なので、MediaStore の RELATIVE_PATH
-  // (例: "Download/請求書/") と DISPLAY_NAME から場所を組み立てる。
+  // 提供元とアプリの権限によって通る方法が違うため、次の方法を順に試し、
+  // 場所が分かった時点で止める(どの方法がどう失敗したかは reason に残し、
+  // Rust 側が診断ログへ出す)。
+  //   1. MediaStore.getMediaUri (Android 12 以降。提供元によっては未対応)
+  //   2. ドキュメント URI 自身への問い合わせ (提供元が相対パス等の列を持つ場合)
+  //   3. DocumentsContract.findDocumentPath で親フォルダをたどり、名前を問い合わせる
+  //   4. ドキュメントID の数字から MediaStore を直接引く (権限がなく通らないことが多い)
   //
   // 結果: path = "/Download/請求書/a.pdf" (内蔵ストレージ) /
   //       "[ボリューム名] /Download/..." (SDカード等)。
-  // 分からなかったとき(Android 10 未満・対象外の提供元・権限がない等)は path を返さず、
-  // 理由を reason に入れる(Rust 側が診断ログに残す)。呼び出し元は場所の表示を
+  // 分からなかったときは path を返さず reason だけを返す。呼び出し元は場所の表示を
   // 諦めるだけで、取り込み自体には影響しない。
   @Command
   fun getMediaLocation(invoke: Invoke) {
@@ -96,6 +100,8 @@ class FsInfoPlugin(private val activity: android.app.Activity) : Plugin(activity
       return
     }
 
+    val reasons = mutableListOf<String>()
+    reasons.add("SDK=${Build.VERSION.SDK_INT}")
     try {
       val args = invoke.parseArgs(GetDisplayNameArgs::class.java)
       val uri = Uri.parse(args.uri)
@@ -108,64 +114,174 @@ class FsInfoPlugin(private val activity: android.app.Activity) : Plugin(activity
         return
       }
 
-      // ドキュメント URI → MediaStore の URI。
-      //   Android 12 以降: MediaStore.getMediaUri (この変換のための公式 API)
-      //   Android 10/11  : ドキュメントID の数字部分から Files テーブルの URI を作る
-      var mediaUri: Uri? = null
+      var location: String? = null
+
+      // 1. MediaStore.getMediaUri
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        mediaUri = MediaStore.getMediaUri(activity, uri)
-      } else {
-        val id = DocumentsContract.getDocumentId(uri).substringAfterLast(':').toLongOrNull()
-        if (id != null) {
-          mediaUri = ContentUris.withAppendedId(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), id)
+        try {
+          val mediaUri = MediaStore.getMediaUri(activity, uri)
+          if (mediaUri == null) {
+            reasons.add("1:変換できない")
+          } else {
+            location = locationFromMediaStore(mediaUri, reasons, "1")
+          }
+        } catch (e: Exception) {
+          reasons.add("1:${e.javaClass.simpleName}: ${e.message}")
         }
-      }
-      if (mediaUri == null) {
-        result.put("reason", "MediaStore の URI に変換できない")
-        invoke.resolve(result)
-        return
+      } else {
+        reasons.add("1:Android 12 未満")
       }
 
-      val projection = arrayOf(
-        MediaStore.MediaColumns.RELATIVE_PATH,
-        MediaStore.MediaColumns.DISPLAY_NAME,
-        MediaStore.MediaColumns.VOLUME_NAME,
-      )
-      var relativePath: String? = null
-      var displayName: String? = null
-      var volumeName: String? = null
-      var found = false
-      activity.contentResolver.query(mediaUri, projection, null, null, null)?.use { c ->
-        if (c.moveToFirst()) {
-          found = true
-          relativePath = c.getString(0)
-          displayName = c.getString(1)
-          volumeName = c.getString(2)
+      // 2. ドキュメント URI 自身への問い合わせ
+      if (location == null) {
+        try {
+          location = locationFromDocumentColumns(uri, reasons)
+        } catch (e: Exception) {
+          reasons.add("2:${e.javaClass.simpleName}: ${e.message}")
         }
       }
 
-      val rel = relativePath
-      val name = displayName
-      val volume = volumeName
-      if (!found) {
-        result.put("reason", "MediaStore に該当する行が無い")
-      } else if (rel.isNullOrEmpty() || name.isNullOrEmpty()) {
-        result.put("reason", "相対パスまたは名前が空")
-      } else {
-        // RELATIVE_PATH は "Download/請求書/" のように末尾が / で終わる。
-        val location = "/$rel$name"
-        result.put(
-          "path",
-          if (volume == null || volume == MediaStore.VOLUME_EXTERNAL_PRIMARY) location else "[$volume] $location",
-        )
+      // 3. findDocumentPath で親フォルダをたどる
+      if (location == null) {
+        try {
+          location = locationFromDocumentPath(uri, authority, reasons)
+        } catch (e: Exception) {
+          reasons.add("3:${e.javaClass.simpleName}: ${e.message}")
+        }
       }
+
+      // 4. ドキュメントID の数字から MediaStore を直接引く
+      if (location == null) {
+        try {
+          val id = DocumentsContract.getDocumentId(uri).substringAfterLast(':').toLongOrNull()
+          if (id == null) {
+            reasons.add("4:ID が数字でない")
+          } else {
+            val mediaUri = ContentUris.withAppendedId(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), id)
+            location = locationFromMediaStore(mediaUri, reasons, "4")
+          }
+        } catch (e: Exception) {
+          reasons.add("4:${e.javaClass.simpleName}: ${e.message}")
+        }
+      }
+
+      if (location != null) {
+        result.put("path", location)
+      }
+      result.put("reason", reasons.joinToString(" | "))
       invoke.resolve(result)
     } catch (ex: Exception) {
-      // SecurityException (権限がない) など。場所の表示を諦めるだけなので、
-      // reject ではなく理由を返し、Rust 側が診断ログに残せるようにする。
-      result.put("reason", "${ex.javaClass.simpleName}: ${ex.message}")
+      // 場所の表示を諦めるだけなので、reject ではなく理由を返し、
+      // Rust 側が診断ログに残せるようにする。
+      reasons.add("${ex.javaClass.simpleName}: ${ex.message}")
+      result.put("reason", reasons.joinToString(" | "))
       invoke.resolve(result)
     }
+  }
+
+  // MediaStore の行から RELATIVE_PATH + DISPLAY_NAME を読んで場所にする。
+  // 行が無い・権限がない場合は null (理由を reasons へ)。
+  @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+  private fun locationFromMediaStore(mediaUri: Uri, reasons: MutableList<String>, tag: String): String? {
+    val projection = arrayOf(
+      MediaStore.MediaColumns.RELATIVE_PATH,
+      MediaStore.MediaColumns.DISPLAY_NAME,
+      MediaStore.MediaColumns.VOLUME_NAME,
+    )
+    var relativePath: String? = null
+    var displayName: String? = null
+    var volumeName: String? = null
+    var found = false
+    activity.contentResolver.query(mediaUri, projection, null, null, null)?.use { c ->
+      if (c.moveToFirst()) {
+        found = true
+        relativePath = c.getString(0)
+        displayName = c.getString(1)
+        volumeName = c.getString(2)
+      }
+    }
+    val rel = relativePath
+    val name = displayName
+    val volume = volumeName
+    if (!found) {
+      reasons.add("$tag:MediaStore に該当する行が無い")
+      return null
+    }
+    if (rel.isNullOrEmpty() || name.isNullOrEmpty()) {
+      reasons.add("$tag:相対パスまたは名前が空")
+      return null
+    }
+    // RELATIVE_PATH は "Download/請求書/" のように末尾が / で終わる。
+    val location = "/$rel$name"
+    return if (volume == null || volume == MediaStore.VOLUME_EXTERNAL_PRIMARY) location else "[$volume] $location"
+  }
+
+  // ドキュメント URI 自身に問い合わせ、提供元が返す列から場所を探す。
+  // 返ってきた列の名前は reasons に残す(提供元が何を教えてくれるかを実機で確かめるため)。
+  private fun locationFromDocumentColumns(uri: Uri, reasons: MutableList<String>): String? {
+    var location: String? = null
+    activity.contentResolver.query(uri, null, null, null, null)?.use { c ->
+      if (!c.moveToFirst()) {
+        reasons.add("2:結果が空")
+        return@use
+      }
+      reasons.add("2:列=" + c.columnNames.joinToString(","))
+      // 場所そのものを持つ列があれば使う(名前は提供元・版によって違う)。
+      for (col in arrayOf("relative_path", "_data")) {
+        val idx = c.getColumnIndex(col)
+        if (idx >= 0 && !c.isNull(idx)) {
+          val v = c.getString(idx)
+          if (!v.isNullOrEmpty()) {
+            val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val name = if (nameIdx >= 0) c.getString(nameIdx) else null
+            // _data は実パス (/storage/emulated/0/...)。relative_path は末尾が / のフォルダ。
+            location = if (col == "_data") v else if (name != null) "/$v$name" else null
+            break
+          }
+        }
+      }
+      if (location == null) {
+        val sIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SUMMARY)
+        if (sIdx >= 0 && !c.isNull(sIdx)) reasons.add("2:summary=" + c.getString(sIdx))
+      }
+    }
+    return location
+  }
+
+  // findDocumentPath で、ルートからこのファイルまでのドキュメントID の並びを得て、
+  // 親フォルダそれぞれの名前を問い合わせて場所を組み立てる。
+  // 親フォルダへの問い合わせはアクセス権がなく失敗することがある(その場合は null)。
+  @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+  private fun locationFromDocumentPath(uri: Uri, authority: String, reasons: MutableList<String>): String? {
+    val docPath = DocumentsContract.findDocumentPath(activity.contentResolver, uri)
+    if (docPath == null) {
+      reasons.add("3:findDocumentPath が null")
+      return null
+    }
+    val ids = docPath.path
+    reasons.add("3:root=${docPath.rootId} ids=$ids")
+    if (ids.isEmpty()) return null
+
+    val names = mutableListOf<String>()
+    for (id in ids) {
+      val docUri = DocumentsContract.buildDocumentUri(authority, id)
+      var name: String? = null
+      try {
+        activity.contentResolver.query(docUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+          if (c.moveToFirst()) name = c.getString(0)
+        }
+      } catch (e: Exception) {
+        reasons.add("3:名前の問い合わせ失敗 $id ${e.javaClass.simpleName}")
+        return null
+      }
+      val n = name
+      if (n.isNullOrEmpty()) {
+        reasons.add("3:名前が取れない $id")
+        return null
+      }
+      names.add(n)
+    }
+    return "/" + names.joinToString("/")
   }
 
   @Command
