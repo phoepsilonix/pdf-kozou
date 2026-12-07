@@ -84,9 +84,10 @@ import {
   THEMES,
 } from "./lib/theme";
 import type { ThemeId } from "./lib/themes";
+import { installTouchDragDrop, isAndroidWebView } from "./lib/touchDragDrop";
 import { tts } from "./lib/tts";
 import { FS } from "./lib/typography";
-import { applyUiScale, loadUiScale, saveUiScale } from "./lib/uiScale";
+import { applyUiScale, getUiScale, loadUiScale, saveUiScale } from "./lib/uiScale";
 import { uniqueFileNames } from "./lib/uniqueName";
 import { type FileEntry, usePdfStore } from "./store/usePdfStore";
 
@@ -285,6 +286,13 @@ export default function App() {
   // iPhone と Android で文字の大きさが違って見える原因を、実機のログから切り分けるため。
   useEffect(() => {
     logDisplayEnvironment(diagLog);
+  }, []);
+
+  // Android の WebView は、タッチの長押しで HTML5 のドラッグ(draggable)を始められず、
+  // 並べ替えができない。長押しを同じイベントに変換して動かす (iPhone・デスクトップは対象外)。
+  useEffect(() => {
+    if (!isAndroidWebView()) return;
+    return installTouchDragDrop({ log: diagLog, getScale: getUiScale });
   }, []);
 
   // ホーム画面表示時に読み上げ
