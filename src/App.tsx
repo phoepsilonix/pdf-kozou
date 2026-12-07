@@ -50,6 +50,7 @@ import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useIsMobilePlatform } from "./hooks/usePlatform";
 import { useViewport } from "./hooks/useViewport";
 import { diagLog } from "./lib/diagLog";
+import { logDisplayEnvironment } from "./lib/displayProbe";
 import { checkDuplicate } from "./lib/duplicate";
 import { initEngineFallback } from "./lib/engineFallback";
 import {
@@ -279,6 +280,12 @@ export default function App() {
   useEffect(() => {
     applyUiScale(uiScale);
   }, [uiScale]);
+
+  // 表示環境(画面の大きさ・倍率・WebView の文字倍率)を、診断ログへ1行残す。
+  // iPhone と Android で文字の大きさが違って見える原因を、実機のログから切り分けるため。
+  useEffect(() => {
+    logDisplayEnvironment(diagLog);
+  }, []);
 
   // ホーム画面表示時に読み上げ
   // biome-ignore lint/correctness/useExhaustiveDependencies: announceScreenは意図的に依存から除外。activeToolがfalsyになった時のみ読み上げたいため。
