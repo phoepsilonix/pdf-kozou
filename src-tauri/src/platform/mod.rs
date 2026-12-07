@@ -351,7 +351,14 @@ pub(crate) async fn filepath_to_local(
     // 元の URI (Android の content:// など) を、一時コピーのパスに結びつけて覚えておく。
     // 一時コピーは毎回パスが変わるので、これが無いと同じファイルかどうかを判別できない。
     if let tauri_plugin_fs::FilePath::Url(url) = &file_path {
-        record_original_source(app, &dest, url.to_string());
+        // Android: ダウンロード等の URI は不透明な ID で場所が読めないため、MediaStore から
+        // 調べたフォルダ込みの場所を、URI の末尾(フラグメント)に付けて覚える。
+        // 重複判定は、このフラグメントを無視して比較する (originalUri.ts の sourceUriKey)。
+        #[cfg(target_os = "android")]
+        let recorded = android_uri_with_location(app, url.as_str());
+        #[cfg(not(target_os = "android"))]
+        let recorded = url.to_string();
+        record_original_source(app, &dest, recorded);
     }
 
     // 5. 元ファイルの更新日時を、取り込んだ一時ファイルへ引き継ぐ。
@@ -493,6 +500,53 @@ pub async fn open_pdfs_dialog(app: &tauri::AppHandle) -> Result<Vec<std::path::P
         }
         Ok(out)
     }
+}
+
+/// URI の末尾に付ける、場所のフラグメントの名前。フロントエンド (originalUri.ts) と揃える。
+#[cfg(target_os = "android")]
+const LOCATION_FRAGMENT: &str = "kozou-loc=";
+
+/// URI のフラグメントに入れられるよう、場所の文字列をパーセントエンコードする
+/// (英数字と `-._~/` 以外をすべて `%XX` にする)。
+#[cfg(target_os = "android")]
+fn percent_encode_location(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// 元の URI に、場所のフラグメントを付けた文字列を返す。場所が分からないとき、
+/// またはすでにフラグメントがあるときは、元の URI のまま返す。
+#[cfg(target_os = "android")]
+fn append_location_fragment(uri: &str, location: Option<&str>) -> String {
+    match location {
+        Some(loc) if !uri.contains('#') => {
+            format!("{uri}#{LOCATION_FRAGMENT}{}", percent_encode_location(loc))
+        }
+        _ => uri.to_string(),
+    }
+}
+
+/// Android: 元の URI に、MediaStore から調べた場所を付けて返す。調べた結果は診断ログに残す。
+#[cfg(target_os = "android")]
+fn android_uri_with_location(app: &tauri::AppHandle, uri: &str) -> String {
+    use tauri::Manager;
+    let (location, reason) = match app.try_state::<android_fs_info::KozouFsInfo>() {
+        Some(state) => state.get_media_location(uri),
+        None => (None, Some("FsInfo プラグインが無い".to_string())),
+    };
+    crate::diag_log::push(format!(
+        "Android取り込み: uri={uri} / 場所={} / 理由={}",
+        location.as_deref().unwrap_or("(取得できず)"),
+        reason.as_deref().unwrap_or("-"),
+    ));
+    append_location_fragment(uri, location.as_deref())
 }
 
 /// 取り込んだファイルのパス(モバイルでは一時コピー)→ 元の URI (content:// / file://)。

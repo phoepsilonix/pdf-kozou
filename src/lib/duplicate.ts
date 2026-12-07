@@ -19,6 +19,7 @@
 // ハッシュは、名前・サイズが一致する候補があるときだけ計算する。
 
 import { diagLog } from "./diagLog";
+import { sourceUriKey } from "./originalUri";
 import { fileContentHash } from "./tauri";
 
 export interface FileIdentity {
@@ -60,7 +61,9 @@ export async function checkDuplicate(
   }
 
   if (candidate.sourceUri) {
-    const same = known.some((f) => f.sourceUri === candidate.sourceUri);
+    // 場所のフラグメント(表示用の付加情報)は比較に使わない
+    const key = sourceUriKey(candidate.sourceUri);
+    const same = known.some((f) => f.sourceUri !== undefined && sourceUriKey(f.sourceUri) === key);
     return done({ duplicate: same }, same ? "元URIが一致" : "元URIが一致するものなし");
   }
 
