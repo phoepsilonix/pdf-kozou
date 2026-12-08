@@ -490,7 +490,9 @@ fn lp_fonts_from_resources(
     if let Some(xd) = res.get(b"XObject").ok().and_then(|o| lp_dict(doc, o)) {
         for (_, v) in xd.iter() {
             // Form XObject が自分自身を参照していても無限再帰しないようにする
-            if let Object::Reference(id) = v && !visited.insert(*id) {
+            if let Object::Reference(id) = v
+                && !visited.insert(*id)
+            {
                 continue;
             }
             let Some(xo) = lp_dict(doc, v) else { continue };

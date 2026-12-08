@@ -1648,12 +1648,15 @@ const CLIP_ZONE_PAD_PX: u32 = 3;
 
 /// 覆い 1 件の情報: (覆い, 外接矩形 (画素), 描画を絞る範囲 (ストリームのユーザー空間の四角形の
 /// 一覧。空 = 絞らない), 文字層に残す範囲 (zone) の矩形 (画素))
-type CoverEntry = (crate::content_filter::CoverKey, [f64; 4], Vec<[f64; 8]>, Vec<[f64; 4]>);
+type CoverEntry = (
+    crate::content_filter::CoverKey,
+    [f64; 4],
+    Vec<[f64; 8]>,
+    Vec<[f64; 4]>,
+);
 
 /// 覆いの集合 (描画を絞る範囲つき)
-fn covers_with_clips(
-    k: &[CoverEntry],
-) -> crate::content_filter::Covers {
+fn covers_with_clips(k: &[CoverEntry]) -> crate::content_filter::Covers {
     let mut set = crate::content_filter::Covers::from_keys(k.iter().map(|(key, _, _, _)| *key));
     for (key, _, clip, _) in k {
         set.set_clip(key, clip);

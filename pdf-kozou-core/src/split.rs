@@ -117,7 +117,9 @@ pub(crate) fn extract_pages(
             continue;
         };
         let mut obj = orig.clone();
-        if ctx.selected.contains(&id) && let Object::Dictionary(d) = &mut obj {
+        if ctx.selected.contains(&id)
+            && let Object::Dictionary(d) = &mut obj
+        {
             d.remove(b"Parent");
         }
         ctx.visit(&mut obj, &mut stack);

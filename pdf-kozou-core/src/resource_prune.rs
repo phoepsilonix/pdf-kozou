@@ -214,7 +214,9 @@ fn scan(
         };
         let subtype = d.get(b"Subtype").ok().and_then(|o| o.as_name().ok());
         if subtype == Some(b"Image") {
-            if let Ok(Object::Name(n)) = d.get(b"ColorSpace") && !is_device_cs_name(n) {
+            if let Ok(Object::Name(n)) = d.get(b"ColorSpace")
+                && !is_device_cs_name(n)
+            {
                 used.named_cs_image = true;
             }
         } else if subtype == Some(b"Form") && !d.has(b"Resources") {
@@ -294,7 +296,9 @@ pub(crate) fn page_resources(doc: &Document, page_id: ObjectId) -> Option<Dictio
     let mut current = page_id;
     for _ in 0..64 {
         let d = doc.get_object(current).ok()?.as_dict().ok()?;
-        if let Ok(res) = d.get(b"Resources") && let Some(r) = dict_of(doc, res) {
+        if let Ok(res) = d.get(b"Resources")
+            && let Some(r) = dict_of(doc, res)
+        {
             return Some(r);
         }
         match d.get(b"Parent") {

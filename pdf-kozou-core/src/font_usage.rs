@@ -497,15 +497,15 @@ pub(crate) fn analyze_fonts(doc: &Document) -> FontAnalysis {
 
     // Type3 の文字定義がフォントを使う
     for o in doc.objects.values() {
-        if let Object::Dictionary(d) = o && name_of(d, b"Subtype") == Some(b"Type3") {
+        if let Object::Dictionary(d) = o
+            && name_of(d, b"Subtype") == Some(b"Type3")
+        {
             let procs = d.get(b"CharProcs").ok().and_then(|p| dict_of(doc, p));
             for (_, v) in procs.iter().flat_map(|p| p.iter()) {
                 if let Ok((_, Object::Stream(s))) = doc.dereference(v) {
                     let mut uses_font = false;
                     let ok = content_stream_bytes(s)
-                        .and_then(|b| {
-                            for_each_operation(&b, |op| uses_font |= op.operator == "Tf")
-                        })
+                        .and_then(|b| for_each_operation(&b, |op| uses_font |= op.operator == "Tf"))
                         .is_ok();
                     if !ok || uses_font {
                         c.give_up = Some("a Type3 glyph description uses a font".into());

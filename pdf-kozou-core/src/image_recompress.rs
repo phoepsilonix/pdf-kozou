@@ -160,7 +160,9 @@ fn resolve_resources(doc: &Document, obj_id: ObjectId) -> Option<Dictionary> {
     let mut current = obj_id;
     loop {
         let dict = doc.get_object(current).ok()?.as_dict().ok()?;
-        if let Ok(res) = dict.get(b"Resources") && let Some(res_dict) = resolve_dict(doc, res) {
+        if let Ok(res) = dict.get(b"Resources")
+            && let Some(res_dict) = resolve_dict(doc, res)
+        {
             return Some(res_dict);
         }
         match dict.get(b"Parent") {

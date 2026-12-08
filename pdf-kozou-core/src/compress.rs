@@ -152,7 +152,9 @@ pub fn metadata_from_doc(doc: &lopdf::Document) -> Vec<(String, String)> {
     };
     let mut result = Vec::new();
     for key in INFO_KEYS {
-        if let Ok(v) = info.get(key.as_bytes()) && let Some(s) = info_value_to_string(doc, v) {
+        if let Ok(v) = info.get(key.as_bytes())
+            && let Some(s) = info_value_to_string(doc, v)
+        {
             let s = s.trim().to_string();
             if !s.is_empty() {
                 eprintln!("[metadata] {key} = {s}");
