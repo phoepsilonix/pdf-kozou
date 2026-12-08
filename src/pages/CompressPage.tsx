@@ -2186,6 +2186,6 @@ const c: Record<string, React.CSSProperties> = {
     display: "flex",
     justifyContent: "flex-end",
     flexShrink: 0,
-    paddingBottom: "calc(env(safe-area-inset-bottom))",
+    paddingBottom: "var(--page-safe-bottom)",
   },
 };

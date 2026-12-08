@@ -5,6 +5,17 @@
   --safe-bottom: env(safe-area-inset-bottom);
   --safe-left: env(safe-area-inset-left);
   --safe-right: env(safe-area-inset-right);
+  /* 各ページ下端のフッター/余白が加える安全領域。#root が既に --safe-bottom 分の
+     padding-bottom を持つため、これを足すと二重になる環境では 0 にする(下記)。 */
+  --page-safe-bottom: env(safe-area-inset-bottom);
+}
+
+/* Android: edge-to-edge の WebView では、ナビゲーションバー分の下端の余白が
+   #root の padding-bottom で既に確保されている。ページ側のフッターでも
+   env(safe-area-inset-bottom) を足すと二重になり、画面最下部に余分な余白が出るため 0 にする。
+   (iPhone は従来どおり。data-platform は main.tsx が UA から付ける) */
+html[data-platform="android"] {
+  --page-safe-bottom: 0px;
 }
 
 /* #root はReactマウント先で、各ページがルート要素に独自のinline paddingを指定することがあるため、

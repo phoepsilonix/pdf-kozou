@@ -37,12 +37,35 @@ export function measureTextZoom(): number | null {
   }
 }
 
+/** env(safe-area-inset-bottom) が実際に何 px として解決されるかを測る(測れなければ null)。 */
+export function measureSafeBottom(): number | null {
+  try {
+    const el = document.createElement("div");
+    el.style.cssText =
+      "position:absolute;left:-9999px;top:0;visibility:hidden;padding-bottom:env(safe-area-inset-bottom)";
+    document.body.appendChild(el);
+    const px = Number.parseFloat(getComputedStyle(el).paddingBottom);
+    el.remove();
+    return Number.isFinite(px) ? px : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 画面の大きさ・倍率・WebView の文字倍率・UA を、診断ログへ1行で書く。 */
 export function logDisplayEnvironment(log: (msg: string) => void): void {
   const zoom = measureTextZoom();
+  const safeBottom = measureSafeBottom();
+  const vv = window.visualViewport;
+  const root = document.getElementById("root");
+  const rootRect = root?.getBoundingClientRect();
   log(
     `表示環境: 画面=${window.innerWidth}x${window.innerHeight}px dpr=${window.devicePixelRatio} ` +
       `表示サイズ設定=${Math.round(getUiScale() * 100)}% ` +
-      `WebViewの文字倍率(実測)=${zoom === null ? "不明" : zoom.toFixed(2)} UA=${navigator.userAgent}`,
+      `WebViewの文字倍率(実測)=${zoom === null ? "不明" : zoom.toFixed(2)} ` +
+      `下端の安全領域=${safeBottom === null ? "不明" : `${safeBottom}px`} ` +
+      `visualViewport=${vv ? `${Math.round(vv.width)}x${Math.round(vv.height)}px` : "不明"} ` +
+      `#root=${rootRect ? `${Math.round(rootRect.width)}x${Math.round(rootRect.height)}px` : "不明"} ` +
+      `UA=${navigator.userAgent}`,
   );
 }

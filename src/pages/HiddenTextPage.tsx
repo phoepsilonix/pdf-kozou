@@ -1879,7 +1879,7 @@ const s: Record<string, React.CSSProperties> = {
     fontFamily: F,
     color: "var(--c-text)",
     background: "var(--c-bg)",
-    paddingBottom: "calc(env(safe-area-inset-bottom))",
+    paddingBottom: "var(--page-safe-bottom)",
   },
   expBanner: {
     display: "flex",
@@ -2287,7 +2287,7 @@ const s: Record<string, React.CSSProperties> = {
     display: "flex",
     justifyContent: "flex-end",
     flexShrink: 0,
-    paddingBottom: "calc(env(safe-area-inset-bottom))",
+    paddingBottom: "var(--page-safe-bottom)",
   },
 };
 

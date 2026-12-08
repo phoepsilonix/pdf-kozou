@@ -9,6 +9,11 @@ import { EngineFallbackToast } from "./components/EngineFallbackToast";
 import { I18nProvider } from "./lib/i18n";
 import { initUiScale } from "./lib/uiScale";
 
+// Android だけ CSS で下端の余白の扱いを変えるため、初回描画前に印を付ける (index.css 参照)
+if (/Android/i.test(navigator.userAgent)) {
+  document.documentElement.dataset.platform = "android";
+}
+
 // 初回描画前に保存済みの表示スケールを #root へ適用しておく
 // （高さ補正が初期レイアウトに間に合わないと一瞬崩れるため）
 initUiScale();

@@ -2124,6 +2124,6 @@ const s: Record<string, React.CSSProperties> = {
     padding: "12px 20px",
     borderTop: `1px solid var(--c-border)`,
     flexShrink: 0,
-    paddingBottom: "calc(env(safe-area-inset-bottom))",
+    paddingBottom: "var(--page-safe-bottom)",
   },
 };
