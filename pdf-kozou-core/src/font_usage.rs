@@ -325,7 +325,7 @@ impl Collector<'_> {
 
     fn show(&mut self, cur: Cur, s: &[u8]) {
         let Cur::Cid(ff) = cur else { return };
-        if s.len() % 2 != 0 {
+        if !s.len().is_multiple_of(2) {
             self.mark_unsafe(cur, "a shown string has an odd length");
             return;
         }

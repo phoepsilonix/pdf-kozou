@@ -1327,7 +1327,7 @@ pub fn opaque_cover_pixels(
 /// `idx` の画素の背景 `bg` を、覆いを含む描画 `nt` の画素に置き換える。置き換えた画素数を返す。
 /// 長さが合わないときは何もしない (0)。
 pub fn bake_pixels(bg: &mut [u8], nt: &[u8], idx: &[u32]) -> usize {
-    if bg.len() != nt.len() || bg.len() % 3 != 0 {
+    if bg.len() != nt.len() || !bg.len().is_multiple_of(3) {
         return 0;
     }
     let n = bg.len() / 3;

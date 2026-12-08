@@ -203,7 +203,7 @@ fn hexval(d: &[u8], s: usize, n: usize) -> Option<u64> {
 struct Dst(Vec<u32>);
 
 fn parse_dst(d: &[u8], s: usize, n: usize) -> Option<Dst> {
-    if n == 0 || n % 4 != 0 || n > 32 {
+    if n == 0 || !n.is_multiple_of(4) || n > 32 {
         return None;
     }
     let mut u = Vec::with_capacity(n / 4);

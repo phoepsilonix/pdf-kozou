@@ -1842,7 +1842,7 @@ fn rewrite_show(op: &Operation, remove: &BTreeMap<usize, (f64, u8)>) -> Option<O
     let mut gi = 0usize;
     let handle_str = |out: &mut Vec<Out>, s: &[u8], fmt: StringFormat, gi: &mut usize| -> bool {
         let cl = remove.values().next().map_or(1, |&(_, c)| usize::from(c));
-        if cl == 0 || s.len() % cl != 0 {
+        if cl == 0 || !s.len().is_multiple_of(cl) {
             return false;
         }
         let mut keep: Vec<u8> = Vec::new();

@@ -579,7 +579,7 @@ pub fn crop_jpeg_lossless(data: &[u8], x: u32, y: u32, w: u32, h: u32) -> Result
     {
         return Err("crop rect out of range".into());
     }
-    if x % g.mcu_w != 0 || y % g.mcu_h != 0 {
+    if !x.is_multiple_of(g.mcu_w) || !y.is_multiple_of(g.mcu_h) {
         return Err("crop origin is not MCU aligned".into());
     }
     for &(_, td, ta) in &p.scan {
@@ -623,7 +623,10 @@ pub fn crop_jpeg_lossless(data: &[u8], x: u32, y: u32, w: u32, h: u32) -> Result
             break 'rows;
         }
         for mx in 0..mcus_x {
-            if p.restart_interval > 0 && mcu_count > 0 && mcu_count % p.restart_interval == 0 {
+            if p.restart_interval > 0
+                && mcu_count > 0
+                && mcu_count.is_multiple_of(p.restart_interval)
+            {
                 br.restart()?;
                 pred.iter_mut().for_each(|v| *v = 0);
             }
