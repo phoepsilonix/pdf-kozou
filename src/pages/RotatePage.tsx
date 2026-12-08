@@ -183,22 +183,35 @@ export function RotatePage({ filePath, pdfInfo, batchFiles }: Props) {
   const [batchThumbs, setBatchThumbs] = useState<(string | undefined)[]>([]);
   const [pageSpec, setPageSpec] = useState("");
 
+  // 一括回転の現在値。ファイル切替時の初期回転角にだけ使う。
+  // 依存配列に globalRot を入れると、一括回転ボタンを押すたびに下の effect が
+  // 走り直して (a) 範囲指定を無視して全ページを上書きし、(b) サムネイルを
+  // 空にしてしまう(サムネイル取得 effect は再実行されないので灰色のままになる)。
+  const globalRotRef = useRef(globalRot);
+  globalRotRef.current = globalRot;
+
   useEffect(() => {
     if (!isBatch) return;
     // biome-ignore lint/style/noNonNullAssertion: isBatchはbatchFiles有無から導出されているため、isBatch=trueならbatchFiles[batchIdx]は必ず存在
     const path = batchFiles![batchIdx].path;
+    let cancelled = false;
     getPdfInfo(path, {
       layoutW: convertLayoutW,
       layoutH: convertLayoutH,
       layoutEm: convertLayoutEm,
     })
       .then((info) => {
+        if (cancelled) return;
         setCurPageCount(info.page_count);
-        setRotations(new Array(info.page_count).fill(globalRot));
-        setThumbs([]);
+        setRotations(new Array(info.page_count).fill(globalRotRef.current));
+        // サムネイルはここでは触らない。取得は curPath / curPageCount を
+        // 依存に持つ別の effect が行い、取得済みの画像を消さないようにする。
       })
       .catch(() => {});
-  }, [batchIdx, isBatch, convertLayoutEm, batchFiles, convertLayoutW, globalRot, convertLayoutH]);
+    return () => {
+      cancelled = true;
+    };
+  }, [batchIdx, isBatch, convertLayoutEm, batchFiles, convertLayoutW, convertLayoutH]);
 
   useEffect(() => {
     if (!previewEnabled) {
