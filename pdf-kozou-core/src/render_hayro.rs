@@ -316,6 +316,7 @@ fn raster_rgb<'a>(
 }
 
 /// `raster_rgb` の矩形指定版。`region` はページ内の描画範囲 (x, y, 幅, 高さ。pt)。
+#[allow(clippy::too_many_arguments)]
 fn raster_rgb_region<'a>(
     page: &'a Page<'a>,
     cache: &RenderCache<'a>,
@@ -602,6 +603,7 @@ pub struct Sheet {
 /// 入力 PDF を一度だけ開き、各シートを合成して順に `on_sheet` へ渡す
 /// (メモリ上に同時に持つシートは 1 枚だけ)。
 /// 描画できない場合 (PDF 以外、未対応機能、サイズ超過など) は Err。
+#[allow(clippy::too_many_arguments)]
 pub fn compose_sheets(
     path: &str,
     sheets: &[&[i32]],
@@ -612,7 +614,7 @@ pub fn compose_sheets(
     supersample_max: i32,
     mut on_sheet: impl FnMut(usize, Sheet) -> Result<(), String>,
 ) -> Result<(), String> {
-    if cols < 1 || rows < 1 || !(dpi > 0.0) {
+    if cols < 1 || rows < 1 || dpi.is_nan() || dpi <= 0.0 {
         return Err("invalid imposition parameters".into());
     }
     let pdf = load_pdf(path)?;
@@ -639,6 +641,7 @@ pub fn compose_sheets(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compose_one<'a>(
     cells: &[Option<&'a Page<'a>>],
     cache: &RenderCache<'a>,
@@ -735,6 +738,7 @@ fn compose_one<'a>(
 }
 
 /// 1 シートを合成して PNG / JPEG にエンコードして返す (render_imposition 用)
+#[allow(clippy::too_many_arguments)]
 pub fn render_sheet_encoded(
     path: &str,
     page_nums: &[i32],
@@ -868,6 +872,7 @@ pub fn rasterize_pdf_no_text(
 ///  - JPEG: DCT のまま埋め込む (再圧縮なし)
 ///  - PNG : RGB を Flate で可逆圧縮して埋め込む
 /// ページ寸法 (pt) は MuPDF 実装と同じ: cols*cell_w + (cols+1)*gap (gap は px→pt 換算)。
+#[allow(clippy::too_many_arguments)]
 pub fn rasterize_imposition_pdf(
     input: &str,
     output: &str,
@@ -966,6 +971,7 @@ struct CellImage {
     cell_h_pt: f32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_cell<'a>(
     page: &'a Page<'a>,
     cache: &RenderCache<'a>,
@@ -977,7 +983,7 @@ fn render_cell<'a>(
     dpi: f32,
     supersample_max: i32,
 ) -> Result<CellImage, String> {
-    if cols < 1 || rows < 1 || !(dpi > 0.0) {
+    if cols < 1 || rows < 1 || dpi.is_nan() || dpi <= 0.0 {
         return Err("invalid split parameters".into());
     }
     if cell_row < 0 || cell_row >= rows || cell_col < 0 || cell_col >= cols {
@@ -1028,6 +1034,7 @@ fn render_cell<'a>(
 
 /// 面付け解除した 1 セルを PNG / JPEG にエンコードして返す (split_cell_render 用)。
 /// `page_no` は 1 始まり。
+#[allow(clippy::too_many_arguments)]
 pub fn render_split_cell_encoded(
     path: &str,
     page_no: i32,
@@ -1065,6 +1072,7 @@ pub fn render_split_cell_encoded(
 /// 面付け解除して画像 PDF を書き出す (split_imposition_pdf 用)。
 /// `cells` は出力順の [ページ(1 始まり。0 = 白紙), 行, 列]。1 セルが 1 PDF ページ。
 /// PDF の組み立ては lopdf (JPEG は DCT のまま、PNG は Flate)。
+#[allow(clippy::too_many_arguments)]
 pub fn split_cells_pdf(
     input: &str,
     output: &str,
@@ -1078,7 +1086,7 @@ pub fn split_cells_pdf(
 ) -> Result<(), String> {
     use lopdf::{Document, Object, Stream, dictionary};
 
-    if cols < 1 || rows < 1 || !(dpi > 0.0) {
+    if cols < 1 || rows < 1 || dpi.is_nan() || dpi <= 0.0 {
         return Err("invalid split parameters".into());
     }
     let pdf = load_pdf(input)?;
@@ -1321,6 +1329,7 @@ fn decode_jpeg_rgb(jpeg: &[u8], tw: u32, th: u32) -> Result<Vec<u8>, String> {
 /// 元の PDF で後から描いた物にテキストの一部が隠れていたページを渡す。そのページだけ、
 /// 元の描画と出力の描画を hayro で比べ、見え方が違う箇所を、背景の画素で作ったマスク付きパッチで
 /// テキストの上から隠し直す。
+#[allow(clippy::too_many_arguments)]
 pub fn keep_text_pdf(
     input: &str,
     output: &str,

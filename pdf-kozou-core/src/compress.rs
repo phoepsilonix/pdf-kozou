@@ -1343,6 +1343,7 @@ fn execute_font_purge_pass(input: &str, output: &str) -> Result<()> {
 /// まず lopdf 実装 (compress_lopdf) を試し、未対応の指定 (merge_fonts)・
 /// 暗号化・lopdf が読めない入力のときだけ MuPDF 実装へフォールバックする
 /// (フォールバックは GUI へ通知する)。backend の設定は backend.rs を参照。
+#[allow(clippy::too_many_arguments)]
 fn safe_compress_only(
     input: &str,
     output: &str,
@@ -1454,6 +1455,7 @@ fn try_lopdf_compress(
 }
 
 /// 従来の MuPDF 実装（lopdf 実装が使えないときのフォールバック）。
+#[allow(clippy::too_many_arguments)]
 fn safe_compress_only_mupdf(
     input: &str,
     output: &str,

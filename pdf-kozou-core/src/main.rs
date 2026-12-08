@@ -1201,6 +1201,7 @@ fn render_to_dir(
 }
 
 /// 指定ページを JSON (base64) で stdout に出力
+#[allow(clippy::too_many_arguments)]
 fn render_to_json(
     path: &str,
     indices: &[i32],

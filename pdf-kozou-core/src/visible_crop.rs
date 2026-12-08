@@ -1573,6 +1573,8 @@ pub fn prune_unused_xobjects(doc: &mut Document) -> usize {
 ///   2. 補正 cm を挿入した内容ストリームをすべてメモリ上で作る。失敗した
 ///      ストリームに使用箇所を持つ画像は計画から外す
 ///   3. 内容ストリームと画像 (SMask 含む) を一括で書き込む
+// prune_unused_xobjects を analyze より先に実行する順序を保つため、構造体初期化子へは移さない。
+#[allow(clippy::field_reassign_with_default)]
 pub fn crop_to_visible_area(doc: &mut Document, jpeg_quality: u8) -> VisibleCropStats {
     let mut stats = VisibleCropStats::default();
     // 描画に使われない XObject 参照を先に外す (以降の解析対象から無駄な

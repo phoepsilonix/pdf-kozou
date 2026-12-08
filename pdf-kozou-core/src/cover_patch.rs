@@ -82,6 +82,8 @@ pub fn max_abs_diff(a: &[u8], b: &[u8]) -> i32 {
 }
 
 /// 正方形 (半径 r) の膨張。横→縦の 2 段階 (O(n*r))
+// 複数の配列で添字を共有する画素処理のため、添字ループのまま保つ。
+#[allow(clippy::needless_range_loop)]
 pub fn dilate(src: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
     if r == 0 {
         return src.to_vec();
@@ -474,6 +476,8 @@ pub const HIDE_DIFF_THR: i32 = 24;
 /// マスクを返す。文字の色によらない (白い文字も拾える)。
 ///   白地 = (1−A)·255 + A·C,  黒地 = A·C   →   255·(1−A) = 白地 − 黒地
 /// 長さが合わなければ None。
+// 複数の配列で添字を共有する画素処理のため、添字ループのまま保つ。
+#[allow(clippy::needless_range_loop)]
 pub fn text_core_mask(t0w: &[u8], t0b: &[u8], w: u32, h: u32) -> Option<Vec<bool>> {
     let n = (w as usize) * (h as usize);
     if n == 0 || t0w.len() != n * 3 || t0b.len() != n * 3 {
@@ -733,6 +737,8 @@ pub const TEXT_PRE_MIN: usize = 12;
 
 /// 文字だけを白地・黒地に描いた 2 枚から、文字のアルファ (0-255) を画素ごとに返す。文字の色によらない。
 /// 長さが合わなければ None。
+// 複数の配列で添字を共有する画素処理のため、添字ループのまま保つ。
+#[allow(clippy::needless_range_loop)]
 pub fn text_alpha(t0w: &[u8], t0b: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
     let n = (w as usize) * (h as usize);
     if n == 0 || t0w.len() != n * 3 || t0b.len() != n * 3 {

@@ -72,6 +72,9 @@ tauri-plugin-single-instance = "2"
 # ── Linux デスクトップのみ ─────────────────────────────────────────────────────
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd     = { version = "0.17", default-features = false, features = ["gtk3"] }
+# arboard はコードからは直接使っていない。Wayland のクリップボードを使えるようにするため
+# wayland-data-control feature を有効にする目的の指定 (feature 統一)。削除しないこと。
+# cargo の unused_dependencies 警告は、この意図的な指定に対するもの。
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 x11rb   = { version = "0.13", features = ["allow-unsafe-code", "randr"] }
 wayland-client        = "0.31"

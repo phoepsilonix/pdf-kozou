@@ -448,6 +448,9 @@ struct EncTable {
 
 /// jpeg_gen_optimal_table (libjpeg, jchuff.c) と同じ手順で、頻度から最適な
 /// ハフマンテーブル (符号長 16 ビット以下) を作る。
+// libjpeg の手順をそのまま移したもので、添字 i が記号値そのものを表す。原典と突き合わせ
+// やすいよう、添字ループのまま保つ。
+#[allow(clippy::needless_range_loop)]
 fn build_optimal(freq_in: &[u64; 256]) -> EncTable {
     let mut freq = [0i64; 257];
     for i in 0..256 {

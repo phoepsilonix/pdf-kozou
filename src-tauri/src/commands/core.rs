@@ -223,6 +223,8 @@ pub fn set_hayro_jpeg(spec: String) -> Result<()> {
 }
 
 #[tauri::command]
+// Tauri コマンドの引数名はフロントエンドとの IPC 契約のため、構造体化しない。
+#[allow(clippy::too_many_arguments)]
 pub async fn render_page(
     path: String,
     page: i32,
@@ -668,6 +670,8 @@ pub async fn reorder_pdf(request: Value) -> Result<Value> {
 /// 直接リンクした pdf_kozou_core::api::render_to_dir を spawn_blocking 経由で
 /// 呼ぶ形に変更した。
 #[tauri::command]
+// Tauri コマンドの引数名はフロントエンドとの IPC 契約のため、構造体化しない。
+#[allow(clippy::too_many_arguments)]
 pub async fn export_images(
     path: String,
     out_dir: String,
@@ -751,6 +755,8 @@ pub async fn export_images(
 /// pages: "1-3,5" 形式の 1 ベースページ指定。None で全ページ。
 /// out_path: 出力先のフルパス (.pdf)
 #[tauri::command]
+// Tauri コマンドの引数名はフロントエンドとの IPC 契約のため、構造体化しない。
+#[allow(clippy::too_many_arguments)]
 pub async fn export_image_pdf(
     path: String,
     out_path: String,
@@ -803,6 +809,8 @@ pub async fn export_image_pdf(
 ///   視覚的な欠落はない)
 /// - /Rotate != 0 のページは自動的に通常の全面ラスタライズにフォールバック
 #[tauri::command]
+// Tauri コマンドの引数名はフロントエンドとの IPC 契約のため、構造体化しない。
+#[allow(clippy::too_many_arguments)]
 pub async fn export_image_pdf_keep_text(
     path: String,
     out_path: String,

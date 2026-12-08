@@ -176,6 +176,8 @@ pub fn subset_and_write(
 // 内部実装 (unsafe FFI)                                              //
 // ------------------------------------------------------------------ //
 
+// FFI 呼び出しの引数順がそのまま意味を持つため、構造体化せず許容する。
+#[allow(clippy::too_many_arguments)]
 unsafe fn ffi_run(
     input: &str,
     output: &str,
@@ -217,6 +219,8 @@ unsafe fn ffi_run(
     }
 }
 
+// FFI 呼び出しの引数順がそのまま意味を持つため、構造体化せず許容する。
+#[allow(clippy::too_many_arguments)]
 unsafe fn ffi_with_ctx(
     ctx: *mut mupdf_sys::fz_context,
     input_cstr: &std::ffi::CStr,
