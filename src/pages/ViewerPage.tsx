@@ -14,10 +14,12 @@ export default ViewerPage;
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader, Spinner } from "../components/common";
 import { MetadataEditModal, type PdfMeta } from "../components/MetadataEditModal";
+import { NumInput } from "../components/NumInput";
 import { useA11y } from "../hooks/useA11y";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { usePageAnnouncer } from "../hooks/usePageAnnouncer";
 import { useMobilePlatformState } from "../hooks/usePlatform";
+import { repeatPressStyle, useRepeatPress } from "../hooks/useRepeatPress";
 import { useViewport } from "../hooks/useViewport";
 import { useGidFix } from "../lib/gidFix";
 import { useHayroJpeg } from "../lib/hayroJpeg";
@@ -1689,31 +1691,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
         >
           ℹ
         </button>
-        {isNarrow || (
-          <div style={s.zoomRow}>
-            <button
-              type="button"
-              style={s.zBtn}
-              onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.05).toFixed(2)))}
-            >
-              −
-            </button>
-            <span style={s.zVal}>{Math.round(zoom * 100)}%</span>
-            <button
-              type="button"
-              style={s.zBtn}
-              onClick={() => setZoom((z) => Math.min(4.0, +(z + 0.05).toFixed(2)))}
-            >
-              ＋
-            </button>
-            <button type="button" style={s.zBtnSm} onClick={() => setZoom(1.0)}>
-              100%
-            </button>
-            <button type="button" style={s.zBtnSm} onClick={() => setZoom(1.5)}>
-              150%
-            </button>
-          </div>
-        )}
+        {isNarrow || <ZoomRow zoom={zoom} setZoom={setZoom} />}
       </PageHeader>
 
       {showSearch && (
@@ -1970,31 +1948,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
 
             {/* ページナビ */}
             <div style={s.pageNav}>
-              {isNarrow && (
-                <div style={s.zoomRow}>
-                  <button
-                    type="button"
-                    style={s.zBtn}
-                    onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.05).toFixed(2)))}
-                  >
-                    −
-                  </button>
-                  <span style={s.zVal}>{Math.round(zoom * 100)}%</span>
-                  <button
-                    type="button"
-                    style={s.zBtn}
-                    onClick={() => setZoom((z) => Math.min(4.0, +(z + 0.05).toFixed(2)))}
-                  >
-                    ＋
-                  </button>
-                  <button type="button" style={s.zBtnSm} onClick={() => setZoom(1.0)}>
-                    100%
-                  </button>
-                  <button type="button" style={s.zBtnSm} onClick={() => setZoom(1.5)}>
-                    150%
-                  </button>
-                </div>
-              )}
+              {isNarrow && <ZoomRow zoom={zoom} setZoom={setZoom} />}
               <button
                 type="button"
                 style={s.navBtn}
@@ -2179,6 +2133,52 @@ const ds: Record<string, React.CSSProperties> = {
     padding: "2px 6px",
   },
 };
+
+// ── 拡大縮小コントロール ────────────────────────────────────────────────
+// [−]/[＋] は長押しで連続して変化する。% 欄は数値を直接入力でき、
+// プリセット(100% / 150%)ボタンも備える。
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 4.0;
+const ZOOM_STEP = 0.05;
+
+function ZoomRow({
+  zoom,
+  setZoom,
+}: {
+  zoom: number;
+  setZoom: React.Dispatch<React.SetStateAction<number>>;
+}) {
+  const dec = useRepeatPress(() => setZoom((z) => Math.max(ZOOM_MIN, +(z - ZOOM_STEP).toFixed(2))));
+  const inc = useRepeatPress(() => setZoom((z) => Math.min(ZOOM_MAX, +(z + ZOOM_STEP).toFixed(2))));
+  return (
+    <div style={s.zoomRow}>
+      <button type="button" style={{ ...s.zBtn, ...repeatPressStyle }} {...dec}>
+        −
+      </button>
+      <span style={{ display: "flex", alignItems: "center", gap: 2 }}>
+        <NumInput
+          value={Math.round(zoom * 100)}
+          min={ZOOM_MIN * 100}
+          max={ZOOM_MAX * 100}
+          step={5}
+          onChange={(pct) => setZoom(+(pct / 100).toFixed(2))}
+          aria-label="zoom"
+          style={s.zInput}
+        />
+        <span style={{ fontSize: FS.small }}>%</span>
+      </span>
+      <button type="button" style={{ ...s.zBtn, ...repeatPressStyle }} {...inc}>
+        ＋
+      </button>
+      <button type="button" style={s.zBtnSm} onClick={() => setZoom(1.0)}>
+        100%
+      </button>
+      <button type="button" style={s.zBtnSm} onClick={() => setZoom(1.5)}>
+        150%
+      </button>
+    </div>
+  );
+}
 
 const s: Record<string, React.CSSProperties> = {
   root: {
@@ -2395,7 +2395,19 @@ const s: Record<string, React.CSSProperties> = {
     background: "var(--c-bgSub)",
     color: "var(--c-text)",
   },
-  zVal: { fontSize: FS.small, minWidth: 40, textAlign: "center" },
+  zInput: {
+    width: 44,
+    height: 24,
+    padding: "0 4px",
+    boxSizing: "border-box",
+    textAlign: "right",
+    fontSize: FS.small,
+    fontFamily: F,
+    borderRadius: 4,
+    border: "1px solid var(--c-border)",
+    background: "var(--c-bgSub)",
+    color: "var(--c-text)",
+  },
   footer: {
     display: "flex",
     justifyContent: "flex-end",

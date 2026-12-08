@@ -7,11 +7,12 @@
 // アプリ全体の表示サイズを調整するコントロール。
 // ThemeSwitcher / A11yControls の隣に配置することを想定。
 //
-// クリックでポップオーバーを開き、スライダー・[−]/[＋]・リセットで
-// 80%〜200% を 5% 刻みで調整する。値は localStorage に永続化され、
+// クリックでポップオーバーを開き、スライダー・[−]/[＋]・数値入力・リセットで
+// 80%〜200% を 5% 刻みで調整する。[−]/[＋] は長押しで連続して変化する。値は localStorage に永続化され、
 // #root 要素の zoom として即時反映される（レイアウト比率は維持）。
 
 import { useCallback, useRef, useState } from "react";
+import { repeatPressStyle, useRepeatPress } from "../hooks/useRepeatPress";
 import { useI18n } from "../lib/i18n";
 import { F } from "../lib/theme";
 import { FS } from "../lib/typography";
@@ -23,6 +24,7 @@ import {
   UI_SCALE_STEP,
 } from "../lib/uiScale";
 import { FloatingMenu } from "./FloatingMenu";
+import { NumInput } from "./NumInput";
 
 interface Props {
   scale: number; // 現在の表示倍率(%)
@@ -32,11 +34,17 @@ interface Props {
 export function FontScaleControl({ scale, onChange }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  // 5% 刻みへ丸めた結果が現在値と同じだと scale が変わらず、入力欄の表示が
+  // 丸め前の値(例: 103)のまま残るため、key を更新して入力欄を作り直し表示を戻す。
+  const [inputKey, setInputKey] = useState(0);
   const anchorRef = useRef<HTMLButtonElement>(null);
 
   const setClamped = useCallback((pct: number) => onChange(clampUiScale(pct)), [onChange]);
-  const dec = useCallback(() => setClamped(scale - UI_SCALE_STEP), [scale, setClamped]);
-  const inc = useCallback(() => setClamped(scale + UI_SCALE_STEP), [scale, setClamped]);
+  // 長押しで連続実行されるため、押している間に変わる最新の scale を参照する。
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+  const decPress = useRepeatPress(() => setClamped(scaleRef.current - UI_SCALE_STEP));
+  const incPress = useRepeatPress(() => setClamped(scaleRef.current + UI_SCALE_STEP));
   const reset = useCallback(() => setClamped(UI_SCALE_DEFAULT), [setClamped]);
 
   const btnStyle: React.CSSProperties = {
@@ -69,6 +77,7 @@ export function FontScaleControl({ scale, onChange }: Props) {
     fontSize: FS.subtitle,
     lineHeight: 1,
     flexShrink: 0,
+    ...repeatPressStyle,
   };
 
   return (
@@ -105,7 +114,7 @@ export function FontScaleControl({ scale, onChange }: Props) {
             <button
               type="button"
               style={stepBtn}
-              onClick={dec}
+              {...decPress}
               disabled={scale <= UI_SCALE_MIN}
               aria-label={t("fontscale.decrease")}
               title={t("fontscale.decrease")}
@@ -126,7 +135,7 @@ export function FontScaleControl({ scale, onChange }: Props) {
             <button
               type="button"
               style={stepBtn}
-              onClick={inc}
+              {...incPress}
               disabled={scale >= UI_SCALE_MAX}
               aria-label={t("fontscale.increase")}
               title={t("fontscale.increase")}
@@ -143,15 +152,41 @@ export function FontScaleControl({ scale, onChange }: Props) {
               marginTop: 10,
             }}
           >
-            <span
-              style={{
-                fontSize: FS.subtitle,
-                fontWeight: 700,
-                color: "var(--c-accent)",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              {scale}%
+            <span style={{ display: "flex", alignItems: "center", gap: 2 }}>
+              <NumInput
+                key={inputKey}
+                value={scale}
+                min={UI_SCALE_MIN}
+                max={UI_SCALE_MAX}
+                step={UI_SCALE_STEP}
+                onChange={(v) => {
+                  if (clampUiScale(v) === scale && v !== scale) setInputKey((k) => k + 1);
+                  setClamped(v);
+                }}
+                aria-label={t("fontscale.label")}
+                style={{
+                  width: 52,
+                  padding: "2px 4px",
+                  background: "var(--c-bg)",
+                  border: "1px solid var(--c-borderHi)",
+                  borderRadius: 6,
+                  color: "var(--c-accent)",
+                  fontFamily: F,
+                  fontSize: FS.subtitle,
+                  fontWeight: 700,
+                  fontVariantNumeric: "tabular-nums",
+                  textAlign: "right",
+                }}
+              />
+              <span
+                style={{
+                  fontSize: FS.subtitle,
+                  fontWeight: 700,
+                  color: "var(--c-accent)",
+                }}
+              >
+                %
+              </span>
             </span>
             <button
               type="button"
