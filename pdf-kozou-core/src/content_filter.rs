@@ -289,6 +289,9 @@ impl Covers {
     }
 }
 
+/// 描画ごとの範囲指定 ((ストリームの識別子, 描画の通し番号) → ユーザー空間の四角形の一覧)
+type ClipMap = std::collections::HashMap<(StreamKey, usize), Vec<[u64; 8]>>;
+
 /// 1 本のストリームを加工するときの、塗り命令の通し番号の数え方と、残す命令の指定
 struct OpCtx<'a> {
     /// (残す命令の集合, このストリームの識別子)。None なら何も残さない
@@ -300,7 +303,7 @@ struct OpCtx<'a> {
     /// 次の `Do` 命令の通し番号
     do_ord: usize,
     /// 描画を範囲に絞る指定 (`Covers::draw_clips`)
-    clips: Option<&'a std::collections::HashMap<(StreamKey, usize), Vec<[u64; 8]>>>,
+    clips: Option<&'a ClipMap>,
     /// 字形クリップ (`Covers::glyph_ops` / `glyph_dos`) と、このストリームの識別子
     glyph: Option<(&'a Covers, StreamKey)>,
     /// 直前に数えた塗り命令・`Do` 命令の字形クリップ (`take_glyph_*` で取り出す)
@@ -2368,7 +2371,7 @@ mod tests {
         let (out, stats) = remove_text_bytes(&buf).unwrap();
         assert_eq!(stats.removed_ops, 2);
         let d2 = Document::load_mem(&out).unwrap();
-        for (_, o) in d2.objects.iter() {
+        for o in d2.objects.values() {
             if let Object::Stream(s) = o {
                 let c = s
                     .decompressed_content()
@@ -2920,7 +2923,7 @@ mod tests {
         assert_eq!(stats.removed_images, 1); // Form 内の Im1
         let d2 = Document::load_mem(&out).unwrap();
         let mut saw_pattern = false;
-        for (_, o) in d2.objects.iter() {
+        for o in d2.objects.values() {
             if let Object::Stream(st) = o {
                 let c = st
                     .decompressed_content()

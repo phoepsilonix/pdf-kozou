@@ -148,7 +148,7 @@ pub async fn run_gs_optimize(
             "-dAutoRotatePages=/None",
             "-dNOPAUSE",
             "-dBATCH",
-            &format!("-sOutputFile={}", &normalize_tmp),
+            &format!("-sOutputFile={}", normalize_tmp),
             &input,
         ]);
         normalize_cmd
@@ -188,7 +188,7 @@ pub async fn run_gs_optimize(
         "-dAutoRotatePages=/None",
         "-dNOPAUSE",
         "-dBATCH",
-        &format!("-sOutputFile={}", &output),
+        &format!("-sOutputFile={}", output),
         &normalize_tmp,
     ]);
 

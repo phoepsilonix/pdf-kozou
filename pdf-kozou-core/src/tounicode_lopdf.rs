@@ -41,7 +41,7 @@ impl UniMap {
         if self.single_byte && code == 0x20 {
             return " ".to_string();
         }
-        if self.simple && code < 0x80 && code >= 0x20 {
+        if self.simple && (0x20..0x80).contains(&code) {
             return char::from_u32(code).map(String::from).unwrap_or_default();
         }
         "\u{FFFD}".to_string()

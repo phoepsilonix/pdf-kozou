@@ -1138,17 +1138,6 @@ fn parse_ranges(s: &str) -> anyhow::Result<Vec<[i32; 2]>> {
         .collect()
 }
 
-// ── render 全ページ出力ヘルパー ───────────────────────────────────────────────
-
-/// --name-prefix と --page-start からファイル名ベースと開始番号を決定する。
-///
-/// ルール:
-///   1. --page-start が明示されていればそれを使う。
-///   2. --name-prefix の末尾が数字なら、その数字を開始番号として分離し
-///      プレフィックスはその手前の文字列とする。
-///      例: "page-100" → base="page-", start=100
-///   3. どちらも無い場合は start=1。
-///   4. --name-prefix 自体が省略された場合は入力ファイルのステム + "_p" を使う。
 // ── render ヘルパー ───────────────────────────────────────────────────────────
 // resolve_name_prefix_and_start / digit_width / render_to_dir は
 // pdf_kozou_core::api へ移動した(export_images から直接リンクして

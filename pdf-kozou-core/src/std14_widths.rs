@@ -137,96 +137,6 @@ pub(crate) fn lookup(
     Some(Std14Font { widths, asc, desc })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn classifies_standard_names_and_aliases() {
-        assert_eq!(
-            classify("Helvetica"),
-            Some((Family::Helvetica, false, false))
-        );
-        assert_eq!(
-            classify("Helvetica-BoldOblique"),
-            Some((Family::Helvetica, true, true))
-        );
-        assert_eq!(
-            classify("ABCDEF+Arial,Bold"),
-            Some((Family::Helvetica, true, false))
-        );
-        assert_eq!(
-            classify("Arial-ItalicMT"),
-            Some((Family::Helvetica, false, true))
-        );
-        assert_eq!(
-            classify("TimesNewRomanPS-BoldMT"),
-            Some((Family::Times, true, false))
-        );
-        assert_eq!(classify("Times-Roman"), Some((Family::Times, false, false)));
-        assert_eq!(
-            classify("CourierNewPSMT"),
-            Some((Family::Courier, false, false))
-        );
-        assert_eq!(classify("Symbol"), Some((Family::Symbol, false, false)));
-        assert_eq!(classify("ZapfDingbats"), Some((Family::Zapf, false, false)));
-        assert_eq!(classify("IPAGothic"), None);
-        assert_eq!(classify("MSGothic"), None);
-    }
-
-    #[test]
-    fn helvetica_widths_match_the_afm() {
-        let f = lookup("Helvetica", Some("WinAnsiEncoding"), false, &[]).unwrap();
-        assert_eq!(f.widths[b' ' as usize], 278.0);
-        assert_eq!(f.widths[b'A' as usize], 667.0);
-        assert_eq!(f.widths[b'i' as usize], 222.0);
-        assert_eq!(f.widths[0x80], 556.0); // Euro
-        assert_eq!(f.widths[0], 0.0);
-        let b = lookup("Helvetica-Bold", None, false, &[]).unwrap();
-        assert_eq!(b.widths[b'A' as usize], 722.0);
-        // Oblique は直立体と同じ幅
-        let o = lookup("Helvetica-Oblique", None, false, &[]).unwrap();
-        assert_eq!(
-            o.widths,
-            lookup("Helvetica", None, false, &[]).unwrap().widths
-        );
-    }
-
-    #[test]
-    fn times_courier_and_symbol() {
-        let t = lookup("Times-Roman", None, false, &[]).unwrap();
-        assert_eq!(t.widths[b'A' as usize], 722.0);
-        assert_eq!(t.widths[b'a' as usize], 444.0);
-        let c = lookup("Courier", None, false, &[]).unwrap();
-        assert!(c.widths[0x20..0x7F].iter().all(|&w| w == 600.0));
-        assert_eq!(c.widths[0], 0.0);
-        let s = lookup("Symbol", None, false, &[]).unwrap();
-        assert_eq!(s.widths[b'a' as usize], 631.0); // alpha
-    }
-
-    #[test]
-    fn encoding_selection_and_differences() {
-        // Standard では 0x27 が quoteright (278)、WinAnsi では quotesingle (191)
-        let std = lookup("Helvetica", None, false, &[]).unwrap();
-        let win = lookup("Helvetica", Some("WinAnsiEncoding"), false, &[]).unwrap();
-        assert_eq!(std.widths[0x27], 222.0);
-        assert_eq!(win.widths[0x27], 191.0);
-        // TrueType で Encoding が無いときは WinAnsi 相当
-        let tt = lookup("Arial", None, true, &[]).unwrap();
-        assert_eq!(tt.widths[0x27], 191.0);
-        // Differences: コード 1 に "A"、コード 65 に "space"
-        let d = lookup(
-            "Helvetica",
-            None,
-            false,
-            &[(1, "A".into()), (65, "space".into())],
-        )
-        .unwrap();
-        assert_eq!(d.widths[1], 667.0);
-        assert_eq!(d.widths[65], 278.0);
-    }
-}
-
 // ── 以下は機械的に書き出したデータ ────────────────────────────────────────
 
 static STANDARD_ENC: [&str; 256] = [
@@ -3076,3 +2986,93 @@ static ZAPF: [(&str, u16); 202] = [
     ("a99", 668),
     ("space", 278),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_standard_names_and_aliases() {
+        assert_eq!(
+            classify("Helvetica"),
+            Some((Family::Helvetica, false, false))
+        );
+        assert_eq!(
+            classify("Helvetica-BoldOblique"),
+            Some((Family::Helvetica, true, true))
+        );
+        assert_eq!(
+            classify("ABCDEF+Arial,Bold"),
+            Some((Family::Helvetica, true, false))
+        );
+        assert_eq!(
+            classify("Arial-ItalicMT"),
+            Some((Family::Helvetica, false, true))
+        );
+        assert_eq!(
+            classify("TimesNewRomanPS-BoldMT"),
+            Some((Family::Times, true, false))
+        );
+        assert_eq!(classify("Times-Roman"), Some((Family::Times, false, false)));
+        assert_eq!(
+            classify("CourierNewPSMT"),
+            Some((Family::Courier, false, false))
+        );
+        assert_eq!(classify("Symbol"), Some((Family::Symbol, false, false)));
+        assert_eq!(classify("ZapfDingbats"), Some((Family::Zapf, false, false)));
+        assert_eq!(classify("IPAGothic"), None);
+        assert_eq!(classify("MSGothic"), None);
+    }
+
+    #[test]
+    fn helvetica_widths_match_the_afm() {
+        let f = lookup("Helvetica", Some("WinAnsiEncoding"), false, &[]).unwrap();
+        assert_eq!(f.widths[b' ' as usize], 278.0);
+        assert_eq!(f.widths[b'A' as usize], 667.0);
+        assert_eq!(f.widths[b'i' as usize], 222.0);
+        assert_eq!(f.widths[0x80], 556.0); // Euro
+        assert_eq!(f.widths[0], 0.0);
+        let b = lookup("Helvetica-Bold", None, false, &[]).unwrap();
+        assert_eq!(b.widths[b'A' as usize], 722.0);
+        // Oblique は直立体と同じ幅
+        let o = lookup("Helvetica-Oblique", None, false, &[]).unwrap();
+        assert_eq!(
+            o.widths,
+            lookup("Helvetica", None, false, &[]).unwrap().widths
+        );
+    }
+
+    #[test]
+    fn times_courier_and_symbol() {
+        let t = lookup("Times-Roman", None, false, &[]).unwrap();
+        assert_eq!(t.widths[b'A' as usize], 722.0);
+        assert_eq!(t.widths[b'a' as usize], 444.0);
+        let c = lookup("Courier", None, false, &[]).unwrap();
+        assert!(c.widths[0x20..0x7F].iter().all(|&w| w == 600.0));
+        assert_eq!(c.widths[0], 0.0);
+        let s = lookup("Symbol", None, false, &[]).unwrap();
+        assert_eq!(s.widths[b'a' as usize], 631.0); // alpha
+    }
+
+    #[test]
+    fn encoding_selection_and_differences() {
+        // Standard では 0x27 が quoteright (278)、WinAnsi では quotesingle (191)
+        let std = lookup("Helvetica", None, false, &[]).unwrap();
+        let win = lookup("Helvetica", Some("WinAnsiEncoding"), false, &[]).unwrap();
+        assert_eq!(std.widths[0x27], 222.0);
+        assert_eq!(win.widths[0x27], 191.0);
+        // TrueType で Encoding が無いときは WinAnsi 相当
+        let tt = lookup("Arial", None, true, &[]).unwrap();
+        assert_eq!(tt.widths[0x27], 191.0);
+        // Differences: コード 1 に "A"、コード 65 に "space"
+        let d = lookup(
+            "Helvetica",
+            None,
+            false,
+            &[(1, "A".into()), (65, "space".into())],
+        )
+        .unwrap();
+        assert_eq!(d.widths[1], 667.0);
+        assert_eq!(d.widths[65], 278.0);
+    }
+}

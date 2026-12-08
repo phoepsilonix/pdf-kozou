@@ -109,11 +109,14 @@ struct Vote {
     inconsistent: bool,
 }
 
+/// 取り除く文字: 内容ストリーム → 演算子の番号 → (文字の番号 → (位置調整, 1 文字のバイト数))
+type Removals = BTreeMap<ObjectId, BTreeMap<usize, BTreeMap<usize, (f64, u8)>>>;
+
 /// 解析の結果
 #[derive(Debug, Default)]
 pub(crate) struct Analysis {
     /// 取り除く文字: 内容ストリーム → 演算子の番号 → (文字の番号 → (位置調整, 1 文字のバイト数))
-    removals: BTreeMap<ObjectId, BTreeMap<usize, BTreeMap<usize, (f64, u8)>>>,
+    removals: Removals,
     /// 取り除く文字の数
     pub(crate) removed_glyphs: usize,
     /// 部分的に隠れた文字がある (probe_ratio 以上の割合で、あとから描かれた物に覆われる文字が
@@ -1846,7 +1849,7 @@ fn rewrite_show(op: &Operation, remove: &BTreeMap<usize, (f64, u8)>) -> Option<O
         for ch in s.chunks(cl) {
             if let Some(&(adj, _)) = remove.get(gi) {
                 if !keep.is_empty() {
-                    out.push(Out::Str(std::mem::take(&mut keep), fmt.clone()));
+                    out.push(Out::Str(std::mem::take(&mut keep), fmt));
                 }
                 push_adj(out, adj);
             } else {
@@ -1864,7 +1867,7 @@ fn rewrite_show(op: &Operation, remove: &BTreeMap<usize, (f64, u8)>) -> Option<O
             let Some(Object::String(s, fmt)) = op.operands.last() else {
                 return None;
             };
-            if !handle_str(&mut out, s, fmt.clone(), &mut gi) {
+            if !handle_str(&mut out, s, *fmt, &mut gi) {
                 return None;
             }
         }
@@ -1875,7 +1878,7 @@ fn rewrite_show(op: &Operation, remove: &BTreeMap<usize, (f64, u8)>) -> Option<O
             for e in a {
                 match e {
                     Object::String(s, fmt) => {
-                        if !handle_str(&mut out, s, fmt.clone(), &mut gi) {
+                        if !handle_str(&mut out, s, *fmt, &mut gi) {
                             return None;
                         }
                     }

@@ -201,7 +201,7 @@ pub(crate) fn pdf_with_mock_font(content: &str, cid_set: bool) -> (Document, Obj
     ));
     let mut desc = dictionary! {"Type"=>"FontDescriptor","FontName"=>"MockCid","FontFile2"=>file,
     "Flags"=>4,"FontBBox"=>vec![0.into(),(-200).into(),1000.into(),800.into()],
-    "ItalicAngle"=>0,"Ascent"=>800,"Descent"=>(-200),"CapHeight"=>700,"StemV"=>80};
+    "ItalicAngle"=>0,"Ascent"=>800,"Descent"=>-200,"CapHeight"=>700,"StemV"=>80};
     if cid_set {
         let all = doc.add_object(Stream::new(Dictionary::new(), vec![0xFF; 8]));
         desc.set("CIDSet", all);

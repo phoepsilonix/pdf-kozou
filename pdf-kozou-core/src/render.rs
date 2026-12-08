@@ -2159,6 +2159,32 @@ trait Pipe: Sized {
 }
 impl<T> Pipe for T {}
 
+/// 出力 PDF 内の JPEG 画像を可逆最適化する後処理 (feature "jpeg-optimize" が無ければ何もしない)。
+/// 失敗しても出力自体は有効なので、ログだけ出して続行する。
+pub(crate) fn optimize_output_pdf_jpegs(path: &str) {
+    #[cfg(feature = "jpeg-optimize")]
+    if let Err(e) = crate::jpeg_optimize::optimize_pdf_images(path) {
+        eprintln!("[jpeg] skipped optimizing images in output PDF: {e}");
+    }
+    #[cfg(not(feature = "jpeg-optimize"))]
+    let _ = path;
+}
+
+/// hayro に未対応の出力 (SVG など) を MuPDF で処理するとき、エンジンが hayro / auto なら
+/// その旨を stderr と GUI (engine-fallback) へ通知する。mupdf 指定は明示的な選択なので通知しない。
+/// `page` は 0 始まり。GUI 側が (ファイル, op, 理由) で 1 件にまとめるので、1 ページずつ
+/// 呼ばれる処理 (面付け解除のセル出力など) でも通知は 1 件になる。
+pub(crate) fn report_mupdf_only(
+    op: &'static str,
+    file: Option<&str>,
+    page: Option<i32>,
+    what: &str,
+) {
+    if Engine::resolve_default() != Engine::MuPdf {
+        crate::engine_notice::report_fallback(op, file, page, &format!("{what} is MuPDF-only"));
+    }
+}
+
 #[cfg(test)]
 mod engine_tests {
     use super::*;
@@ -2193,31 +2219,5 @@ mod engine_tests {
         req.engine = None;
         assert_eq!(Engine::resolve(&req), Engine::Hayro);
         set_default_engine("default").unwrap();
-    }
-}
-
-/// 出力 PDF 内の JPEG 画像を可逆最適化する後処理 (feature "jpeg-optimize" が無ければ何もしない)。
-/// 失敗しても出力自体は有効なので、ログだけ出して続行する。
-pub(crate) fn optimize_output_pdf_jpegs(path: &str) {
-    #[cfg(feature = "jpeg-optimize")]
-    if let Err(e) = crate::jpeg_optimize::optimize_pdf_images(path) {
-        eprintln!("[jpeg] skipped optimizing images in output PDF: {e}");
-    }
-    #[cfg(not(feature = "jpeg-optimize"))]
-    let _ = path;
-}
-
-/// hayro に未対応の出力 (SVG など) を MuPDF で処理するとき、エンジンが hayro / auto なら
-/// その旨を stderr と GUI (engine-fallback) へ通知する。mupdf 指定は明示的な選択なので通知しない。
-/// `page` は 0 始まり。GUI 側が (ファイル, op, 理由) で 1 件にまとめるので、1 ページずつ
-/// 呼ばれる処理 (面付け解除のセル出力など) でも通知は 1 件になる。
-pub(crate) fn report_mupdf_only(
-    op: &'static str,
-    file: Option<&str>,
-    page: Option<i32>,
-    what: &str,
-) {
-    if Engine::resolve_default() != Engine::MuPdf {
-        crate::engine_notice::report_fallback(op, file, page, &format!("{what} is MuPDF-only"));
     }
 }

@@ -360,15 +360,14 @@ pub(crate) fn prune_unused_resources(doc: &mut Document) -> usize {
         let mut bytes: Vec<u8> = Vec::new();
         let mut readable = true;
         for id in doc.get_page_contents(page_id) {
-            match doc.get_object(id) {
-                Ok(Object::Stream(s)) => match content_stream_bytes(s) {
+            if let Ok(Object::Stream(s)) = doc.get_object(id) {
+                match content_stream_bytes(s) {
                     Ok(b) => {
                         bytes.extend(b);
                         bytes.push(b'\n');
                     }
                     Err(_) => readable = false,
-                },
-                _ => {}
+                }
             }
         }
         if !readable {

@@ -1281,7 +1281,7 @@ mod tests {
             },
             (0..400 * 400).map(|i| ((i / 400) % 256) as u8).collect(),
         ));
-        let mut mk = |doc: &mut Document| {
+        let mk = |doc: &mut Document| {
             doc.add_object(Stream::new(
                 dictionary! {
                     "Type" => "XObject", "Subtype" => "Image", "Width" => 400, "Height" => 400,

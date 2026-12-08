@@ -813,7 +813,7 @@ mod tests {
             for x in 0..w {
                 v.push(((x * 7 + y * 3) % 256) as u8);
                 v.push(((x * 2 + y * 11 + (x * y) / 5) % 256) as u8);
-                v.push(((x * 13 ^ y * 5) % 256) as u8);
+                v.push((((x * 13) ^ (y * 5)) % 256) as u8);
             }
         }
         v

@@ -257,7 +257,7 @@ mod tests {
             o => panic!("not an array: {o:?}"),
         }
     }
-    fn dict<'a>(doc: &'a Document, id: ObjectId) -> &'a Dictionary {
+    fn dict(doc: &Document, id: ObjectId) -> &Dictionary {
         match doc.objects.get(&id).unwrap() {
             Object::Dictionary(d) => d,
             o => panic!("not a dictionary: {o:?}"),

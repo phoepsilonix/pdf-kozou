@@ -252,7 +252,7 @@ fn is_dct_image(dict: &lopdf::Dictionary) -> bool {
 ///   - 画像以外は一切変更しない。1 枚も小さくならなければファイルに触れない
 ///   - 書き戻した結果が元のファイルより小さくならなければ破棄する (元のまま)
 ///   - 暗号化 PDF など lopdf で扱えないものは何もしない
-/// 戻り値: (最適化した画像数, 削減バイト数)
+///     戻り値: (最適化した画像数, 削減バイト数)
 pub fn optimize_pdf_images(path: &str) -> Result<(usize, u64), String> {
     use lopdf::{Document, Object};
     if !enabled() {
@@ -264,7 +264,7 @@ pub fn optimize_pdf_images(path: &str) -> Result<(usize, u64), String> {
         return Err("encrypted".into());
     }
     let mut count = 0usize;
-    for (_, obj) in doc.objects.iter_mut() {
+    for obj in doc.objects.values_mut() {
         let Object::Stream(stream) = obj else {
             continue;
         };
@@ -331,7 +331,7 @@ pub fn progressive_pdf_images(
     }
     let mut images = 0usize;
     let mut saved_bytes = 0u64;
-    for (_, obj) in doc.objects.iter_mut() {
+    for obj in doc.objects.values_mut() {
         let Object::Stream(stream) = obj else {
             continue;
         };

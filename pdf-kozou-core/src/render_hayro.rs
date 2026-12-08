@@ -871,7 +871,7 @@ pub fn rasterize_pdf_no_text(
 /// 各シートを 1 枚の画像に合成し、1 PDF ページに埋め込む。PDF の組み立ては lopdf。
 ///  - JPEG: DCT のまま埋め込む (再圧縮なし)
 ///  - PNG : RGB を Flate で可逆圧縮して埋め込む
-/// ページ寸法 (pt) は MuPDF 実装と同じ: cols*cell_w + (cols+1)*gap (gap は px→pt 換算)。
+///    ページ寸法 (pt) は MuPDF 実装と同じ: cols*cell_w + (cols+1)*gap (gap は px→pt 換算)。
 #[allow(clippy::too_many_arguments)]
 pub fn rasterize_imposition_pdf(
     input: &str,
@@ -1091,7 +1091,7 @@ pub fn split_cells_pdf(
     }
     let pdf = load_pdf(input)?;
     let pages = pdf.pages();
-    if pages.len() == 0 {
+    if pages.is_empty() {
         return Err("document has no pages".into());
     }
     let settings = interpreter_settings();
@@ -1646,14 +1646,13 @@ const ZONE_PAD_PX: u32 = 3;
 /// 広げた画素 (`grow_zone_mask`) で決まるので、余白は文字の縁のにじみ 3 画素分だけにする
 const CLIP_ZONE_PAD_PX: u32 = 3;
 
+/// 覆い 1 件の情報: (覆い, 外接矩形 (画素), 描画を絞る範囲 (ストリームのユーザー空間の四角形の
+/// 一覧。空 = 絞らない), 文字層に残す範囲 (zone) の矩形 (画素))
+type CoverEntry = (crate::content_filter::CoverKey, [f64; 4], Vec<[f64; 8]>, Vec<[f64; 4]>);
+
 /// 覆いの集合 (描画を絞る範囲つき)
 fn covers_with_clips(
-    k: &[(
-        crate::content_filter::CoverKey,
-        [f64; 4],
-        Vec<[f64; 8]>,
-        Vec<[f64; 4]>,
-    )],
+    k: &[CoverEntry],
 ) -> crate::content_filter::Covers {
     let mut set = crate::content_filter::Covers::from_keys(k.iter().map(|(key, _, _, _)| *key));
     for (key, _, clip, _) in k {
@@ -1710,7 +1709,7 @@ const GLYPH_NEAR_PAD_PX: f64 = 2.0;
 ///    予測が、元の「文字を除いた描画」と一致するかを画素で確かめる。食い違いがあれば、その画素を
 ///    外接矩形に含む覆いを外して再検証する (食い違いを含む覆いが無ければ、最も早く描かれた覆いを外す)。
 ///    外した覆いが文字を隠していたページは、隠し直しパッチの対象にする。
-/// 判定できない (描画・変換に失敗した、回転ページなど) ページは対象にしない。
+///    判定できない (描画・変換に失敗した、回転ページなど) ページは対象にしない。
 ///
 /// `bake_all` (新方式): 文字層へ残す覆いのうち、文字の字形の形にクリップできるものは、背景へも全て焼き込む
 /// (背景から外さない)。文字層の覆いは字形の形に絞って重ねるので、二重に掛かる画素ができない。覆いを外しても
@@ -1893,7 +1892,7 @@ fn plan_cover_layers(
             }
         }
         // (覆い, 外接矩形 (画素), 描画を絞る範囲 (ストリームのユーザー空間の四角形の一覧。空 = 絞らない))
-        let mut k: Vec<(CoverKey, [f64; 4], Vec<[f64; 8]>, Vec<[f64; 4]>)> = Vec::new();
+        let mut k: Vec<CoverEntry> = Vec::new();
         // 覆いごとの、文字層に残す範囲 (画素座標の矩形)。k と同じ覆いについて、境目を隠す帯に使う
         let mut clip_px: HashMap<CoverKey, Vec<[f64; 4]>> = HashMap::new();
         // 覆いごとの、不透明な画素 (背景へ焼き込む候補。画像の覆いだけ)
@@ -2143,7 +2142,7 @@ fn plan_cover_layers(
                     .map(|(key, r, _, _)| (count_in_rect(&err, tw, th, *r), *key))
                     .filter(|(n, _)| *n >= LAYER_ERR_PER_COVER)
                     .collect();
-                top.sort_by(|a, b| b.0.cmp(&a.0));
+                top.sort_by_key(|a| std::cmp::Reverse(a.0));
                 let max_hit = top.first().map_or(0, |t| t.0);
                 {
                     let list: Vec<String> = top

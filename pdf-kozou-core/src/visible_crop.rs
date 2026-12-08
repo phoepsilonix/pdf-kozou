@@ -2207,7 +2207,7 @@ mod tests {
         );
         assert_eq!(st.images_cropped, 1);
         let (w, h) = image_wh(&b.doc, b.image);
-        assert!(w >= 17 && w < 800, "strip width kept: {w}");
+        assert!((17..800).contains(&w), "strip width kept: {w}");
         assert!(h > 1, "strip height kept: {h}");
         // SMask も同じ窓で切り出され、本体と同じ寸法になる。
         let d = &b.doc.get_object(b.image).unwrap().as_stream().unwrap().dict;
