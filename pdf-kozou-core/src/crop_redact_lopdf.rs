@@ -679,10 +679,10 @@ impl<'a> Walker<'a> {
         // 同じ名前の XObject を何回呼んでいるか (複数回なら、Form の中へは入らない)
         let mut do_count: HashMap<Vec<u8>, usize> = HashMap::new();
         for o in &ops {
-            if o.operator == "Do" {
-                if let Some(n) = o.operands.first().and_then(|x| x.as_name().ok()) {
-                    *do_count.entry(n.to_vec()).or_insert(0) += 1;
-                }
+            if o.operator == "Do"
+                && let Some(n) = o.operands.first().and_then(|x| x.as_name().ok())
+            {
+                *do_count.entry(n.to_vec()).or_insert(0) += 1;
             }
         }
 
@@ -1018,35 +1018,35 @@ impl<'a> Walker<'a> {
         // リソースを使う Form (自前の /Resources が無いもの) が残っていると、
         // その中でどの名前が使われるか分からないので、外さない (向け直しだけする)。
         let mut resources = None;
-        if let (Some(res), Some(xo)) = (res, xobjs) {
-            if counts.xobjects > 0 || !replaced.is_empty() {
-                let used: HashSet<Vec<u8>> = out
-                    .iter()
-                    .filter(|o| o.operator == "Do")
-                    .filter_map(|o| o.operands.first().and_then(|x| x.as_name().ok()))
-                    .map(<[u8]>::to_vec)
-                    .collect();
-                let needs_page_resources = used.iter().any(|n| {
-                    xo.get(n)
-                        .ok()
-                        .and_then(|o| load_xobject(doc, o))
-                        .is_some_and(|i| matches!(i.kind, XKind::Form { .. }) && !i.own_resources)
-                });
-                let drop_unused = counts.xobjects > 0 && !needs_page_resources;
-                let mut nx = Dictionary::new();
-                for (k, v) in xo.iter() {
-                    if drop_unused && !used.contains(k) {
-                        continue;
-                    }
-                    match replaced.get(k) {
-                        Some(id) => nx.set(k.clone(), Object::Reference(*id)),
-                        None => nx.set(k.clone(), v.clone()),
-                    }
+        if let (Some(res), Some(xo)) = (res, xobjs)
+            && (counts.xobjects > 0 || !replaced.is_empty())
+        {
+            let used: HashSet<Vec<u8>> = out
+                .iter()
+                .filter(|o| o.operator == "Do")
+                .filter_map(|o| o.operands.first().and_then(|x| x.as_name().ok()))
+                .map(<[u8]>::to_vec)
+                .collect();
+            let needs_page_resources = used.iter().any(|n| {
+                xo.get(n)
+                    .ok()
+                    .and_then(|o| load_xobject(doc, o))
+                    .is_some_and(|i| matches!(i.kind, XKind::Form { .. }) && !i.own_resources)
+            });
+            let drop_unused = counts.xobjects > 0 && !needs_page_resources;
+            let mut nx = Dictionary::new();
+            for (k, v) in xo.iter() {
+                if drop_unused && !used.contains(k) {
+                    continue;
                 }
-                let mut new_res = res.clone();
-                new_res.set("XObject", Object::Dictionary(nx));
-                resources = Some(new_res);
+                match replaced.get(k) {
+                    Some(id) => nx.set(k.clone(), Object::Reference(*id)),
+                    None => nx.set(k.clone(), v.clone()),
+                }
             }
+            let mut new_res = res.clone();
+            new_res.set("XObject", Object::Dictionary(nx));
+            resources = Some(new_res);
         }
 
         let content = crate::content_filter::encode_content_eol_safe(&Content { operations: out })

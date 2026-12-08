@@ -1108,15 +1108,13 @@ impl<'a> Walker<'a> {
                 "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" => {
                     let fill = matches!(name, "f" | "F" | "f*" | "B" | "B*" | "b" | "b*");
                     if let Some(bb) = path.bbox.filter(|_| path.started) {
-                        if fill {
-                            if let Some(r) = st.clip.map_or(Some(bb), |c| intersect(&bb, &c)) {
-                                let thick = (r.x1 - r.x0).min(r.y1 - r.y0);
-                                let shape_ok = path.is_exact_rect() && st.can_cover_opaque_shape();
-                                let probe_ok =
-                                    st.ca >= PROBE_MIN_ALPHA && thick >= PROBE_MIN_THICKNESS;
-                                let rgb = if st.fill_pattern { None } else { st.fill_rgb };
-                                self.push_fill_cover(&st, bb, r, shape_ok, probe_ok, rgb)?;
-                            }
+                        if fill && let Some(r) = st.clip.map_or(Some(bb), |c| intersect(&bb, &c)) {
+                            let thick = (r.x1 - r.x0).min(r.y1 - r.y0);
+                            let shape_ok = path.is_exact_rect() && st.can_cover_opaque_shape();
+                            let probe_ok =
+                                st.ca >= PROBE_MIN_ALPHA && thick >= PROBE_MIN_THICKNESS;
+                            let rgb = if st.fill_pattern { None } else { st.fill_rgb };
+                            self.push_fill_cover(&st, bb, r, shape_ok, probe_ok, rgb)?;
                         }
                         // クリップは、塗りのあとに効く
                         if path.clip {

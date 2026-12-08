@@ -118,10 +118,10 @@ fn rewrite_cid_set(doc: &mut Document, cid_font: ObjectId, cids: &BTreeSet<u16>)
         }
         Some(Object::Dictionary(d)) if has_cid_set(&d) => {
             let new = doc.add_object(Stream::new(Dictionary::new(), bitmap));
-            if let Ok(Object::Dictionary(cf)) = doc.get_object_mut(cid_font) {
-                if let Ok(Object::Dictionary(d)) = cf.get_mut(b"FontDescriptor") {
-                    d.set("CIDSet", Object::Reference(new));
-                }
+            if let Ok(Object::Dictionary(cf)) = doc.get_object_mut(cid_font)
+                && let Ok(Object::Dictionary(d)) = cf.get_mut(b"FontDescriptor")
+            {
+                d.set("CIDSet", Object::Reference(new));
             }
         }
         _ => {}

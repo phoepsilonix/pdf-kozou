@@ -117,10 +117,8 @@ pub(crate) fn extract_pages(
             continue;
         };
         let mut obj = orig.clone();
-        if ctx.selected.contains(&id) {
-            if let Object::Dictionary(d) = &mut obj {
-                d.remove(b"Parent");
-            }
+        if ctx.selected.contains(&id) && let Object::Dictionary(d) = &mut obj {
+            d.remove(b"Parent");
         }
         ctx.visit(&mut obj, &mut stack);
         dst.objects.insert(id, obj);
@@ -195,10 +193,10 @@ fn drop_dead_link_annots(dst: &mut lopdf::Document, pages: &[lopdf::ObjectId]) {
                     Ok(other) => Some(other),
                     Err(_) => None,
                 };
-                if let Some(Object::Dictionary(act)) = action {
-                    if act.get(b"D").map(dead_dest).unwrap_or(false) {
-                        return false;
-                    }
+                if let Some(Object::Dictionary(act)) = action
+                    && act.get(b"D").map(dead_dest).unwrap_or(false)
+                {
+                    return false;
                 }
                 true
             })

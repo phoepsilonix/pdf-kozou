@@ -160,10 +160,8 @@ fn resolve_resources(doc: &Document, obj_id: ObjectId) -> Option<Dictionary> {
     let mut current = obj_id;
     loop {
         let dict = doc.get_object(current).ok()?.as_dict().ok()?;
-        if let Ok(res) = dict.get(b"Resources") {
-            if let Some(res_dict) = resolve_dict(doc, res) {
-                return Some(res_dict);
-            }
+        if let Ok(res) = dict.get(b"Resources") && let Some(res_dict) = resolve_dict(doc, res) {
+            return Some(res_dict);
         }
         match dict.get(b"Parent") {
             Ok(Object::Reference(p)) => current = *p,
@@ -275,15 +273,14 @@ fn collect_xobjects_into(
         if !out.insert(*id) {
             continue;
         }
-        if let Ok(Object::Stream(s)) = doc.get_object(*id) {
-            if let Some(res) = s
+        if let Ok(Object::Stream(s)) = doc.get_object(*id)
+            && let Some(res) = s
                 .dict
                 .get(b"Resources")
                 .ok()
                 .and_then(|o| resolve_dict(doc, o))
-            {
-                collect_xobjects_into(doc, &res, out, depth + 1);
-            }
+        {
+            collect_xobjects_into(doc, &res, out, depth + 1);
         }
     }
 }
@@ -1373,12 +1370,11 @@ mod tests {
         if let Some(Object::Stream(s)) = doc.objects.get_mut(&cid) {
             s.set_plain_content(b"q 100 0 0 100 10 10 cm /Im0 Do Q\n/Fm Do\n".to_vec());
         }
-        if let Ok(Object::Dictionary(p)) = doc.get_object_mut(page) {
-            if let Ok(Object::Dictionary(res)) = p.get_mut(b"Resources") {
-                if let Ok(Object::Dictionary(xo)) = res.get_mut(b"XObject") {
-                    xo.set("Fm", Object::Reference(form));
-                }
-            }
+        if let Ok(Object::Dictionary(p)) = doc.get_object_mut(page)
+            && let Ok(Object::Dictionary(res)) = p.get_mut(b"Resources")
+            && let Ok(Object::Dictionary(xo)) = res.get_mut(b"XObject")
+        {
+            xo.set("Fm", Object::Reference(form));
         }
         doc.save(&i).unwrap();
         // クロップも有効にしても、同じ画像を二重に数えない (クロップ側・縮小側の和集合)
@@ -1447,12 +1443,11 @@ mod tests {
             if let Some(Object::Stream(s)) = doc.objects.get_mut(&cid) {
                 s.set_plain_content(b"q 100 0 0 100 10 10 cm /Im0 Do Q\n/Fm Do\n".to_vec());
             }
-            if let Ok(Object::Dictionary(p)) = doc.get_object_mut(page) {
-                if let Ok(Object::Dictionary(res)) = p.get_mut(b"Resources") {
-                    if let Ok(Object::Dictionary(xo)) = res.get_mut(b"XObject") {
-                        xo.set("Fm", Object::Reference(form));
-                    }
-                }
+            if let Ok(Object::Dictionary(p)) = doc.get_object_mut(page)
+                && let Ok(Object::Dictionary(res)) = p.get_mut(b"Resources")
+                && let Ok(Object::Dictionary(xo)) = res.get_mut(b"XObject")
+            {
+                xo.set("Fm", Object::Reference(form));
             }
             doc.save(&i).unwrap();
             for crop in [false, true] {

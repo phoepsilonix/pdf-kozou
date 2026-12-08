@@ -918,12 +918,11 @@ mod tests {
         );
         // ページのリソースから参照する (参照されないフォントは、先に取り除かれる)
         let page = *doc.get_pages().get(&1).unwrap();
-        if let Ok(Object::Dictionary(p)) = doc.get_object_mut(page) {
-            if let Ok(Object::Dictionary(res)) = p.get_mut(b"Resources") {
-                if let Ok(Object::Dictionary(fonts)) = res.get_mut(b"Font") {
-                    fonts.set("F2", Object::Reference(cff));
-                }
-            }
+        if let Ok(Object::Dictionary(p)) = doc.get_object_mut(page)
+            && let Ok(Object::Dictionary(res)) = p.get_mut(b"Resources")
+            && let Ok(Object::Dictionary(fonts)) = res.get_mut(b"Font")
+        {
+            fonts.set("F2", Object::Reference(cff));
         }
         doc.save(&src).unwrap();
 

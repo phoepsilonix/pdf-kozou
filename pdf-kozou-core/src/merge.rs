@@ -114,12 +114,11 @@ pub(crate) fn flatten_inherited_attrs(doc: &mut lopdf::Document, page_ids: &[lop
     for &pid in page_ids {
         for key in [&b"Resources"[..], b"MediaBox", b"CropBox", b"Rotate"] {
             let has = doc.get_dictionary(pid).map(|d| d.has(key)).unwrap_or(false);
-            if !has {
-                if let Some(v) = inherited_attr(doc, pid, key) {
-                    if let Ok(Object::Dictionary(d)) = doc.get_object_mut(pid) {
-                        d.set(key.to_vec(), v);
-                    }
-                }
+            if !has
+                && let Some(v) = inherited_attr(doc, pid, key)
+                && let Ok(Object::Dictionary(d)) = doc.get_object_mut(pid)
+            {
+                d.set(key.to_vec(), v);
             }
         }
     }

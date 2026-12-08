@@ -490,20 +490,16 @@ fn lp_fonts_from_resources(
     if let Some(xd) = res.get(b"XObject").ok().and_then(|o| lp_dict(doc, o)) {
         for (_, v) in xd.iter() {
             // Form XObject が自分自身を参照していても無限再帰しないようにする
-            if let Object::Reference(id) = v {
-                if !visited.insert(*id) {
-                    continue;
-                }
+            if let Object::Reference(id) = v && !visited.insert(*id) {
+                continue;
             }
             let Some(xo) = lp_dict(doc, v) else { continue };
             let is_form = matches!(
                 xo.get(b"Subtype").ok().and_then(|o| lp_resolve(doc, o)),
                 Some(Object::Name(n)) if n == b"Form"
             );
-            if is_form {
-                if let Ok(inner) = xo.get(b"Resources") {
-                    lp_fonts_from_resources(doc, inner, page_1based, font_map, visited);
-                }
+            if is_form && let Ok(inner) = xo.get(b"Resources") {
+                lp_fonts_from_resources(doc, inner, page_1based, font_map, visited);
             }
         }
     }

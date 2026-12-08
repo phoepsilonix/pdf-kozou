@@ -385,17 +385,14 @@ impl Collector<'_> {
                 }
                 "gs" => {
                     // ExtGState の /Font は、Tf を経由せずフォントを選ぶ
-                    if let Some(Object::Name(n)) = args.first() {
-                        if let Some((_, d, _)) = lookup(self.doc, resources, b"ExtGState", n) {
-                            if let Ok(Object::Array(a)) = d.get(b"Font") {
-                                if let Some(Object::Reference(fid)) = a.first() {
-                                    if let Some(fd) = dict_of(self.doc, &Object::Reference(*fid)) {
-                                        let c = self.classify(Some(*fid), &fd);
-                                        self.mark_unsafe(c, "selected by an ExtGState /Font");
-                                    }
-                                }
-                            }
-                        }
+                    if let Some(Object::Name(n)) = args.first()
+                        && let Some((_, d, _)) = lookup(self.doc, resources, b"ExtGState", n)
+                        && let Ok(Object::Array(a)) = d.get(b"Font")
+                        && let Some(Object::Reference(fid)) = a.first()
+                        && let Some(fd) = dict_of(self.doc, &Object::Reference(*fid))
+                    {
+                        let c = self.classify(Some(*fid), &fd);
+                        self.mark_unsafe(c, "selected by an ExtGState /Font");
                     }
                 }
                 "Do" => {
@@ -498,20 +495,18 @@ pub(crate) fn analyze_fonts(doc: &Document) -> FontAnalysis {
 
     // Type3 の文字定義がフォントを使う
     for o in doc.objects.values() {
-        if let Object::Dictionary(d) = o {
-            if name_of(d, b"Subtype") == Some(b"Type3") {
-                let procs = d.get(b"CharProcs").ok().and_then(|p| dict_of(doc, p));
-                for (_, v) in procs.iter().flat_map(|p| p.iter()) {
-                    if let Ok((_, Object::Stream(s))) = doc.dereference(v) {
-                        let mut uses_font = false;
-                        let ok = content_stream_bytes(s)
-                            .and_then(|b| {
-                                for_each_operation(&b, |op| uses_font |= op.operator == "Tf")
-                            })
-                            .is_ok();
-                        if !ok || uses_font {
-                            c.give_up = Some("a Type3 glyph description uses a font".into());
-                        }
+        if let Object::Dictionary(d) = o && name_of(d, b"Subtype") == Some(b"Type3") {
+            let procs = d.get(b"CharProcs").ok().and_then(|p| dict_of(doc, p));
+            for (_, v) in procs.iter().flat_map(|p| p.iter()) {
+                if let Ok((_, Object::Stream(s))) = doc.dereference(v) {
+                    let mut uses_font = false;
+                    let ok = content_stream_bytes(s)
+                        .and_then(|b| {
+                            for_each_operation(&b, |op| uses_font |= op.operator == "Tf")
+                        })
+                        .is_ok();
+                    if !ok || uses_font {
+                        c.give_up = Some("a Type3 glyph description uses a font".into());
                     }
                 }
             }

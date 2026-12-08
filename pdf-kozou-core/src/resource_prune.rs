@@ -185,10 +185,10 @@ fn scan(
     }
     // パターン: /Resources を持たないタイリングパターンは、呼び出し側のリソースを引き継ぐ
     for name in &local.pattern {
-        if let Some((_, d, true)) = lookup(doc, resources, b"Pattern", name) {
-            if !d.has(b"Resources") {
-                used.unprunable = true;
-            }
+        if let Some((_, d, true)) = lookup(doc, resources, b"Pattern", name)
+            && !d.has(b"Resources")
+        {
+            used.unprunable = true;
         }
     }
     // ExtGState: /Resources を持たない SMask グループも同様
@@ -199,12 +199,11 @@ fn scan(
                 .ok()
                 .and_then(|m| dict_of(doc, m))
                 .and_then(|m| m.get(b"G").ok().cloned());
-            if let Some(g) = group {
-                if let Ok((_, Object::Stream(gs))) = doc.dereference(&g) {
-                    if !gs.dict.has(b"Resources") {
-                        used.unprunable = true;
-                    }
-                }
+            if let Some(g) = group
+                && let Ok((_, Object::Stream(gs))) = doc.dereference(&g)
+                && !gs.dict.has(b"Resources")
+            {
+                used.unprunable = true;
             }
         }
     }
@@ -215,10 +214,8 @@ fn scan(
         };
         let subtype = d.get(b"Subtype").ok().and_then(|o| o.as_name().ok());
         if subtype == Some(b"Image") {
-            if let Ok(Object::Name(n)) = d.get(b"ColorSpace") {
-                if !is_device_cs_name(n) {
-                    used.named_cs_image = true;
-                }
+            if let Ok(Object::Name(n)) = d.get(b"ColorSpace") && !is_device_cs_name(n) {
+                used.named_cs_image = true;
             }
         } else if subtype == Some(b"Form") && !d.has(b"Resources") {
             // 呼び出し側のリソースを引き継ぐ Form。中で使われる名前も、この持ち主の使用とみなす
@@ -297,10 +294,8 @@ pub(crate) fn page_resources(doc: &Document, page_id: ObjectId) -> Option<Dictio
     let mut current = page_id;
     for _ in 0..64 {
         let d = doc.get_object(current).ok()?.as_dict().ok()?;
-        if let Ok(res) = d.get(b"Resources") {
-            if let Some(r) = dict_of(doc, res) {
-                return Some(r);
-            }
+        if let Ok(res) = d.get(b"Resources") && let Some(r) = dict_of(doc, res) {
+            return Some(r);
         }
         match d.get(b"Parent") {
             Ok(Object::Reference(p)) => current = *p,
@@ -375,11 +370,11 @@ pub(crate) fn prune_unused_resources(doc: &mut Document) -> usize {
         }
         let mut used = Used::default();
         scan(doc, &bytes, &resources, &mut used, &mut HashSet::new(), 0);
-        if let Some(new_res) = pruned(doc, &resources, &used) {
-            if let Ok(Object::Dictionary(p)) = doc.get_object_mut(page_id) {
-                p.set("Resources", Object::Dictionary(new_res));
-                changed += 1;
-            }
+        if let Some(new_res) = pruned(doc, &resources, &used)
+            && let Ok(Object::Dictionary(p)) = doc.get_object_mut(page_id)
+        {
+            p.set("Resources", Object::Dictionary(new_res));
+            changed += 1;
         }
     }
 
@@ -419,11 +414,11 @@ pub(crate) fn prune_unused_resources(doc: &mut Document) -> usize {
             &mut HashSet::from([id]),
             0,
         );
-        if let Some(new_res) = pruned(doc, &resources, &used) {
-            if let Some(Object::Stream(s)) = doc.objects.get_mut(&id) {
-                s.dict.set("Resources", Object::Dictionary(new_res));
-                changed += 1;
-            }
+        if let Some(new_res) = pruned(doc, &resources, &used)
+            && let Some(Object::Stream(s)) = doc.objects.get_mut(&id)
+        {
+            s.dict.set("Resources", Object::Dictionary(new_res));
+            changed += 1;
         }
     }
     changed

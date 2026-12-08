@@ -229,10 +229,8 @@ fn resolve_resources(doc: &Document, obj_id: ObjectId) -> Option<Dictionary> {
     let mut current = obj_id;
     loop {
         let dict = doc.get_object(current).ok()?.as_dict().ok()?;
-        if let Ok(res) = dict.get(b"Resources") {
-            if let Some(res_dict) = resolve_dict(doc, res) {
-                return Some(res_dict);
-            }
+        if let Ok(res) = dict.get(b"Resources") && let Some(res_dict) = resolve_dict(doc, res) {
+            return Some(res_dict);
         }
         match dict.get(b"Parent") {
             Ok(Object::Reference(p)) => current = *p,
@@ -1184,12 +1182,11 @@ fn shielded_images(doc: &Document) -> HashSet<ObjectId> {
         ) {
             roots.push(Object::Reference(*id));
         }
-        if let Ok(sm) = d.get(b"SMask") {
-            if let Some(smd) = resolve_dict(doc, sm) {
-                if let Ok(g) = smd.get(b"G") {
-                    roots.push(g.clone());
-                }
-            }
+        if let Ok(sm) = d.get(b"SMask")
+            && let Some(smd) = resolve_dict(doc, sm)
+            && let Ok(g) = smd.get(b"G")
+        {
+            roots.push(g.clone());
         }
     }
 
@@ -1303,10 +1300,8 @@ fn content_do_names(bytes: &[u8]) -> Option<HashSet<Vec<u8>>> {
         .ok()?;
     let mut names = HashSet::new();
     for op in &content.operations {
-        if op.operator == "Do" {
-            if let Some(Object::Name(n)) = op.operands.first() {
-                names.insert(n.clone());
-            }
+        if op.operator == "Do" && let Some(Object::Name(n)) = op.operands.first() {
+            names.insert(n.clone());
         }
     }
     Some(names)
@@ -1856,12 +1851,11 @@ mod tests {
             );
             let form = b.doc.add_object(form);
             let page = *b.doc.get_pages().get(&1).unwrap();
-            if let Ok(Object::Dictionary(p)) = b.doc.get_object_mut(page) {
-                if let Ok(Object::Dictionary(res)) = p.get_mut(b"Resources") {
-                    if let Ok(Object::Dictionary(xo)) = res.get_mut(b"XObject") {
-                        xo.set("Fm", Object::Reference(form));
-                    }
-                }
+            if let Ok(Object::Dictionary(p)) = b.doc.get_object_mut(page)
+                && let Ok(Object::Dictionary(res)) = p.get_mut(b"Resources")
+                && let Ok(Object::Dictionary(xo)) = res.get_mut(b"XObject")
+            {
+                xo.set("Fm", Object::Reference(form));
             }
             let st = crop_to_visible_area(&mut b.doc, 90);
             assert_eq!(st.images_stubbed, 0, "{kind}");
