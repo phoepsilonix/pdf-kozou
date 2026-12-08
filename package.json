@@ -17,6 +17,8 @@
     "build:android:debug": "tauri android build --debug --apk",
     "tauri:android:build": "pnpm exec --no-install tauri android build --apk --aab --ci",
     "tauri:ios:build": "pnpm exec --no-install tauri ios build --ci --no-sign",
+    "lint": "biome check .",
+    "lint:fix": "biome check . --write",
     "version": "echo $npm_package_version"
   },
   "dependencies": {
