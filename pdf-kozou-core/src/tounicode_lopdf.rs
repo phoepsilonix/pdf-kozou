@@ -181,7 +181,9 @@ fn be_value(b: &[u8]) -> u32 {
 
 fn utf16be(b: &[u8]) -> String {
     let units: Vec<u16> = b
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| u16::from_be_bytes([p[0], p[1]]))
         .collect();
     String::from_utf16_lossy(&units)
@@ -224,7 +226,9 @@ fn parse_cmap(data: &[u8], map: &mut HashMap<u32, String>) {
                     match &toks[i + 2] {
                         Tok::Hex(dst) => {
                             let mut units: Vec<u16> = dst
-                                .chunks_exact(2)
+                                .as_chunks::<2>()
+                                .0
+                                .iter()
                                 .map(|p| u16::from_be_bytes([p[0], p[1]]))
                                 .collect();
                             for code in lo..=hi {

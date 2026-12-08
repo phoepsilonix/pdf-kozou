@@ -1084,7 +1084,9 @@ impl<'a> Walker<'a> {
                 "c" | "v" | "y" => {
                     if let Some(v) = operand_nums(op) {
                         let pts: Vec<(f64, f64)> = v
-                            .chunks_exact(2)
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
                             .map(|p| apply(&st.ctm, p[0], p[1]))
                             .collect();
                         path.add_curve(name, &pts);

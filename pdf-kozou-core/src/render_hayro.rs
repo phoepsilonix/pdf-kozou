@@ -345,7 +345,7 @@ fn raster_rgb_region<'a>(
     let (tw, th, m) = (tw as usize, th as usize, m as usize);
     let mut rgb = Vec::with_capacity(tw * th * 3);
     if m == 1 {
-        for px in src.chunks_exact(4) {
+        for px in src.as_chunks::<4>().0 {
             rgb.extend_from_slice(&px[..3]);
         }
         return Ok(rgb);
@@ -358,7 +358,7 @@ fn raster_rgb_region<'a>(
             let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
             for dy in 0..m {
                 let row = ((y * m + dy) * big_w + x * m) * 4;
-                for px in src[row..row + m * 4].chunks_exact(4) {
+                for px in src[row..row + m * 4].as_chunks::<4>().0 {
                     r += px[0] as u32;
                     g += px[1] as u32;
                     b += px[2] as u32;

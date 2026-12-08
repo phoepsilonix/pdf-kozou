@@ -236,7 +236,9 @@ fn cid_font_info(
                 }
                 CidToGid::Map(
                     bytes
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .map(|c| u16::from_be_bytes([c[0], c[1]]))
                         .collect(),
                 )
@@ -330,7 +332,7 @@ impl Collector<'_> {
             return;
         }
         let set = self.cids.entry(ff).or_default();
-        for c in s.chunks_exact(2) {
+        for c in s.as_chunks::<2>().0 {
             set.insert(u16::from_be_bytes([c[0], c[1]]));
         }
     }

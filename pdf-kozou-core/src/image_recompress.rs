@@ -752,7 +752,7 @@ fn recompress_one(
                 ));
             }
             let mut rgb = Vec::with_capacity((native_w * native_h * 3) as usize);
-            for px in raw_bytes[..expected].chunks_exact(4) {
+            for px in raw_bytes[..expected].as_chunks::<4>().0 {
                 let (c, m, y, k) = if decode_inverted {
                     (255 - px[0], 255 - px[1], 255 - px[2], 255 - px[3])
                 } else {

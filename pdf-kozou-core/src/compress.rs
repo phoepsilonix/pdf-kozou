@@ -93,7 +93,9 @@ const INFO_KEYS: [&str; 8] = [
 fn decode_pdf_text(bytes: &[u8]) -> String {
     let utf16 = |body: &[u8], be: bool| -> String {
         let units: Vec<u16> = body
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| {
                 if be {
                     u16::from_be_bytes([c[0], c[1]])

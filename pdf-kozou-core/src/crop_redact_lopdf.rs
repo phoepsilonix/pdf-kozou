@@ -764,7 +764,7 @@ impl<'a> Walker<'a> {
                             path.add((r.x0, r.y0));
                             path.add((r.x1, r.y1));
                         } else {
-                            for p in v.chunks_exact(2) {
+                            for p in v.as_chunks::<2>().0 {
                                 path.add(apply(&gs.ctm, p[0], p[1]));
                             }
                         }
