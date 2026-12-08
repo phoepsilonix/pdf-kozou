@@ -1947,22 +1947,22 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
             </div>
 
             {/* ページナビ */}
-            <div style={s.pageNav}>
-              {isNarrow && <ZoomRow zoom={zoom} setZoom={setZoom} />}
+            <div style={isNarrow ? { ...s.pageNav, ...s.pageNavCompact } : s.pageNav}>
+              {isNarrow && <ZoomRow zoom={zoom} setZoom={setZoom} compact />}
               <button
                 type="button"
-                style={s.navBtn}
+                style={isNarrow ? { ...s.navBtn, ...s.navBtnCompact } : s.navBtn}
                 onClick={() => setViewPage((p) => Math.max(0, p - 1))}
                 disabled={viewPage === 0}
               >
                 ◀
               </button>
-              <span style={s.pageInfo}>
+              <span style={isNarrow ? { ...s.pageInfo, ...s.pageInfoCompact } : s.pageInfo}>
                 {viewPage + 1} / {total}
               </span>
               <button
                 type="button"
-                style={s.navBtn}
+                style={isNarrow ? { ...s.navBtn, ...s.navBtnCompact } : s.navBtn}
                 onClick={() => setViewPage((p) => Math.min(total - 1, p + 1))}
                 disabled={viewPage >= total - 1}
               >
@@ -2144,14 +2144,17 @@ const ZOOM_STEP = 0.05;
 function ZoomRow({
   zoom,
   setZoom,
+  compact = false,
 }: {
   zoom: number;
   setZoom: React.Dispatch<React.SetStateAction<number>>;
+  // 狭い画面(スマホ)向け。ページ送りと同じ段に収まるよう余白・幅を詰める
+  compact?: boolean;
 }) {
   const dec = useRepeatPress(() => setZoom((z) => Math.max(ZOOM_MIN, +(z - ZOOM_STEP).toFixed(2))));
   const inc = useRepeatPress(() => setZoom((z) => Math.min(ZOOM_MAX, +(z + ZOOM_STEP).toFixed(2))));
   return (
-    <div style={s.zoomRow}>
+    <div style={compact ? { ...s.zoomRow, ...s.zoomRowCompact } : s.zoomRow}>
       <button type="button" style={{ ...s.zBtn, ...repeatPressStyle }} {...dec}>
         −
       </button>
@@ -2163,17 +2166,25 @@ function ZoomRow({
           step={5}
           onChange={(pct) => setZoom(+(pct / 100).toFixed(2))}
           aria-label="zoom"
-          style={s.zInput}
+          style={compact ? { ...s.zInput, ...s.zInputCompact } : s.zInput}
         />
         <span style={{ fontSize: FS.small }}>%</span>
       </span>
       <button type="button" style={{ ...s.zBtn, ...repeatPressStyle }} {...inc}>
         ＋
       </button>
-      <button type="button" style={s.zBtnSm} onClick={() => setZoom(1.0)}>
+      <button
+        type="button"
+        style={compact ? { ...s.zBtnSm, ...s.zBtnSmCompact } : s.zBtnSm}
+        onClick={() => setZoom(1.0)}
+      >
         100%
       </button>
-      <button type="button" style={s.zBtnSm} onClick={() => setZoom(1.5)}>
+      <button
+        type="button"
+        style={compact ? { ...s.zBtnSm, ...s.zBtnSmCompact } : s.zBtnSm}
+        onClick={() => setZoom(1.5)}
+      >
         150%
       </button>
     </div>
@@ -2316,6 +2327,12 @@ const s: Record<string, React.CSSProperties> = {
     fontSize: FS.label,
   },
   pageInfo: { fontSize: FS.small, color: "var(--c-text)", minWidth: 40, textAlign: "center" },
+  // ── 狭い画面用の詰めスタイル ──
+  // 360px幅(Android)では標準の余白だと拡大縮小+ページ送りが1段に収まらず
+  // 2段に折り返すため、余白と幅を少し詰めて1段に収める(折り返しは保険として残す)。
+  pageNavCompact: { gap: 6, padding: "4px 2px" },
+  navBtnCompact: { width: 30, height: 30 },
+  pageInfoCompact: { minWidth: 32 },
   title: {
     fontWeight: 700,
     fontSize: FS.title,
@@ -2374,6 +2391,7 @@ const s: Record<string, React.CSSProperties> = {
     padding: 0,
   },
   zoomRow: { display: "flex", alignItems: "center", gap: 8 },
+  zoomRowCompact: { gap: 4 },
   zBtn: {
     width: 28,
     height: 28,
@@ -2395,6 +2413,8 @@ const s: Record<string, React.CSSProperties> = {
     background: "var(--c-bgSub)",
     color: "var(--c-text)",
   },
+  zBtnSmCompact: { padding: "0 6px" },
+  zInputCompact: { width: 40 },
   zInput: {
     width: 44,
     height: 24,
