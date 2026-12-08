@@ -1095,6 +1095,8 @@ mod tests {
         assert_eq!(page_ops(&dst).len(), 13);
     }
 
+    // 未対応オプションが増えたら、配列に 1 行足すだけで広げられるよう、ループのまま保つ。
+    #[allow(clippy::single_element_loop)]
     #[test]
     fn unsupported_options_are_errors() {
         let dir = tempfile::tempdir().unwrap();
