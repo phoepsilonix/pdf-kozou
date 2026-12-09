@@ -76,7 +76,7 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
 
     eprintln!("[convert] start: {}", req.input);
 
-    // JPEG / PNG は、MuPDF を使わず lopdf (image_pdf) で 1 ページの PDF にする。
+    // 画像 (JPEG・PNG・BMP・GIF・TIFF・WebP) は、MuPDF を使わず lopdf (image_pdf) で 1 ページの PDF にする。
     // backend=mupdf のときは従来どおり MuPDF。lopdf で変換できない画像 (CMYK の JPEG など) は、
     // auto なら MuPDF へフォールバックし (通知あり)、backend=lopdf ならエラーにする。
     let lopdf_image_done = !is_svg(&req.input) && convert_image_lopdf(req)?;
@@ -198,7 +198,7 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
     })
 }
 
-/// JPEG / PNG を lopdf だけで PDF にする。変換したら Ok(true)、MuPDF に任せるなら Ok(false)。
+/// 画像 (JPEG・PNG・BMP・GIF・TIFF・WebP) を lopdf だけで PDF にする。変換したら Ok(true)、MuPDF に任せるなら Ok(false)。
 /// Err は、backend=lopdf で lopdf の変換に失敗したとき (MuPDF にはフォールバックしない)。
 fn convert_image_lopdf(req: &ConvertRequest) -> Result<bool> {
     use crate::image_pdf::{PageFit, convert_file, is_supported_ext};

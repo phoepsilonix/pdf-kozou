@@ -4,7 +4,7 @@
 
 // pdf-kozou-core/src/image_pdf.rs
 //
-// 画像ファイル (JPEG / PNG) を、純 Rust (lopdf + image) で 1 ページの PDF にする。
+// 画像ファイル (JPEG / PNG / BMP / GIF / TIFF / WebP) を、純 Rust (lopdf + image) で 1 ページの PDF にする。
 // MuPDF を使わないので、PDF 操作が lopdf・描画が hayro のとき、画像を追加しても
 // MuPDF へフォールバックしない。
 //
@@ -17,7 +17,8 @@
 //
 // JPEG は再圧縮せず、そのまま DCTDecode として埋め込む (8bit のグレー・RGB のベースライン/
 // プログレッシブのみ。CMYK・12bit・算術符号化などは Err)。
-// PNG は画素を復号して Flate で埋め込む。アルファは SMask にする。
+// PNG・BMP・GIF・TIFF・WebP は画素を復号して Flate で埋め込む。アルファは SMask にする。
+// 複数ページの TIFF・複数フレームの GIF は、1 ページにできないので Err にする。
 // 扱えないものは Err を返すので、呼び出し側は MuPDF に任せられる。
 
 use lopdf::{Document, Object, Stream, dictionary};
@@ -52,6 +53,10 @@ impl PageFit {
 enum Kind {
     Jpeg,
     Png,
+    Bmp,
+    Gif,
+    Tiff,
+    WebP,
 }
 
 fn sniff(data: &[u8]) -> Option<Kind> {
@@ -59,27 +64,31 @@ fn sniff(data: &[u8]) -> Option<Kind> {
         Some(Kind::Jpeg)
     } else if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(Kind::Png)
+    } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+        Some(Kind::Gif)
+    } else if data.starts_with(b"II*\0") || data.starts_with(b"MM\0*") {
+        Some(Kind::Tiff)
+    } else if data.len() >= 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        Some(Kind::WebP)
+    } else if data.len() >= 26 && data.starts_with(b"BM") {
+        Some(Kind::Bmp)
     } else {
         None
     }
 }
 
-/// この処理で扱える画像 (JPEG / PNG) の中身か
+/// この処理で扱える画像 (JPEG / PNG / BMP / GIF / TIFF / WebP) の中身か
 pub fn looks_like_image(data: &[u8]) -> bool {
     sniff(data).is_some()
 }
 
-/// 拡張子が、この処理で扱える画像 (jpg / jpeg / png) か
+/// 拡張子が、この処理で扱える画像か
 pub fn is_supported_ext(path: &str) -> bool {
+    const EXTS: [&str; 8] = ["jpg", "jpeg", "png", "bmp", "gif", "tif", "tiff", "webp"];
     std::path::Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
-        .map(|e| {
-            e.eq_ignore_ascii_case("jpg")
-                || e.eq_ignore_ascii_case("jpeg")
-                || e.eq_ignore_ascii_case("png")
-        })
-        .unwrap_or(false)
+        .is_some_and(|e| EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// 取り込んだ画像の情報
@@ -108,46 +117,131 @@ fn be16(b: &[u8], i: usize) -> Option<u16> {
     Some(u16::from_be_bytes([*b.get(i)?, *b.get(i + 1)?]))
 }
 
-/// EXIF (APP1 "Exif\0\0" の中身。TIFF ヘッダから) の向き。無い・不正なら 1
-fn exif_orientation(tiff: &[u8]) -> u8 {
-    fn parse(t: &[u8]) -> Option<u8> {
+/// TIFF (EXIF の APP1 の中身も同じ構造) の IFD0 を読む小さなリーダ
+struct Tiff<'a> {
+    t: &'a [u8],
+    le: bool,
+    ifd0: usize,
+}
+
+impl<'a> Tiff<'a> {
+    fn new(t: &'a [u8]) -> Option<Self> {
         let le = match t.get(0..2)? {
             b"II" => true,
             b"MM" => false,
             _ => return None,
         };
-        let u16_at = |i: usize| -> Option<u16> {
-            let b = [*t.get(i)?, *t.get(i + 1)?];
-            Some(if le {
-                u16::from_le_bytes(b)
-            } else {
-                u16::from_be_bytes(b)
-            })
-        };
-        let u32_at = |i: usize| -> Option<u32> {
-            let b = [*t.get(i)?, *t.get(i + 1)?, *t.get(i + 2)?, *t.get(i + 3)?];
-            Some(if le {
-                u32::from_le_bytes(b)
-            } else {
-                u32::from_be_bytes(b)
-            })
-        };
-        if u16_at(2)? != 42 {
+        let mut r = Tiff { t, le, ifd0: 0 };
+        if r.u16_at(2)? != 42 {
             return None;
         }
-        let ifd = usize::try_from(u32_at(4)?).ok()?;
-        let n = usize::from(u16_at(ifd)?);
-        for k in 0..n {
-            let e = ifd.checked_add(2)?.checked_add(k.checked_mul(12)?)?;
-            if u16_at(e)? == 0x0112 {
-                // 型 SHORT (3)・個数 1 のとき、値は項目の先頭 2 バイト
-                let v = u16_at(e + 8)?;
-                return (1..=8).contains(&v).then_some(v as u8);
+        r.ifd0 = usize::try_from(r.u32_at(4)?).ok()?;
+        Some(r)
+    }
+
+    fn u16_at(&self, i: usize) -> Option<u16> {
+        let b = [*self.t.get(i)?, *self.t.get(i + 1)?];
+        Some(if self.le {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        })
+    }
+
+    fn u32_at(&self, i: usize) -> Option<u32> {
+        let b = [
+            *self.t.get(i)?,
+            *self.t.get(i + 1)?,
+            *self.t.get(i + 2)?,
+            *self.t.get(i + 3)?,
+        ];
+        Some(if self.le {
+            u32::from_le_bytes(b)
+        } else {
+            u32::from_be_bytes(b)
+        })
+    }
+
+    /// IFD0 の項目 (タグ, 型, 個数, 値フィールドの位置)
+    fn entries(&self) -> Option<Vec<(u16, u16, u32, usize)>> {
+        let n = usize::from(self.u16_at(self.ifd0)?);
+        (0..n)
+            .map(|k| {
+                let e = self.ifd0.checked_add(2)?.checked_add(k.checked_mul(12)?)?;
+                Some((
+                    self.u16_at(e)?,
+                    self.u16_at(e + 2)?,
+                    self.u32_at(e + 4)?,
+                    e + 8,
+                ))
+            })
+            .collect()
+    }
+
+    /// SHORT 1 個の値
+    fn short(&self, tag: u16) -> Option<u16> {
+        let (_, ty, count, at) = self.entries()?.into_iter().find(|e| e.0 == tag)?;
+        (ty == 3 && count == 1).then(|| self.u16_at(at)).flatten()
+    }
+
+    /// RATIONAL 1 個の値 (値フィールドは、データの位置)
+    fn rational(&self, tag: u16) -> Option<f32> {
+        let (_, ty, count, at) = self.entries()?.into_iter().find(|e| e.0 == tag)?;
+        if ty != 5 || count != 1 {
+            return None;
+        }
+        let off = usize::try_from(self.u32_at(at)?).ok()?;
+        let (num, den) = (self.u32_at(off)?, self.u32_at(off.checked_add(4)?)?);
+        (den != 0).then(|| num as f32 / den as f32)
+    }
+
+    /// IFD (ページ) の数。壊れていれば None。ループを避けるため上限を設ける
+    fn ifd_count(&self) -> Option<usize> {
+        let mut at = self.ifd0;
+        for count in 1..=64 {
+            let n = usize::from(self.u16_at(at)?);
+            let next =
+                usize::try_from(self.u32_at(at.checked_add(2)?.checked_add(n * 12)?)?).ok()?;
+            if next == 0 {
+                return Some(count);
             }
+            at = next;
         }
         None
     }
-    parse(tiff).unwrap_or(1)
+}
+
+/// EXIF (APP1 "Exif\0\0" の中身。TIFF ヘッダから) または TIFF ファイルの向き。無い・不正なら 1
+fn exif_orientation(tiff: &[u8]) -> u8 {
+    Tiff::new(tiff)
+        .and_then(|t| t.short(0x0112))
+        .filter(|v| (1..=8).contains(v))
+        .map_or(1, |v| v as u8)
+}
+
+/// TIFF の解像度 (dpi)。単位が無い (1) ・解像度が無いときは None
+fn tiff_dpi(data: &[u8]) -> Option<(f32, f32)> {
+    let t = Tiff::new(data)?;
+    // ResolutionUnit: 既定は 2 (インチ)。3 = センチメートル
+    let k = match t.short(0x0128).unwrap_or(2) {
+        2 => 1.0,
+        3 => 2.54,
+        _ => return None,
+    };
+    let x = valid_dpi(t.rational(0x011A)? * k)?;
+    let y = valid_dpi(t.rational(0x011B)? * k)?;
+    Some((x, y))
+}
+
+/// BMP (BITMAPINFOHEADER 以降) の解像度 (dpi)。無ければ None
+fn bmp_dpi(data: &[u8]) -> Option<(f32, f32)> {
+    let size = u32::from_le_bytes(data.get(14..18)?.try_into().ok()?);
+    if size < 40 {
+        return None; // BITMAPCOREHEADER には解像度が無い
+    }
+    let x = i32::from_le_bytes(data.get(38..42)?.try_into().ok()?) as f32 * 0.0254;
+    let y = i32::from_le_bytes(data.get(42..46)?.try_into().ok()?) as f32 * 0.0254;
+    Some((valid_dpi(x)?, valid_dpi(y)?))
 }
 
 fn decode_jpeg(data: &[u8]) -> Result<Decoded, String> {
@@ -295,12 +389,15 @@ fn flate_image(w: u32, h: u32, cs: &str, raw: &[u8]) -> Result<Stream, String> {
     Ok(Stream::new(dict, zlib(raw)?))
 }
 
-fn decode_png(data: &[u8]) -> Result<Decoded, String> {
-    let img = image::load_from_memory_with_format(data, image::ImageFormat::Png)
-        .map_err(|e| format!("PNG decode: {e}"))?;
+/// 復号した画素を、画像 XObject (と、アルファがあれば SMask) にする
+fn from_dynamic(
+    img: image::DynamicImage,
+    dpi: Option<(f32, f32)>,
+    orientation: u8,
+) -> Result<Decoded, String> {
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
-        return Err("PNG with zero size".into());
+        return Err("image with zero size".into());
     }
     use image::DynamicImage as D;
     let (image, smask) = match img {
@@ -346,16 +443,54 @@ fn decode_png(data: &[u8]) -> Result<Decoded, String> {
             )
         }
     };
-    let (dx, dy) = png_dpi(data).unwrap_or((DEFAULT_DPI, DEFAULT_DPI));
+    let (dx, dy) = dpi.unwrap_or((DEFAULT_DPI, DEFAULT_DPI));
     Ok(Decoded {
         w,
         h,
         dpi_x: dx,
         dpi_y: dy,
-        orientation: 1,
+        orientation,
         image,
         smask,
     })
+}
+
+/// JPEG 以外 (PNG・BMP・GIF・TIFF・WebP) を、`image` クレートで復号して取り込む
+fn decode_raster(kind: Kind, data: &[u8]) -> Result<Decoded, String> {
+    use image::ImageFormat as F;
+    let (format, name) = match kind {
+        Kind::Png => (F::Png, "PNG"),
+        Kind::Bmp => (F::Bmp, "BMP"),
+        Kind::Gif => (F::Gif, "GIF"),
+        Kind::Tiff => (F::Tiff, "TIFF"),
+        Kind::WebP => (F::WebP, "WebP"),
+        Kind::Jpeg => return Err("JPEG is not decoded".into()),
+    };
+    let (dpi, orientation) = match kind {
+        Kind::Png => (png_dpi(data), 1),
+        Kind::Bmp => (bmp_dpi(data), 1),
+        Kind::Tiff => {
+            // 複数ページの TIFF は、1 ページにできない
+            if Tiff::new(data).and_then(|t| t.ifd_count()).unwrap_or(1) > 1 {
+                return Err("multi-page TIFF".into());
+            }
+            (tiff_dpi(data), exif_orientation(data))
+        }
+        Kind::Gif => {
+            // アニメーション (複数フレーム) の GIF は、1 ページにできない
+            use image::AnimationDecoder;
+            let dec = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(data))
+                .map_err(|e| format!("GIF decode: {e}"))?;
+            if dec.into_frames().take(2).count() > 1 {
+                return Err("multi-frame GIF".into());
+            }
+            (None, 1)
+        }
+        _ => (None, 1),
+    };
+    let img = image::load_from_memory_with_format(data, format)
+        .map_err(|e| format!("{name} decode: {e}"))?;
+    from_dynamic(img, dpi, orientation)
 }
 
 // ── 配置 ─────────────────────────────────────────────────────────────────────
@@ -460,9 +595,9 @@ fn build(d: Decoded, fit: Option<PageFit>) -> Result<Document, String> {
 
 /// 画像のバイト列を 1 ページの PDF (lopdf のドキュメント) にする。
 pub fn image_bytes_to_document(data: &[u8], fit: Option<PageFit>) -> Result<Document, String> {
-    let d = match sniff(data).ok_or("not a supported image (JPEG/PNG)")? {
+    let d = match sniff(data).ok_or("not a supported image")? {
         Kind::Jpeg => decode_jpeg(data)?,
-        Kind::Png => decode_png(data)?,
+        kind => decode_raster(kind, data)?,
     };
     build(d, fit)
 }
@@ -764,6 +899,7 @@ mod tests {
         let d = decode_jpeg(&j).unwrap();
         assert!((d.dpi_x - 71.12).abs() < 0.01);
 
+        // GIF の印だけで中身が壊れているものは Err
         assert!(image_bytes_to_document(b"GIF89a....", None).is_err());
         assert!(image_bytes_to_document(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 2], None).is_err());
         // 4 成分 (CMYK) の SOF0 は未対応
@@ -775,9 +911,14 @@ mod tests {
         p12[6] = 12;
         p12[11] = 3;
         assert!(decode_jpeg(&p12).unwrap_err().contains("precision"));
-        assert!(
-            is_supported_ext("a.JPG") && is_supported_ext("b.png") && !is_supported_ext("c.gif")
-        );
+        for ok in [
+            "a.JPG", "b.png", "c.Gif", "d.tif", "d.tiff", "e.webp", "f.bmp",
+        ] {
+            assert!(is_supported_ext(ok), "{ok}");
+        }
+        for ng in ["g.svg", "h.docx", "i.pdf", "j"] {
+            assert!(!is_supported_ext(ng), "{ng}");
+        }
     }
 
     #[test]
@@ -785,5 +926,185 @@ mod tests {
         let b = image_bytes_to_pdf(&jpeg(10, 10), None).unwrap();
         assert!(b.starts_with(b"%PDF-"));
         assert_eq!(Document::load_mem(&b).unwrap().get_pages().len(), 1);
+    }
+
+    fn encode(img: &image::DynamicImage, f: image::ImageFormat) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, f).unwrap();
+        out.into_inner()
+    }
+
+    fn first_image(doc: &Document) -> &Stream {
+        doc.objects
+            .values()
+            .filter_map(|o| o.as_stream().ok())
+            .find(|s| s.dict.has(b"Width"))
+            .unwrap()
+    }
+
+    /// 4x2 の RGB 画像 (画素はすべて異なる)
+    fn rgb_4x2() -> (image::DynamicImage, Vec<u8>) {
+        let px: Vec<u8> = (0..4 * 2 * 3).map(|i| i as u8 * 9 + 3).collect();
+        let img =
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_raw(4, 2, px.clone()).unwrap());
+        (img, px)
+    }
+
+    #[test]
+    fn bmp_tiff_webp_keep_pixels_exactly() {
+        use image::ImageFormat as F;
+        let (img, px) = rgb_4x2();
+        for (f, kind) in [
+            (F::Bmp, Kind::Bmp),
+            (F::Tiff, Kind::Tiff),
+            (F::WebP, Kind::WebP),
+        ] {
+            let data = encode(&img, f);
+            assert_eq!(sniff(&data), Some(kind), "{f:?}");
+            let doc = reload(image_bytes_to_document(&data, None).unwrap());
+            let im = first_image(&doc);
+            assert_eq!(
+                (
+                    im.dict.get(b"Width").unwrap().as_i64().unwrap(),
+                    im.dict.get(b"Height").unwrap().as_i64().unwrap()
+                ),
+                (4, 2)
+            );
+            assert_eq!(im.decompressed_content().unwrap(), px, "{f:?}");
+            let (mb, _) = page_info(&doc);
+            assert_eq!(mb, vec![0.0, 0.0, 3.0, 1.5], "{f:?}"); // 96dpi
+        }
+    }
+
+    #[test]
+    fn gif_single_frame_ok_animated_is_err() {
+        use image::{Delay, Frame, RgbaImage, codecs::gif::GifEncoder};
+        let (img, _) = rgb_4x2();
+        let data = encode(&img, image::ImageFormat::Gif);
+        let doc = reload(image_bytes_to_document(&data, None).unwrap());
+        let im = first_image(&doc);
+        assert_eq!(im.dict.get(b"Width").unwrap().as_i64().unwrap(), 4);
+
+        let mut anim = Vec::new();
+        {
+            let mut enc = GifEncoder::new(&mut anim);
+            let frames: Vec<Frame> = (0..2u8)
+                .map(|i| {
+                    Frame::from_parts(
+                        RgbaImage::from_pixel(4, 2, image::Rgba([i * 100, 0, 0, 255])),
+                        0,
+                        0,
+                        Delay::from_numer_denom_ms(100, 1),
+                    )
+                })
+                .collect();
+            enc.encode_frames(frames).unwrap();
+        }
+        let e = image_bytes_to_document(&anim, None).unwrap_err();
+        assert!(e.contains("multi-frame"), "{e}");
+    }
+
+    #[test]
+    fn bmp_resolution_is_read() {
+        let (img, _) = rgb_4x2();
+        let mut b = encode(&img, image::ImageFormat::Bmp);
+        assert_eq!(u32::from_le_bytes(b[14..18].try_into().unwrap()), 40);
+        b[38..42].copy_from_slice(&11811i32.to_le_bytes()); // 300dpi
+        b[42..46].copy_from_slice(&11811i32.to_le_bytes());
+        let (x, y) = bmp_dpi(&b).unwrap();
+        assert!((x - 300.0).abs() < 0.1 && (y - 300.0).abs() < 0.1);
+        let (mb, _) = page_info(&image_bytes_to_document(&b, None).unwrap());
+        assert!((mb[2] - 4.0 * 72.0 / 300.0).abs() < 0.01);
+        b[38..46].fill(0); // 解像度なし → 96dpi
+        assert!(bmp_dpi(&b).is_none());
+    }
+
+    /// IFD0 だけの TIFF を組み立てる。項目は (タグ, 型, 個数, 値)。SHORT は値フィールドの先頭に置く
+    fn tiff_with(le: bool, entries: &[(u16, u16, u32, u32)], next: u32, extra: &[u8]) -> Vec<u8> {
+        let w16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let w32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let mut t = Vec::new();
+        t.extend_from_slice(if le { b"II" } else { b"MM" });
+        t.extend_from_slice(&w16(42));
+        t.extend_from_slice(&w32(8));
+        t.extend_from_slice(&w16(entries.len() as u16));
+        for &(tag, ty, count, v) in entries {
+            t.extend_from_slice(&w16(tag));
+            t.extend_from_slice(&w16(ty));
+            t.extend_from_slice(&w32(count));
+            if ty == 3 {
+                t.extend_from_slice(&w16(v as u16));
+                t.extend_from_slice(&[0, 0]);
+            } else {
+                t.extend_from_slice(&w32(v));
+            }
+        }
+        t.extend_from_slice(&w32(next));
+        t.extend_from_slice(extra);
+        t
+    }
+
+    #[test]
+    fn tiff_resolution_orientation_and_page_count() {
+        for le in [true, false] {
+            let w32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+            // IFD0 は 4 項目: 8 + 2 + 48 + 4 = 62 から、有理数 2 つ (各 8 バイト)
+            let mut extra = Vec::new();
+            for (n, d) in [(28u32, 1u32), (56, 2)] {
+                extra.extend_from_slice(&w32(n));
+                extra.extend_from_slice(&w32(d));
+            }
+            let entries = [
+                (0x011A, 5, 1, 62),
+                (0x011B, 5, 1, 70),
+                (0x0128, 3, 1, 3), // センチメートル
+                (0x0112, 3, 1, 6),
+            ];
+            let t = tiff_with(le, &entries, 0, &extra);
+            let (x, y) = tiff_dpi(&t).unwrap();
+            assert!(
+                (x - 71.12).abs() < 0.01 && (y - 71.12).abs() < 0.01,
+                "{x} {y}"
+            );
+            assert_eq!(exif_orientation(&t), 6);
+            assert_eq!(Tiff::new(&t).unwrap().ifd_count(), Some(1));
+
+            // 次の IFD (ページ) がある
+            let two = tiff_with(
+                le,
+                &entries,
+                78,
+                &[extra.clone(), vec![0, 0, 0, 0, 0, 0]].concat(),
+            );
+            assert_eq!(Tiff::new(&two).unwrap().ifd_count(), Some(2));
+            // 単位なし (1) は解像度なしとみなす
+            let none = tiff_with(
+                le,
+                &[(0x011A, 5, 1, 62), (0x011B, 5, 1, 70), (0x0128, 3, 1, 1)],
+                0,
+                &extra,
+            );
+            assert!(tiff_dpi(&none).is_none());
+        }
+    }
+
+    #[test]
+    fn multi_page_tiff_is_err() {
+        // 実際の TIFF (image クレートの出力) の IFD の次の IFD の位置を書き換えて、2 ページにする
+        let (img, _) = rgb_4x2();
+        let mut t = encode(&img, image::ImageFormat::Tiff);
+        let tf = Tiff::new(&t).unwrap();
+        let n = usize::from(tf.u16_at(tf.ifd0).unwrap());
+        let at = tf.ifd0 + 2 + n * 12;
+        let end = t.len() as u32;
+        let le = tf.le;
+        t[at..at + 4].copy_from_slice(&if le {
+            end.to_le_bytes()
+        } else {
+            end.to_be_bytes()
+        });
+        t.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+        let e = image_bytes_to_document(&t, None).unwrap_err();
+        assert!(e.contains("multi-page"), "{e}");
     }
 }

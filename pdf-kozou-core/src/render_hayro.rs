@@ -576,7 +576,7 @@ fn load_pdf(path: &str) -> Result<Pdf, String> {
     let data = std::fs::read(path).map_err(|e| format!("read: {e}"))?;
     let head = &data[..data.len().min(1024)];
     if !head.windows(5).any(|w| w == b"%PDF-") {
-        // 画像ファイル (JPEG / PNG) は、1 ページの PDF にして描く (MuPDF にフォールバックしない)。
+        // 画像ファイル (JPEG・PNG・BMP・GIF・TIFF・WebP) は、1 ページの PDF にして描く (MuPDF にフォールバックしない)。
         // ページ寸法は MuPDF と同じ規則 (解像度が不明なら 96dpi)。それ以外は PDF ではないので Err。
         if crate::image_pdf::looks_like_image(&data) {
             let pdf = crate::image_pdf::image_bytes_to_pdf(&data, None)
