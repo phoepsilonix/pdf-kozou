@@ -636,6 +636,14 @@ pub(crate) fn broken_content_streams() -> Vec<(&'static str, lopdf::Stream)> {
             "unimplemented filter",
             mk("CCITTFaxDecode", b"\x02abc\x80".to_vec()),
         ),
+        (
+            "unimplemented filter 2",
+            mk("JPXDecode", b"\x02abc\x80".to_vec()),
+        ),
+        (
+            "unimplemented filter 3",
+            mk("JBIG2Decode", b"\x02abc\x80".to_vec()),
+        ),
     ]
 }
 

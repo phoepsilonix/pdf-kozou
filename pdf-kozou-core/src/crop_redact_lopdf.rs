@@ -1580,8 +1580,7 @@ q 1 0 0 1 500 500 cm /Fm1 Do Q";
         form
     }
 
-    /// ページの /Resources /XObject /Fm が指す Form の内容 (命令) と、Form の /Resources の XObject 名
-    fn form_of_page(doc: &Document, page_no: u32) -> (ObjectId, Vec<Operation>, Vec<String>) {
+    fn form_id_of_page(doc: &Document, page_no: u32) -> ObjectId {
         let page = *doc.get_pages().get(&page_no).unwrap();
         let res = doc.get_dictionary(page).unwrap().get(b"Resources").unwrap();
         let res = doc.dereference(res).unwrap().1.as_dict().unwrap();
@@ -1591,7 +1590,12 @@ q 1 0 0 1 500 500 cm /Fm1 Do Q";
             .1
             .as_dict()
             .unwrap();
-        let fid = xo.get(b"Fm").unwrap().as_reference().unwrap();
+        xo.get(b"Fm").unwrap().as_reference().unwrap()
+    }
+
+    /// ページの /Resources /XObject /Fm が指す Form の内容 (命令) と、Form の /Resources の XObject 名
+    fn form_of_page(doc: &Document, page_no: u32) -> (ObjectId, Vec<Operation>, Vec<String>) {
+        let fid = form_id_of_page(doc, page_no);
         let s = doc.get_object(fid).unwrap().as_stream().unwrap();
         let ops = Content::decode_strict(&s.decompressed_content().unwrap())
             .unwrap()
@@ -1710,8 +1714,11 @@ q 1 0 0 1 500 500 cm /Fm1 Do Q";
             let doc = Document::load(&dst).unwrap();
             let s = doc.get_object(orig_form).unwrap().as_stream().unwrap();
             assert_eq!(s.content, broken.content, "{kind}");
-            let (fid1, _, _) = form_of_page(&doc, 1);
+            let fid1 = form_id_of_page(&doc, 1);
             assert_eq!(fid1, orig_form, "{kind}");
+            if let Ok(expected_filter) = broken.dict.get(b"Filter") {
+                assert_eq!(s.dict.get(b"Filter").ok(), Some(expected_filter), "{kind}");
+            }
         }
     }
 
