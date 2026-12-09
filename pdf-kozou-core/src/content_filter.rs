@@ -870,10 +870,10 @@ fn transform_content_ops(
 /// 改ページは無視する。
 ///
 /// `Content::decode` は、解析できないトークンに当たるとそこから先を黙って捨てる (内容が欠ける)。
-/// 一方 `decode_strict` は、全体を解析しきれなければ Err にするが、lopdf のパーサは空白を
-/// " \t\r\n" としか認めないので、末尾に NUL や改ページが付いただけの実害のないストリームも
-/// 弾いてしまう。そうしたストリームは decode でも欠けずに読めるので、末尾だけは許容する。
-/// 途中の NUL や不正なトークンは許容しない (decode はそこで打ち切ってしまう)。
+/// 一方 `decode_strict` は、全体を解析しきれなければ Err にする。lopdf 0.44 までのパーサは空白を
+/// " \t\r\n" としか認めず、末尾に NUL や改ページが付いただけの実害のないストリームも弾いたので、
+/// 末尾の空白類は先に除く。(0.47 以降は、NUL・改ページも、途中を含めて空白として読む。)
+/// 不正なトークンは許容しない (decode はそこで打ち切ってしまう)。
 pub(crate) fn decode_content(bytes: &[u8]) -> Result<Content, lopdf::Error> {
     let end = bytes
         .iter()
@@ -2167,12 +2167,13 @@ mod tests {
     }
 
     #[test]
-    fn decode_content_tolerates_only_trailing_junk() {
-        // 末尾の空白・NUL・改ページだけは許容する (decode でも欠けずに読めるため)
+    fn decode_content_tolerates_whitespace_but_not_bad_tokens() {
+        // 空白・NUL・改ページは、PDF の仕様どおり空白として読める (lopdf 0.47 以降は途中でも)
         for ok in [
             &b"q 0 0 1 1 re f Q\0"[..],
             b"q 0 0 1 1 re f Q\x0c\x0c",
             b"q 0 0 1 1 re f Q \r\n\0\0",
+            b"q\0 0 0 1 1 re f Q",
             b"",
         ] {
             assert!(decode_content(ok).is_ok(), "{ok:?}");
@@ -2184,12 +2185,8 @@ mod tests {
                 .len(),
             4
         );
-        // 途中の NUL や不正なトークンは許容しない (decode はそこで打ち切ってしまう)
-        for bad in [
-            &b"q\0 0 0 1 1 re f Q"[..],
-            b"q 0 0 1 1 re f Q @@@",
-            b"BT (abc Tj ET",
-        ] {
+        // 不正なトークンは許容しない (decode はそこで打ち切ってしまう)
+        for bad in [&b"q 0 0 1 1 re f Q @@@"[..], b"BT (abc Tj ET"] {
             assert!(decode_content(bad).is_err(), "{bad:?}");
         }
     }
@@ -2814,7 +2811,11 @@ mod tests {
         transform_covers(&mut doc, Mode::TextOnly, &covers).unwrap();
         let t = page_text(&doc, page);
         assert_eq!(t.matches("Do").count(), 1, "{t}");
-        assert!(t.contains(" W") && !t.contains("W*"), "{t}");
+        // (演算子の区切りは、空白でも改行でもよい)
+        assert!(
+            t.split_whitespace().any(|tok| tok == "W") && !t.contains("W*"),
+            "{t}"
+        );
     }
 
     #[test]
@@ -3025,7 +3026,14 @@ mod tests {
         let w = txt.find("W").expect(&txt);
         let d = txt.find("Do").expect(&txt);
         assert!(w < d, "{txt}");
-        assert!(txt.contains("5 5 l") || txt.contains("5 5 "), "{txt}");
+        // 数値の書き方 (5 / 5.0) は lopdf の版で変わるので、値で比べる
+        let toks: Vec<&str> = txt.split_whitespace().collect();
+        assert!(
+            toks.windows(3).any(|w| {
+                w[0].parse::<f64>() == Ok(5.0) && w[1].parse::<f64>() == Ok(5.0) && w[2] == "l"
+            }),
+            "{txt}"
+        );
         assert!(txt.contains("Tj"), "{txt}");
     }
 
