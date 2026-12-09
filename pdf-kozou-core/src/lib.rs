@@ -27,6 +27,7 @@ pub mod gid_fix;
 mod glyph_outline_hayro;
 mod hidden_scan_lopdf;
 mod hidden_text_lopdf;
+pub mod image_pdf;
 pub mod image_recompress;
 pub mod imposition;
 pub mod info;

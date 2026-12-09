@@ -76,6 +76,11 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
 
     eprintln!("[convert] start: {}", req.input);
 
+    // JPEG / PNG は、MuPDF を使わず lopdf (image_pdf) で 1 ページの PDF にする。
+    // backend=mupdf のときは従来どおり MuPDF。lopdf で変換できない画像 (CMYK の JPEG など) は、
+    // auto なら MuPDF へフォールバックし (通知あり)、backend=lopdf ならエラーにする。
+    let lopdf_image_done = !is_svg(&req.input) && convert_image_lopdf(req)?;
+
     if is_svg(&req.input) {
         // SVG は svg2pdf の生 PDF をそのまま出力に書き出す。
         //
@@ -108,8 +113,8 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
         } else {
             svg_to_pdf(&req.input, &req.output)?;
         }
-    } else {
-        // 非 SVG: 従来どおり C FFI (MuPDF) で変換。
+    } else if !lopdf_image_done {
+        // 上記以外: 従来どおり C FFI (MuPDF) で変換。
         let c_input = CString::new(req.input.as_str())
             .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
         let c_output = CString::new(req.output.as_str())
@@ -175,9 +180,13 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
     let output_bytes = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
 
     eprintln!("[convert] getting page_count from output PDF...");
-    let page_count = mupdf::pdf::PdfDocument::open(&req.output)
-        .and_then(|d| d.page_count())
-        .unwrap_or(0);
+    let page_count = if lopdf_image_done {
+        1 // 画像 1 枚 = 1 ページ (MuPDF で開き直さない)
+    } else {
+        mupdf::pdf::PdfDocument::open(&req.output)
+            .and_then(|d| d.page_count())
+            .unwrap_or(0)
+    };
 
     eprintln!("[convert] done: {page_count} pages, {input_bytes}→{output_bytes} bytes");
 
@@ -187,6 +196,34 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
         input_bytes,
         output_bytes,
     })
+}
+
+/// JPEG / PNG を lopdf だけで PDF にする。変換したら Ok(true)、MuPDF に任せるなら Ok(false)。
+/// Err は、backend=lopdf で lopdf の変換に失敗したとき (MuPDF にはフォールバックしない)。
+fn convert_image_lopdf(req: &ConvertRequest) -> Result<bool> {
+    use crate::image_pdf::{PageFit, convert_file, is_supported_ext};
+
+    if !is_supported_ext(&req.input) || !crate::backend::try_lopdf("convert") {
+        return Ok(false);
+    }
+    let fit = PageFit::new(
+        req.page_w_pt,
+        req.page_h_pt,
+        req.auto_orient.unwrap_or(false),
+    );
+    match convert_file(&req.input, &req.output, fit) {
+        Ok(()) => {
+            eprintln!("[convert] image → PDF by lopdf (no MuPDF)");
+            Ok(true)
+        }
+        Err(e) => {
+            if crate::backend::abort_or_notify_fallback("convert", &req.input, &e) {
+                Err(CoreError::Internal(format!("image to PDF (lopdf): {e}")))
+            } else {
+                Ok(false)
+            }
+        }
+    }
 }
 
 /// 拡張子が svg かどうか（大文字小文字を無視）。
