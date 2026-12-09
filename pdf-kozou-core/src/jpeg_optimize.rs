@@ -383,6 +383,39 @@ mod tests {
         out
     }
 
+    /// 写真のように、滑らかな模様に細かなノイズが乗った画像の JPEG。
+    /// 乱数は固定のシード (xorshift) なので、同じバイト列になる。
+    /// このような画像では、プログレッシブ化のほうが、ハフマン表の最適化だけより小さくなる
+    /// (640x480 q90 で、最適化のみ 62797、プログレッシブ 60769 バイト)。
+    fn photo_like_jpeg(w: u32, h: u32, quality: u8, noise: u32) -> Vec<u8> {
+        let mut state = 12345u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
+                let base = 128.0
+                    + 60.0 * (fx * 9.0).sin() * (fy * 7.0).cos()
+                    + 40.0 * ((fx + fy) * 23.0).sin();
+                let n = (next() % (2 * noise + 1)) as f32 - noise as f32;
+                let r = (base + n).clamp(0.0, 255.0);
+                let g = (base * 0.8 + fy * 50.0 + n * 0.7).clamp(0.0, 255.0);
+                let b = (255.0 - base * 0.7 + fx * 40.0 + n * 0.5).clamp(0.0, 255.0);
+                rgb.extend_from_slice(&[r as u8, g as u8, b as u8]);
+            }
+        }
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+            .encode(&rgb, w, h, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        out
+    }
+
     #[test]
     fn optimizes_losslessly() {
         let src = sample_jpeg(320, 240, 85);
@@ -395,7 +428,7 @@ mod tests {
     }
 
     /// JPEG 1 枚を DCTDecode の画像として持つ 1 ページの PDF を書く
-    fn write_pdf_with_jpeg(jpeg: Vec<u8>, path: &std::path::Path) {
+    fn write_pdf_with_jpeg(jpeg: Vec<u8>, (w, h): (i64, i64), path: &std::path::Path) {
         use lopdf::{Document, Object, Stream, dictionary};
         let mut doc = Document::with_version("1.5");
         let pages_id = doc.new_object_id();
@@ -403,8 +436,8 @@ mod tests {
             dictionary! {
                 "Type" => "XObject",
                 "Subtype" => "Image",
-                "Width" => 320,
-                "Height" => 240,
+                "Width" => w,
+                "Height" => h,
                 "ColorSpace" => "DeviceRGB",
                 "BitsPerComponent" => 8,
                 "Filter" => "DCTDecode",
@@ -458,7 +491,7 @@ mod tests {
         );
         let src = sample_jpeg(320, 240, 85);
         assert!(!is_progressive(&src));
-        write_pdf_with_jpeg(src.clone(), &inp);
+        write_pdf_with_jpeg(src.clone(), (320, 240), &inp);
 
         let st = progressive_pdf_images(inp.to_str().unwrap(), out.to_str().unwrap())
             .unwrap()
@@ -474,6 +507,41 @@ mod tests {
         assert_eq!(decode(&src).unwrap(), decode(&jpeg).unwrap());
 
         // それ以上は縮まないので、何もしない (出力も書かない)
+        let again = progressive_pdf_images(out.to_str().unwrap(), out2.to_str().unwrap()).unwrap();
+        assert!(again.is_none());
+        assert!(!out2.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 写真のような画像では、プログレッシブ化のほうが小さいので、そちらが採られる
+    #[test]
+    fn progressive_pdf_images_picks_progressive_for_photo_like_jpegs() {
+        let dir = std::env::temp_dir().join(format!("kozou_prog_photo_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (inp, out, out2) = (
+            dir.join("in.pdf"),
+            dir.join("out.pdf"),
+            dir.join("out2.pdf"),
+        );
+        let src = photo_like_jpeg(640, 480, 90, 6);
+        assert!(!is_progressive(&src));
+        // 前提: このサンプルでは、ハフマン表の最適化だけより、プログレッシブ化のほうが小さい
+        let o = optimize_jpeg(&src).expect("should shrink");
+        assert!(o.progressive, "progressive should win for this sample");
+        write_pdf_with_jpeg(src.clone(), (640, 480), &inp);
+
+        let st = progressive_pdf_images(inp.to_str().unwrap(), out.to_str().unwrap())
+            .unwrap()
+            .expect("one image should be optimized");
+        assert_eq!(st.images, 1);
+        let jpeg = first_jpeg_in(&out);
+        assert!(is_progressive(&jpeg));
+        assert!(jpeg.len() < src.len());
+        assert_eq!(st.saved_bytes, (src.len() - jpeg.len()) as u64);
+        // 画素は不変
+        assert_eq!(decode(&src).unwrap(), decode(&jpeg).unwrap());
+
+        // 既にプログレッシブなので、何もしない (出力も書かない)
         let again = progressive_pdf_images(out.to_str().unwrap(), out2.to_str().unwrap()).unwrap();
         assert!(again.is_none());
         assert!(!out2.exists());
