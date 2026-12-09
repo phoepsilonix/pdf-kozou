@@ -634,7 +634,7 @@ pub(crate) fn broken_content_streams() -> Vec<(&'static str, lopdf::Stream)> {
         ("truncated", mk("FlateDecode", z[..z.len() / 2].to_vec())),
         (
             "unimplemented filter",
-            mk("RunLengthDecode", b"\x02abc\x80".to_vec()),
+            mk("CCITTFaxDecode", b"\x02abc\x80".to_vec()),
         ),
     ]
 }
