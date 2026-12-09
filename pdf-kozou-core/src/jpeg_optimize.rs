@@ -448,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn progressive_pdf_images_converts_baseline_jpegs_losslessly() {
+    fn progressive_pdf_images_optimizes_baseline_jpegs_losslessly() {
         let dir = std::env::temp_dir().join(format!("kozou_prog_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (inp, out, out2) = (
@@ -466,12 +466,14 @@ mod tests {
         assert_eq!(st.images, 1);
         assert!(st.saved_bytes > 0);
         let jpeg = first_jpeg_in(&out);
-        assert!(is_progressive(&jpeg));
+        // プログレッシブ化と、ハフマン表の最適化だけの、小さい方を採るので、どちらになるかは
+        // 画像 (とエンコーダ) 次第。このサンプルでは後者のほうが小さい。どちらでも、元より小さい
+        assert_ne!(jpeg, src);
         assert!(jpeg.len() < src.len());
         // 画素は不変
         assert_eq!(decode(&src).unwrap(), decode(&jpeg).unwrap());
 
-        // 既にプログレッシブなら、何もしない (出力も書かない)
+        // それ以上は縮まないので、何もしない (出力も書かない)
         let again = progressive_pdf_images(out.to_str().unwrap(), out2.to_str().unwrap()).unwrap();
         assert!(again.is_none());
         assert!(!out2.exists());
