@@ -498,32 +498,81 @@ pub(crate) fn stream_bytes(stream: &lopdf::Stream) -> Result<Vec<u8>, lopdf::Err
     }
 }
 
-/// Flate として最後まで伸長できるか。
+/// zlib (Flate) ストリームの状態
+enum FlateState {
+    /// 最後まで伸長でき、チェックサムも合う
+    Complete,
+    /// チェックサム (adler32) の欠落・不一致以外は壊れていない。
+    /// 値は、チェックサムを正しく付け直したストリーム
+    ChecksumDamaged(Vec<u8>),
+    /// 壊れている、または途中で切れている
+    Broken,
+}
+
+/// adler32 (zlib のチェックサム)
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for chunk in data.chunks(5552) {
+        for &x in chunk {
+            a += u32::from(x);
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
+    }
+    (b << 16) | a
+}
+
+/// 2 バイトの zlib ヘッダを飛ばして生の deflate として最後まで伸長できるなら、
+/// 伸長した内容に合う adler32 を付け直した zlib ストリームを返す。
+/// (末尾のチェックサムの後ろに余分なバイトがあっても、deflate の終わりまでで切る。)
+fn with_fixed_zlib_checksum(input: &[u8]) -> Option<Vec<u8>> {
+    use flate2::bufread::DeflateDecoder;
+    use std::io::Read;
+    if input.len() <= 2 {
+        return None;
+    }
+    let mut rest = &input[2..];
+    let mut out = Vec::new();
+    DeflateDecoder::new(&mut rest).read_to_end(&mut out).ok()?;
+    let used = input.len() - rest.len();
+    let mut fixed = input[..used].to_vec();
+    fixed.extend_from_slice(&adler32(&out).to_be_bytes());
+    Some(fixed)
+}
+
+/// Flate として最後まで伸長できるかを調べる。
 ///
 /// lopdf の伸長は、壊れた・途中で切れた Flate でも Err にせず、空か途中までの内容を Ok で返す。
 /// 内容ストリームの一部が欠けても、そのままでは気づけないので、別に確かめる。
-/// zlib のチェックサム (adler32) の欠落・不一致だけなら、lopdf と同じく 2 バイトの zlib ヘッダを
-/// 飛ばして生の deflate として読み直し、最後まで伸長できれば完全とみなす。
+/// zlib のチェックサム (adler32) の欠落・不一致だけなら、2 バイトの zlib ヘッダを飛ばして
+/// 生の deflate として読み直し、最後まで伸長できれば、チェックサムだけが壊れているとみなす。
 /// (壊れたデータがたまたま有効な deflate になり、チェックサムだけが合わない場合は、
 /// チェックサムの不一致と区別できない。lopdf やビューアと同じ許容範囲として受け入れる。)
+fn flate_state(input: &[u8]) -> FlateState {
+    use flate2::read::ZlibDecoder;
+    if input.is_empty() || std::io::copy(&mut ZlibDecoder::new(input), &mut std::io::sink()).is_ok()
+    {
+        return FlateState::Complete;
+    }
+    match with_fixed_zlib_checksum(input) {
+        Some(fixed) => FlateState::ChecksumDamaged(fixed),
+        None => FlateState::Broken,
+    }
+}
+
+/// Flate として最後まで伸長できるか (チェックサムだけの破損は伸長できるものとする)。
+#[cfg(test)]
 pub(crate) fn flate_is_complete(input: &[u8]) -> bool {
-    use flate2::read::{DeflateDecoder, ZlibDecoder};
-    if input.is_empty() {
-        return true;
-    }
-    if std::io::copy(&mut ZlibDecoder::new(input), &mut std::io::sink()).is_ok() {
-        return true;
-    }
-    input.len() > 2
-        && std::io::copy(&mut DeflateDecoder::new(&input[2..]), &mut std::io::sink()).is_ok()
+    !matches!(flate_state(input), FlateState::Broken)
 }
 
 /// 内容ストリーム (ページの内容・Form XObject) の中身。`stream_bytes` と違い、Flate が壊れて
 /// いたり途中で切れていたりして内容が欠けるときも Err にする。
 /// 画像データには使わない (内容ストリームより大きく、二重に伸長するのは無駄なため)。
 pub(crate) fn content_stream_bytes(stream: &lopdf::Stream) -> Result<Vec<u8>, String> {
-    ensure_flate_complete(stream)?;
-    stream_bytes(stream).map_err(|e| e.to_string())
+    let stream = readable_flate(stream)?;
+    stream_bytes(&stream).map_err(|e| e.to_string())
 }
 
 /// `content_stream_bytes` の、伸長後の大きさに上限 (`limit` バイト) を設ける版。
@@ -532,22 +581,36 @@ pub(crate) fn content_stream_bytes_with_limit(
     stream: &lopdf::Stream,
     limit: usize,
 ) -> Result<Vec<u8>, String> {
-    ensure_flate_complete(stream)?;
+    let stream = readable_flate(stream)?;
     stream
         .decompressed_content_with_limit(limit)
         .map_err(|e| e.to_string())
 }
 
-/// Flate だけで符号化されたストリームが、最後まで伸長できなければ Err
-fn ensure_flate_complete(stream: &lopdf::Stream) -> Result<(), String> {
+/// 内容ストリームを、lopdf で最後まで伸長できる形にして返す。
+///
+/// Flate だけで符号化されたストリームが最後まで伸長できなければ Err。
+/// チェックサムだけが壊れているときは、チェックサムを付け直したコピーを返す。
+/// (flate2 のバックエンドが zlib-rs のとき、チェックサムの不一致があると、lopdf は
+/// それまでに伸長した分の一部を捨て、途中までの内容を Ok で返してしまう。)
+fn readable_flate(stream: &lopdf::Stream) -> Result<std::borrow::Cow<'_, lopdf::Stream>, String> {
+    use std::borrow::Cow;
     let flate_only = stream
         .filters()
         .map(|f| f.len() == 1 && f[0] == b"FlateDecode")
         .unwrap_or(false);
-    if flate_only && !flate_is_complete(&stream.content) {
-        return Err("corrupt or truncated Flate stream".into());
+    if !flate_only {
+        return Ok(Cow::Borrowed(stream));
     }
-    Ok(())
+    match flate_state(&stream.content) {
+        FlateState::Complete => Ok(Cow::Borrowed(stream)),
+        FlateState::ChecksumDamaged(fixed) => {
+            let mut repaired = stream.clone();
+            repaired.content = fixed;
+            Ok(Cow::Owned(repaired))
+        }
+        FlateState::Broken => Err("corrupt or truncated Flate stream".into()),
+    }
 }
 
 /// テスト用: 伸長できない、または内容が欠ける内容ストリームの例 (種類名, ストリーム)。
@@ -1523,6 +1586,40 @@ mod tests {
         let m = mid.len() / 2;
         mid[m..m + 24].fill(0xff);
         assert!(!flate_is_complete(&mid));
+    }
+
+    /// zlib のチェックサムだけが無い・合わない Flate は、内容を欠かさずに読める。
+    /// (flate2 のバックエンドが zlib-rs のとき、lopdf だけでは途中までの内容を Ok で返してしまう。)
+    #[test]
+    fn content_stream_bytes_reads_flate_with_a_bad_checksum_completely() {
+        use flate2::{Compression, write::ZlibEncoder};
+        use std::io::Write;
+        for reps in [1usize, 30, 200, 2000] {
+            let src = b"q 0 0 5 5 re f Q ".repeat(reps);
+            let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(&src).unwrap();
+            let z = enc.finish().unwrap();
+            let mut flipped = z.clone();
+            *flipped.last_mut().unwrap() ^= 0xff;
+            let mut flipped_eol = flipped.clone();
+            flipped_eol.extend_from_slice(b"\r\n");
+            for (kind, content) in [
+                ("valid", z.clone()),
+                ("checksum flipped", flipped),
+                ("checksum missing", z[..z.len() - 4].to_vec()),
+                ("checksum cut", z[..z.len() - 1].to_vec()),
+                ("checksum flipped and trailing EOL", flipped_eol),
+            ] {
+                let s =
+                    lopdf::Stream::new(lopdf::dictionary! { "Filter" => "FlateDecode" }, content);
+                assert_eq!(content_stream_bytes(&s).unwrap(), src, "{kind} reps={reps}");
+                assert_eq!(
+                    content_stream_bytes_with_limit(&s, 1 << 20).unwrap(),
+                    src,
+                    "{kind} reps={reps} (limit)"
+                );
+            }
+        }
     }
 
     /// 末尾に NUL や改ページが付いただけの内容ストリームは、解析できないものとして
