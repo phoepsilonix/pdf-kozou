@@ -1582,10 +1582,12 @@ mod tests {
         // 途中で切れた・壊れた
         assert!(!flate_is_complete(&z[..z.len() / 2]));
         assert!(!flate_is_complete(b"this is not zlib data"));
-        let mut mid = z.clone();
-        let m = mid.len() / 2;
-        mid[m..m + 24].fill(0xff);
-        assert!(!flate_is_complete(&mid));
+        // 先頭のブロックの種類が不正 (BTYPE=3 は予約) なら、どの実装でも伸長できない。
+        // (途中の数バイトを壊しただけでは、実装 (flate2 のバックエンド) によっては、たまたま
+        // 有効な deflate として読めてしまい、チェックサムだけの破損と区別できない。)
+        let mut bad_block = z.clone();
+        bad_block[2] = 0xff;
+        assert!(!flate_is_complete(&bad_block));
     }
 
     /// zlib のチェックサムだけが無い・合わない Flate は、内容を欠かさずに読める。
