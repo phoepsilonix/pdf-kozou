@@ -2434,6 +2434,20 @@ version = "0.2.0"
 source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
 
 [[package]]
+name = "hayro-svg"
+version = "0.9.0"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+dependencies = [
+ "base64 0.22.1",
+ "hayro-interpret",
+ "image",
+ "kurbo 0.13.1",
+ "rustc-hash",
+ "siphasher",
+ "xmlwriter",
+]
+
+[[package]]
 name = "hayro-syntax"
 version = "0.9.0"
 source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
@@ -4110,6 +4124,7 @@ dependencies = [
  "flate2",
  "fontdb 0.24.0",
  "hayro",
+ "hayro-svg",
  "image",
  "libjpeg-turbo-rs",
  "lopdf",

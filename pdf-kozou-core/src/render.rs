@@ -285,15 +285,42 @@ pub fn render(req: &RenderRequest) -> Result<RenderResponse> {
 
     let format = req.format.as_deref().unwrap_or("jpeg");
 
-    // SVG は従来の DocumentWriter 方式（Windows では動作しない場合あり）
+    // SVG 出力。hayro-svg (純 Rust) で出す。"auto" は失敗時に MuPDF (DocumentWriter) へフォールバックする。
     if format == "svg" {
-        crate::render::report_mupdf_only(
-            "render_svg",
-            Some(req.path.as_str()),
-            Some(req.page_index),
-            "SVG output",
-        );
-        // SVG の場合は Rust バインディングにフォールバック
+        let engine = Engine::resolve(req);
+        #[cfg(feature = "hayro")]
+        if engine != Engine::MuPdf {
+            let t0 = std::time::Instant::now();
+            match crate::render_hayro::render_svg_page(&req.path, req.page_index) {
+                Ok(s) => {
+                    eprintln!(
+                        "[render] engine=hayro-svg (requested={}) page={} {:?}",
+                        engine.name(),
+                        req.page_index,
+                        t0.elapsed()
+                    );
+                    let metadata = crate::compress::collect_metadata(&req.path);
+                    return finish_svg_string(req, s.svg, s.page_w_pt, s.page_h_pt, &metadata);
+                }
+                Err(e) if engine == Engine::Hayro => {
+                    eprintln!("[render] engine=hayro svg failed (no fallback): {e}");
+                    return Err(CoreError::Internal(format!("hayro svg: {e}")));
+                }
+                Err(e) => crate::engine_notice::report_fallback(
+                    "render_svg",
+                    Some(req.path.as_str()),
+                    Some(req.page_index),
+                    &e,
+                ),
+            }
+        }
+        #[cfg(not(feature = "hayro"))]
+        if engine == Engine::Hayro {
+            return Err(CoreError::InvalidArg(
+                "built without the \"hayro\" feature".into(),
+            ));
+        }
+        // MuPDF (従来の DocumentWriter 方式。Windows では動作しない場合あり)
         // TODO: SVG も C FFI 化する
         let mut doc =
             mupdf::Document::open(&req.path).map_err(|e| CoreError::MuPdf(e.to_string()))?;
@@ -1119,6 +1146,52 @@ static CRC_TABLE: [u32; 256] = {
     }
     table
 };
+
+/// SVG 文字列 (hayro-svg の出力) にメタデータを埋め込み、出力先 (req.output) へ書く。
+/// 出力先が無いときは base64 にして返す (JSON モード)。
+fn finish_svg_string(
+    req: &RenderRequest,
+    svg: String,
+    page_w: f32,
+    page_h: f32,
+    metadata: &[(String, String)],
+) -> Result<RenderResponse> {
+    let svg = if metadata.is_empty() {
+        svg
+    } else {
+        embed_metadata_svg(svg, metadata)
+    };
+    let (width_px, height_px) = (
+        (page_w * req.dpi as f32 / 72.0) as u32,
+        (page_h * req.dpi as f32 / 72.0) as u32,
+    );
+    if let Some(ref p) = req.output {
+        std::fs::write(p, svg.as_bytes()).map_err(CoreError::Io)?;
+        return Ok(RenderResponse {
+            ok: true,
+            image_b64: String::new(),
+            format: "svg".to_string(),
+            width_px,
+            height_px,
+            page_w_pt: page_w,
+            page_h_pt: page_h,
+            dpi: req.dpi,
+            output: Some(p.clone()),
+        });
+    }
+    use base64::Engine as _;
+    Ok(RenderResponse {
+        ok: true,
+        image_b64: base64::engine::general_purpose::STANDARD.encode(svg.as_bytes()),
+        format: "svg".into(),
+        width_px,
+        height_px,
+        page_w_pt: page_w,
+        page_h_pt: page_h,
+        dpi: req.dpi,
+        output: None,
+    })
+}
 
 // ── SVG メタデータ埋め込み ──────────────────────────────────────────────────
 //

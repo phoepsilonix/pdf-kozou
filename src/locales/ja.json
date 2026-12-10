@@ -936,7 +936,7 @@
       "keep_text_imposition": "面付けPDF（テキスト保持）",
       "split_imposition_pdf": "面付け解除（画像化PDF）",
       "split_cell_render": "面付け解除（画像出力）",
-      "render_svg": "SVG出力（MuPDFのみ対応）",
+      "render_svg": "SVG出力",
       "split_cell_svg": "面付け解除のSVG出力（MuPDFのみ対応）",
       "compress": "圧縮",
       "compress_clean": "圧縮（cleanオプション: 内容ストリームの再構築）",

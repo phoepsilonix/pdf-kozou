@@ -22,8 +22,8 @@ pub struct EngineFallback {
     pub from: &'static str,
     /// 処理の種類: "render" / "rasterize" / "rasterize_no_text" / "keep-text" /
     /// "imposition" / "rasterize_imposition" / "keep-text-imposition" / "split_imposition_pdf" /
-    /// "split_cell_render" (from = "hayro")、MuPDF でしか出せない出力 "render_svg" / "split_cell_svg"
-    /// (from = "hayro"。エンジンが hayro / auto のとき)、
+    /// "render_svg" (hayro-svg で出せなかった SVG 出力) / "split_cell_render" (from = "hayro")、
+    /// MuPDF でしか出せない出力 "split_cell_svg" (from = "hayro"。エンジンが hayro / auto のとき)、
     /// "compress" / "compress_clean" / "compress_sanitize" / "compress_subset" / "redact_crop" / "rewrite" (from = "lopdf")、
     /// 画像の最適化を適用できなかった "image_opt_partial" / "image_opt_failed" (from = "lopdf"。
     /// MuPDF への切り替えではない。`is_image_opt`)

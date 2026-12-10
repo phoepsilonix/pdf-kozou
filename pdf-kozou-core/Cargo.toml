@@ -11,7 +11,7 @@ authors = ["Masato TOYOSHIMA <phoepsilonix@gmail.com>"]
 # hayro (純 Rust の PDF ラスタライザ) による描画。埋め込みフォントなしの PDF は
 # OS のシステムフォントで代替する。既定は無効 (従来どおり MuPDF のみ)。
 # hayro 0.9 は Rust 1.92 以上が必要。
-hayro = ["dep:hayro", "dep:fontdb", "jpeg-optimize", "mozjpeg"]
+hayro = ["dep:hayro", "dep:hayro-svg", "dep:fontdb", "jpeg-optimize", "mozjpeg"]
 # JPEG の可逆最適化 (jpegtran 方式。純 Rust の libjpeg-turbo-rs)
 jpeg-optimize = ["dep:libjpeg-turbo-rs"]
 # hayro 描画結果の JPEG エンコードに mozjpeg-rs (純 Rust・BSD-3-Clause) を使う。
@@ -68,6 +68,8 @@ pdf-writer = { workspace = true }
 
 # hayro 描画 + システムフォント探索 (feature "hayro" のときだけ)
 hayro  = { version = "0.9", optional = true }
+# ページ → SVG (MuPDF を使わない SVG 出力)。既定 feature は切る (埋め込みフォント等は hayro 側の設定に従う)
+hayro-svg = { version = "0.9", optional = true, default-features = false }
 fontdb = { version = "0.24", optional = true }
 # JPEG の可逆最適化 (feature "jpeg-optimize")
 libjpeg-turbo-rs = { version = "0.9", optional = true }

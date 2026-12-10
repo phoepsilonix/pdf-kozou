@@ -35,6 +35,9 @@ mupdf-sys = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "50343
 #mupdf = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "ecc74f78b5618b35333a8b015495a342447c4bd6" }
 #mupdf-sys = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "ecc74f78b5618b35333a8b015495a342447c4bd6" }
 hayro = { git = "https://github.com/phoepsilonix/hayro.git", branch = "pdf-kozou-hayro-0.9.0" }
+# hayro-svg (PDF ページ → SVG)。hayro-interpret を hayro と同じフォークにそろえるため、同じ git から取る
+# (registry 版を使うと、別コピーの hayro-interpret が入って型が合わなくなる)。
+hayro-svg = { git = "https://github.com/phoepsilonix/hayro.git", branch = "pdf-kozou-hayro-0.9.0" }
 
 [profile.release]
 strip = "symbols"

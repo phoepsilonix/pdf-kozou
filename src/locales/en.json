@@ -936,7 +936,7 @@
       "keep_text_imposition": "imposed PDF (keep text)",
       "split_imposition_pdf": "imposition split (image PDF)",
       "split_cell_render": "imposition split (image output)",
-      "render_svg": "SVG output (MuPDF only)",
+      "render_svg": "SVG output",
       "split_cell_svg": "imposition split SVG output (MuPDF only)",
       "compress": "compression",
       "compress_clean": "compression (clean option: rebuilding content streams)",

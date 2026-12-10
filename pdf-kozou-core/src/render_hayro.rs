@@ -99,6 +99,46 @@ pub fn render_page(
     })
 }
 
+/// hayro-svg での SVG 出力結果
+pub struct HayroSvg {
+    pub svg: String,
+    pub page_w_pt: f32,
+    pub page_h_pt: f32,
+}
+
+/// ページを SVG にする (MuPDF を使わない)。出せない場合は Err(理由)。呼び出し側は MuPDF にフォールバックする。
+///
+/// 文書の描画 (render_page) と同じ読み込み・フォント解決・未対応機能の判定を使う。
+/// 画像ファイルは 1 ページの PDF にしてから SVG にするので、画像を埋め込んだ SVG になる。
+pub fn render_svg_page(path: &str, page_index: i32) -> Result<HayroSvg, String> {
+    let pdf = load_pdf(path)?;
+    let pages = pdf.pages();
+    let idx = usize::try_from(page_index).map_err(|_| "negative page index".to_string())?;
+    let page = pages
+        .get(idx)
+        .ok_or_else(|| format!("page {idx} out of range ({})", pages.len()))?;
+
+    if let Some(feature) = unsupported_feature(page) {
+        return Err(format!("unsupported feature: {feature}"));
+    }
+    let (page_w_pt, page_h_pt) = page.render_dimensions();
+    let cache = hayro_svg::RenderCache::new();
+    let svg = hayro_svg::convert(
+        page,
+        &cache,
+        &interpreter_settings(),
+        &hayro_svg::SvgRenderSettings::default(),
+    );
+    if !svg.contains("<svg") {
+        return Err("hayro-svg produced no <svg> element".into());
+    }
+    Ok(HayroSvg {
+        svg,
+        page_w_pt,
+        page_h_pt,
+    })
+}
+
 // ── 高品質アンチエイリアス (スーパーサンプリング) ────────────────────────────
 //
 // MuPDF 実装 (kozou_compute_supersample_mult) と同じ方針:
@@ -3266,5 +3306,33 @@ mod tests {
                 trellis: true
             }
         );
+    }
+
+    /// 画像ファイル (1 ページの PDF にしてから) の SVG 出力: <svg> に画像が埋め込まれ、寸法は画素数 (1pt/画素)
+    #[test]
+    fn render_svg_page_embeds_image_files() {
+        let dir = std::env::temp_dir().join(format!("kozou_hsvg_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rgba: Vec<u8> = (0..6 * 4)
+            .flat_map(|i| [(i * 9) as u8, 40, 200, if i % 3 == 0 { 90 } else { 255 }])
+            .collect();
+        let img = image::RgbaImage::from_raw(6, 4, rgba).unwrap();
+        let png = dir.join("a.png");
+        img.save(&png).unwrap();
+
+        let out = render_svg_page(png.to_str().unwrap(), 0).unwrap();
+        assert!(
+            out.svg.contains("<svg"),
+            "{}",
+            &out.svg[..out.svg.len().min(200)]
+        );
+        assert!(out.svg.contains("<image"));
+        assert_eq!((out.page_w_pt, out.page_h_pt), (6.0, 4.0));
+        // ページ番号が範囲外・PDF でも画像でもないものは Err (呼び出し側が MuPDF にフォールバックする)
+        assert!(render_svg_page(png.to_str().unwrap(), 1).is_err());
+        let txt = dir.join("a.txt");
+        std::fs::write(&txt, "hello").unwrap();
+        assert!(render_svg_page(txt.to_str().unwrap(), 0).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
