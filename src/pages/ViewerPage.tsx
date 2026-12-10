@@ -26,6 +26,7 @@ import { useHayroJpeg } from "../lib/hayroJpeg";
 import { useHayroStroke } from "../lib/hayroStroke";
 import { useI18n } from "../lib/i18n";
 import { describeOriginalUri } from "../lib/originalUri";
+import { resolvePageSizePt } from "../lib/pageSize";
 import { useRenderEngine } from "../lib/renderEngine";
 import {
   getOriginalUri,
@@ -1185,7 +1186,19 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
   const [zoom, setZoom] = useState(isNarrow ? 0.5 : 1.0);
 
   // ホーム画面のレイアウト設定（リフロー可能文書用）
-  const { convertLayoutW, convertLayoutH, convertLayoutEm } = usePdfStore();
+  const { convertLayoutW, convertLayoutH, convertLayoutEm, pageSizeId, pageOrientation } =
+    usePdfStore();
+
+  // 画像 (JPEG/PNG/SVG 等) を収めるページサイズ (ホーム画面の「ページサイズ」設定)。
+  // "画像に合わせる" のときは指定なし (自然サイズ)。向きが auto のときは、画像ごとに縦横を選ぶ。
+  // PDF には適用されない。変換・描画・情報取得のすべてに同じ値を渡す。
+  const pageFit = useMemo(() => {
+    const pt = resolvePageSizePt(pageSizeId, pageOrientation);
+    return pt
+      ? { pageWPt: pt.w, pageHPt: pt.h, autoOrient: pageOrientation === "auto" }
+      : { pageWPt: undefined, pageHPt: undefined, autoOrient: undefined };
+  }, [pageSizeId, pageOrientation]);
+  const fitKey = `${pageFit.pageWPt ?? ""}x${pageFit.pageHPt ?? ""}a${pageFit.autoOrient ? 1 : 0}`;
 
   // メイン画像キャッシュ（path, page, 描画dpi → b64。総容量に上限あり）
   const [imgCache] = useState(() => new PageImageCache());
@@ -1293,7 +1306,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
 
     // パスとレイアウトの組み合わせが変わったときだけ再取得
     // lastInfoKey が "" の場合はメタデータ更新後の強制再取得なのでスキップしない
-    const infoKey = `${path}::${convertLayoutW}x${convertLayoutH}em${convertLayoutEm}`;
+    const infoKey = `${path}::${convertLayoutW}x${convertLayoutH}em${convertLayoutEm}::${fitKey}`;
     if (infoKey === lastInfoKey.current) return;
     lastInfoKey.current = infoKey;
 
@@ -1312,6 +1325,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
       layoutW: convertLayoutW,
       layoutH: convertLayoutH,
       layoutEm: convertLayoutEm,
+      ...pageFit,
     })
       .then((i) => {
         setActiveInfo(i);
@@ -1330,6 +1344,8 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
     convertLayoutW,
     convertLayoutH,
     convertLayoutEm,
+    pageFit,
+    fitKey,
     fileList,
     pdfInfo,
   ]);
@@ -1341,21 +1357,29 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
   }, [total, viewPage]);
 
   // レイアウト変更時にレンダリングキャッシュをクリア（非 PDF 用）
-  const lastLayoutKey = useRef(`${convertLayoutW}x${convertLayoutH}em${convertLayoutEm}`);
+  const lastLayoutKey = useRef(`${convertLayoutW}x${convertLayoutH}em${convertLayoutEm}:${fitKey}`);
   useEffect(() => {
-    const key = `${convertLayoutW}x${convertLayoutH}em${convertLayoutEm}`;
+    const key = `${convertLayoutW}x${convertLayoutH}em${convertLayoutEm}:${fitKey}`;
     if (key === lastLayoutKey.current) return;
     lastLayoutKey.current = key;
-    // 非 PDF のキャッシュのみクリア（PDF はレイアウト不変）
+    // 非 PDF のキャッシュのみクリア（PDF はレイアウト・ページサイズ不変）
     for (const path of imgCache.paths()) {
       if (!path.toLowerCase().endsWith(".pdf")) {
         imgCache.deletePath(path);
         thumbCache.current.delete(path);
       }
     }
+    // ファイル一覧のカバー (1 ページ目) も、非 PDF のものは描き直す
+    setFileCoverThumbs((prev) => {
+      const next = new Map<string, string>();
+      for (const [path, b64] of prev) {
+        if (path.toLowerCase().endsWith(".pdf")) next.set(path, b64);
+      }
+      return next;
+    });
     // infoKey もリセットして再取得を促す
     lastInfoKey.current = "";
-  }, [convertLayoutW, convertLayoutH, convertLayoutEm, imgCache]);
+  }, [convertLayoutW, convertLayoutH, convertLayoutEm, fitKey, imgCache]);
 
   // 描画エンジン切替時は、旧エンジンで描画済みの画像を破棄して再描画させる
   // hayro の太らせ補正 (オン/オフ/数値) の変更時も同様
@@ -1399,6 +1423,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
         layoutW: convertLayoutW,
         layoutH: convertLayoutH,
         layoutEm: convertLayoutEm,
+        ...pageFit,
       })
         .then((b64) => {
           imgCache.set(path, page, dpi, b64);
@@ -1410,7 +1435,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
       inflight.current.set(key, task);
       return task;
     },
-    [imgCache, convertLayoutW, convertLayoutH, convertLayoutEm],
+    [imgCache, convertLayoutW, convertLayoutH, convertLayoutEm, pageFit],
   );
 
   // プリフェッチ（前後1ページ）
@@ -1552,6 +1577,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
             layoutW: convertLayoutW,
             layoutH: convertLayoutH,
             layoutEm: convertLayoutEm,
+            ...pageFit,
           });
           if (cancelled) return;
           cur[i] = b64;
@@ -1570,6 +1596,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
     convertLayoutEm,
     convertLayoutH,
     convertLayoutW,
+    pageFit,
   ]);
 
   // ── 5. ファイルカバー ──────────────────────────────────────────────────────
@@ -1587,6 +1614,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
                 layoutW: convertLayoutW,
                 layoutH: convertLayoutH,
                 layoutEm: convertLayoutEm,
+                ...pageFit,
               }),
             );
             changed = true;
@@ -1595,7 +1623,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
       }
       if (changed) setFileCoverThumbs(new Map(m));
     })();
-  }, [fileList, convertLayoutW, convertLayoutH, fileCoverThumbs, convertLayoutEm]);
+  }, [fileList, convertLayoutW, convertLayoutH, fileCoverThumbs, convertLayoutEm, pageFit]);
 
   // ── Ctrl+ホイール でズーム（non-passive で preventDefault を効かせる）──────
   useEffect(() => {

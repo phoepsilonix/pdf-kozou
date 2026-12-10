@@ -81,6 +81,9 @@ pub async fn get_pdf_info(
     layout_w: Option<f32>,
     layout_h: Option<f32>,
     layout_em: Option<f32>,
+    page_w_pt: Option<f32>,
+    page_h_pt: Option<f32>,
+    auto_orient: Option<bool>,
 ) -> Result<Value> {
     // dispatch_json 側の "info" ハンドラが auto_convert_if_needed を内部で
     // 呼んでおり、PDF の場合は no-op になるため、PDF/非PDF を区別せず
@@ -93,6 +96,10 @@ pub async fn get_pdf_info(
             "layout_w": layout_w,
             "layout_h": layout_h,
             "layout_em": layout_em,
+            // 画像のページサイズ指定 (ビューワー)。無ければ自然サイズ
+            "page_w_pt": page_w_pt,
+            "page_h_pt": page_h_pt,
+            "auto_orient": auto_orient,
         }),
     )
     .await
@@ -234,6 +241,9 @@ pub async fn render_page(
     layout_w: Option<f32>,
     layout_h: Option<f32>,
     layout_em: Option<f32>,
+    page_w_pt: Option<f32>,
+    page_h_pt: Option<f32>,
+    auto_orient: Option<bool>,
 ) -> Result<Value> {
     // sidecar 時代の CLI 単ページレンダリング処理(main.rs の
     // Commands::Render 単ページ分岐)と同じ手順を踏襲する:
@@ -246,19 +256,22 @@ pub async fn render_page(
     let response = tokio::time::timeout(
         std::time::Duration::from_secs(120),
         tokio::task::spawn_blocking(move || -> std::result::Result<String, String> {
+            // 画像は、ページサイズの指定 (ビューワーの設定) があれば、その寸法に収めた PDF にして描く。
+            // 指定が無いときは、SVG だけを自然サイズの PDF にする。変換結果はキャッシュを使い、
+            // ページ送りやズームのたびに変換し直さない。
             let is_svg = pdf_kozou_core::convert::is_svg(&path);
-            let _tmp = if is_svg {
-                pdf_kozou_core::api::auto_convert_if_needed(
-                    &path, layout_w, layout_h, layout_em, None, None, None,
-                )
-                .map_err(|e| e.to_string())?
-            } else {
-                None
-            };
-            let actual_path = if let Some((_, ref p)) = _tmp {
-                p.clone()
-            } else {
-                path
+            let converted = pdf_kozou_core::api::converted_copy_for_render(
+                &path,
+                page_w_pt,
+                page_h_pt,
+                auto_orient,
+            );
+            if is_svg && converted.is_none() {
+                return Err(format!("SVG の PDF 変換に失敗しました: {path}"));
+            }
+            let actual_path = match &converted {
+                Some(t) => t.path(),
+                None => path,
             };
 
             let req = pdf_kozou_core::render::RenderRequest {

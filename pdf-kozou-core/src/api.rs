@@ -12,6 +12,68 @@
 // CLI (main.rs) 側は run_json_mode() から dispatch_json() を呼ぶだけの
 // 薄いラッパーになっており、挙動は変わらない。
 
+/// 画像 (JPEG・PNG・BMP・GIF・TIFF・WebP・SVG) の拡張子か。ページサイズ固定は、画像入力のときだけ適用する。
+pub fn is_image_path(path: &str) -> bool {
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "jpg" | "jpeg" | "png" | "bmp" | "gif" | "tiff" | "tif" | "webp" | "svg"
+    )
+}
+
+/// 画像を PDF にしたものを、キャッシュから返す (無ければ作る)。ビューワーの描画 (1 ページごとに
+/// 呼ばれる) 用。`auto_convert_if_needed` と同じ変換だが、一時ファイルを使い回すので、
+/// 同じ画像を何度も変換し直さない。
+///
+/// - ページサイズの指定 (`page_w_pt` と `page_h_pt` が両方とも正) があれば、その寸法に、縦横比を保って
+///   収める (向き自動 = `auto_orient`)。
+/// - 指定が無いときは、SVG だけを自然サイズで変換する (MuPDF が SVG を直接開くと、透過が黒くなるため)。
+///   ほかの画像は None (そのまま描く。lopdf・hayro は 1 画素 = 1pt で扱う)。
+/// - 画像でないときと、作れなかったときも None。
+pub fn converted_copy_for_render(
+    input: &str,
+    page_w_pt: Option<f32>,
+    page_h_pt: Option<f32>,
+    auto_orient: Option<bool>,
+) -> Option<std::sync::Arc<crate::image_pdf::TempPdf>> {
+    use crate::convert::{ConvertRequest, convert_to_pdf, is_svg};
+
+    if !is_image_path(input) {
+        return None;
+    }
+    let fit = match (page_w_pt, page_h_pt) {
+        (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w, h)),
+        _ => None,
+    };
+    if fit.is_none() && !is_svg(input) {
+        return None;
+    }
+    let ao = fit.is_some() && auto_orient.unwrap_or(false);
+    let variant = match fit {
+        Some((w, h)) => format!("fit:{w}x{h}:{ao}"),
+        None => "natural".to_string(),
+    };
+    let key = crate::image_pdf::file_cache_key(input, &variant)?;
+    crate::image_pdf::cached_pdf(key, |out| {
+        convert_to_pdf(&ConvertRequest {
+            input: input.to_string(),
+            output: out.to_string(),
+            layout_w: None,
+            layout_h: None,
+            layout_em: None,
+            page_w_pt: fit.map(|f| f.0),
+            page_h_pt: fit.map(|f| f.1),
+            auto_orient: fit.map(|_| ao),
+        })
+        .map(|_| ())
+        .map_err(|e| format!("{input}: convert: {e}"))
+    })
+}
+
 pub fn auto_convert_if_needed(
     input: &str,
     layout_w: Option<f32>,
@@ -38,17 +100,7 @@ pub fn auto_convert_if_needed(
 
     // ページサイズ固定は画像入力のときのみ適用する。
     // DOCX/EPUB 等の reflowable 文書は layout で制御し、ここでは固定しない。
-    let is_image = {
-        let ext = std::path::Path::new(input)
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_lowercase())
-            .unwrap_or_default();
-        matches!(
-            ext.as_str(),
-            "jpg" | "jpeg" | "png" | "bmp" | "gif" | "tiff" | "tif" | "webp" | "svg"
-        )
-    };
+    let is_image = is_image_path(input);
     let (pw, ph, ao) = if is_image {
         (page_w_pt, page_h_pt, auto_orient)
     } else {
@@ -163,7 +215,9 @@ pub fn dispatch_json(line: &str) -> String {
                 let r: Req = serde_json::from_str(line)?;
 
                 // 非 PDF は lw/lh/lem を考慮して一時 PDF に変換してから info 取得
-                let _tmp = auto_convert_if_needed(&r.path, lw, lh, lem, None, None, None)?;
+                // ページサイズの指定 (ビューワー) があれば、画像はその寸法に収めた PDF のページ情報を返す。
+                // 指定が無ければ自然サイズ (1 画素 = 1pt)。
+                let _tmp = auto_convert_if_needed(&r.path, lw, lh, lem, pw_pt, ph_pt, auto_orient)?;
                 let actual_path = if let Some((_, ref p)) = _tmp {
                     p.as_str()
                 } else {

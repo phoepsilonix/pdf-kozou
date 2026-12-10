@@ -845,6 +845,14 @@ export interface ConvertOptions {
   layoutH?: number;
   /** ベースフォントサイズ (pt)。省略時は 12pt */
   layoutEm?: number;
+  /**
+   * 画像 (JPEG/PNG/SVG 等) を収めるページサイズ (pt)。幅・高さの両方があるとき、画像はこの寸法に
+   * 縦横比を保って中央に収める。省略時は画像の自然サイズ (1 画素 = 1pt)。PDF には適用されない。
+   */
+  pageWPt?: number;
+  pageHPt?: number;
+  /** true: 画像の縦横に合わせてページの縦横を入れ替える (pageWPt/pageHPt があるときのみ) */
+  autoOrient?: boolean;
 }
 
 /** 非 PDF ファイル（EPUB, XPS, HTML, CBZ, DOCX, 画像等）を PDF に変換する */
@@ -1094,6 +1102,9 @@ export async function getPdfInfo(path: string, options?: ConvertOptions): Promis
     layoutW: options?.layoutW ?? null,
     layoutH: options?.layoutH ?? null,
     layoutEm: options?.layoutEm ?? null,
+    pageWPt: options?.pageWPt ?? null,
+    pageHPt: options?.pageHPt ?? null,
+    autoOrient: options?.autoOrient ?? null,
   });
   infoHook?.(path);
   return info;
@@ -1119,6 +1130,9 @@ export async function renderPage(
     layoutW: options?.layoutW ?? null,
     layoutH: options?.layoutH ?? null,
     layoutEm: options?.layoutEm ?? null,
+    pageWPt: options?.pageWPt ?? null,
+    pageHPt: options?.pageHPt ?? null,
+    autoOrient: options?.autoOrient ?? null,
   });
   return resp.image_b64;
 }

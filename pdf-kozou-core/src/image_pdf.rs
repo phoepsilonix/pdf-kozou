@@ -684,67 +684,160 @@ pub fn natural_size_pt_file(path: &str) -> Option<(f32, f32)> {
     natural_size_pt(&std::fs::read(path).ok()?)
 }
 
-/// 描画用に作った、画像の 1 ページ PDF の一時ファイル (持っている間は消えない)
-pub struct RenderPdf(tempfile::NamedTempFile);
+/// 描画用に作った 1 ページ PDF の一時ファイル (持っている間は消えない。最後の持ち主が手放すと消える)
+pub struct TempPdf {
+    file: tempfile::NamedTempFile,
+    bytes: u64,
+}
 
-impl RenderPdf {
+impl TempPdf {
     pub fn path(&self) -> String {
-        self.0.path().to_string_lossy().to_string()
+        self.file.path().to_string_lossy().to_string()
     }
 }
 
-type RenderKey = (String, u64, Option<std::time::SystemTime>);
-type RenderCache = std::sync::Mutex<Vec<(RenderKey, std::sync::Arc<RenderPdf>)>>;
+/// 作った PDF のキャッシュ。ビューワーは 1 ページごとに描画を呼び、一覧のサムネイルも同じ画像を
+/// 繰り返し描くので、同じ画像を何度も復号し直さないため。
+/// 件数と合計サイズの上限を超えたら、使われていない順に捨てる (LRU)。
+struct TempPdfCache {
+    max_entries: usize,
+    max_bytes: u64,
+    /// 古い順 (末尾が最近使ったもの)
+    items: Vec<(String, std::sync::Arc<TempPdf>)>,
+}
 
-/// 作った PDF のキャッシュ (パス・サイズ・更新時刻ごと)。ビューワーは 1 ページごとに描画を呼ぶので、
-/// 同じ画像を何度も復号し直さないため。
-static RENDER_CACHE: std::sync::OnceLock<RenderCache> = std::sync::OnceLock::new();
-const RENDER_CACHE_MAX: usize = 4;
+impl TempPdfCache {
+    const fn new(max_entries: usize, max_bytes: u64) -> Self {
+        Self {
+            max_entries,
+            max_bytes,
+            items: Vec::new(),
+        }
+    }
 
-/// MuPDF で画像を描くときに渡す、1 ページの PDF (1 画素 = 1pt)。
+    fn get(&mut self, key: &str) -> Option<std::sync::Arc<TempPdf>> {
+        let i = self.items.iter().position(|(k, _)| k == key)?;
+        let it = self.items.remove(i);
+        let v = it.1.clone();
+        self.items.push(it);
+        Some(v)
+    }
+
+    fn put(&mut self, key: String, v: std::sync::Arc<TempPdf>) {
+        self.items.retain(|(k, _)| *k != key);
+        self.items.push((key, v));
+        // 最新の 1 件は、大きくても残す
+        while self.items.len() > 1
+            && (self.items.len() > self.max_entries
+                || self.items.iter().map(|(_, v)| v.bytes).sum::<u64>() > self.max_bytes)
+        {
+            self.items.remove(0);
+        }
+    }
+}
+
+/// 一時ファイルの置き場所 (Tauri 側の kozou_temp_dir と同じ)
+fn kozou_temp_dir() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join("pdf-kozou");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+const TEMP_PREFIX: &str = "img_render_";
+
+/// 前回までに残った一時ファイル (異常終了などで消えなかったもの) を、1 日たったら取り除く。
+fn purge_stale_once(dir: &std::path::Path) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let limit = std::time::Duration::from_secs(24 * 60 * 60);
+        for e in rd.flatten() {
+            if !e.file_name().to_string_lossy().starts_with(TEMP_PREFIX) {
+                continue;
+            }
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > limit);
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    });
+}
+
+/// 描画用の 1 ページ PDF のキャッシュの上限: 件数と、合計サイズ (一時ファイルの)
+const CACHE_MAX_ENTRIES: usize = 256;
+const CACHE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
+
+static TEMP_PDFS: std::sync::Mutex<TempPdfCache> =
+    std::sync::Mutex::new(TempPdfCache::new(CACHE_MAX_ENTRIES, CACHE_MAX_BYTES));
+
+/// `key` の 1 ページ PDF を、キャッシュから返す。無ければ `make` に、書き出す先のパスを渡して作る。
+/// 作れなかったときは None (呼び出し側は元のファイルをそのまま使う)。
+/// `make` を呼んでいる間は、キャッシュの錠を持たない (描画の並行を妨げない)。
+pub fn cached_pdf(
+    key: String,
+    make: impl FnOnce(&str) -> Result<(), String>,
+) -> Option<std::sync::Arc<TempPdf>> {
+    if let Ok(mut c) = TEMP_PDFS.lock()
+        && let Some(v) = c.get(&key)
+    {
+        return Some(v);
+    }
+    let dir = kozou_temp_dir();
+    purge_stale_once(&dir);
+    let tmp = tempfile::Builder::new()
+        .prefix(TEMP_PREFIX)
+        .suffix(".pdf")
+        .tempfile_in(&dir)
+        .ok()?;
+    let path = tmp.path().to_string_lossy().to_string();
+    if let Err(e) = make(&path) {
+        eprintln!("[image-pdf] not converted for rendering: {e}");
+        return None;
+    }
+    let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let v = std::sync::Arc::new(TempPdf { file: tmp, bytes });
+    if let Ok(mut c) = TEMP_PDFS.lock() {
+        c.put(key, v.clone());
+    }
+    Some(v)
+}
+
+/// ファイル (パス・サイズ・更新時刻) と、変換の違い (`variant`) からキャッシュのキーを作る。
+/// ファイルが書き換わったら、キーも変わる。
+pub fn file_cache_key(path: &str, variant: &str) -> Option<String> {
+    let m = std::fs::metadata(path).ok()?;
+    let t = m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    Some(format!("{path}\0{}\0{t}\0{variant}", m.len()))
+}
+
+/// MuPDF・hayro で画像を描くときに渡す、1 ページの PDF (1 画素 = 1pt)。
 ///
 /// MuPDF に画像を直接開かせると、解像度メタデータでページ寸法が決まり、hayro・変換と
 /// 寸法が食い違うので、同じ寸法の PDF にして渡す。解像度メタデータを使う設定のとき、
 /// 画像でないとき、1 ページにできないとき (複数ページの TIFF など) は None (元のファイルをそのまま描く)。
-pub fn pdf_copy_for_render(path: &str) -> Option<std::sync::Arc<RenderPdf>> {
-    if honors_metadata_dpi() {
+pub fn pdf_copy_for_render(path: &str) -> Option<std::sync::Arc<TempPdf>> {
+    if honors_metadata_dpi() || !head_is_image(path) {
         return None;
     }
-    let meta = std::fs::metadata(path).ok()?;
-    let key: RenderKey = (path.to_string(), meta.len(), meta.modified().ok());
-    let cache = RENDER_CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new()));
-    if let Ok(c) = cache.lock()
-        && let Some((_, v)) = c.iter().find(|(k, _)| *k == key)
-    {
-        return Some(v.clone());
-    }
-    if !head_is_image(path) {
-        return None;
-    }
-    let data = std::fs::read(path).ok()?;
-    let mut doc = match image_bytes_to_document_with(&data, None, false) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("[image-pdf] {path}: not converted for rendering: {e}");
-            return None;
-        }
-    };
-    let dir = std::env::temp_dir().join("pdf-kozou");
-    let _ = std::fs::create_dir_all(&dir);
-    let mut tmp = tempfile::Builder::new()
-        .prefix("img_render_")
-        .suffix(".pdf")
-        .tempfile_in(&dir)
-        .ok()?;
-    doc.save_to(tmp.as_file_mut()).ok()?;
-    let v = std::sync::Arc::new(RenderPdf(tmp));
-    if let Ok(mut c) = cache.lock() {
-        if c.len() >= RENDER_CACHE_MAX {
-            c.remove(0);
-        }
-        c.push((key, v.clone()));
-    }
-    Some(v)
+    let key = file_cache_key(path, "px")?;
+    cached_pdf(key, |out| {
+        let data = std::fs::read(path).map_err(|e| format!("{path}: read: {e}"))?;
+        let mut doc =
+            image_bytes_to_document_with(&data, None, false).map_err(|e| format!("{path}: {e}"))?;
+        doc.save(out).map_err(|e| format!("{path}: write: {e}"))?;
+        Ok(())
+    })
 }
 
 /// 画像のバイト列を 1 ページの PDF のバイト列にする (描画用)。
@@ -1355,6 +1448,59 @@ mod tests {
         // PDF・画像でないものは対象外
         std::fs::write(dir.join("x.pdf"), b"%PDF-1.7\n").unwrap();
         assert!(pdf_copy_for_render(&dir.join("x.pdf").to_string_lossy()).is_none());
+        // ファイルが書き換わったら (サイズが変わったら)、作り直す
+        std::fs::write(&f, jpeg_with_density(320, 160, 1, 300)).unwrap();
+        let c = pdf_copy_for_render(&p).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&a, &c));
+        assert_eq!(
+            page_info(&Document::load(c.path()).unwrap()).0,
+            vec![0.0, 0.0, 320.0, 160.0]
+        );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temp_pdf(bytes: u64) -> std::sync::Arc<TempPdf> {
+        std::sync::Arc::new(TempPdf {
+            file: tempfile::NamedTempFile::new().unwrap(),
+            bytes,
+        })
+    }
+
+    #[test]
+    fn temp_pdf_cache_evicts_least_recently_used() {
+        let mut c = TempPdfCache::new(3, 1000);
+        for k in ["a", "b", "c"] {
+            c.put(k.into(), temp_pdf(10));
+        }
+        assert!(c.get("a").is_some()); // a を使った → 古いのは b
+        c.put("d".into(), temp_pdf(10));
+        assert!(c.get("b").is_none());
+        assert!(c.get("a").is_some() && c.get("c").is_some() && c.get("d").is_some());
+        // 合計サイズの上限: 大きなものを足すと、古いものから捨てる。最新の 1 件は、上限を超えても残す
+        c.put("big".into(), temp_pdf(900));
+        assert!(c.get("big").is_some());
+        assert!(c.items.iter().map(|(_, v)| v.bytes).sum::<u64>() <= 1000);
+        c.put("huge".into(), temp_pdf(5000));
+        assert_eq!(c.items.len(), 1);
+        assert!(c.get("huge").is_some());
+        // 同じキーは置き換わる
+        c.put("huge".into(), temp_pdf(1));
+        assert_eq!(c.items.len(), 1);
+    }
+
+    #[test]
+    fn cached_pdf_calls_make_once_and_skips_failures() {
+        let key = format!("test-key-{}", std::process::id());
+        let mut calls = 0;
+        let a = cached_pdf(key.clone(), |out| {
+            calls += 1;
+            std::fs::write(out, b"%PDF-1.7\n").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        let b = cached_pdf(key, |_| panic!("must be cached")).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&a, &b));
+        assert_eq!(calls, 1);
+        // 作れなかったものは覚えない
+        assert!(cached_pdf("fail-key".into(), |_| Err("no".into())).is_none());
     }
 }
