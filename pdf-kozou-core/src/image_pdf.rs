@@ -8,9 +8,13 @@
 // MuPDF を使わないので、PDF 操作が lopdf・描画が hayro のとき、画像を追加しても
 // MuPDF へフォールバックしない。
 //
-// MuPDF (kozou_convert_to_pdf) と合わせた規則:
-//   - 解像度が分からない画像は 96dpi として、ページ寸法 (pt) = 画素数 × 72 / dpi
-//     (JPEG は JFIF の密度、PNG は pHYs を読む)
+// ページ寸法の規則:
+//   - 既定は 1 画素 = 1pt (72dpi)。画像に埋め込まれた解像度 (JPEG の JFIF・PNG の pHYs など) は
+//     使わない。同じ画素数の画像は、形式・メタデータによらず、同じページ寸法になる
+//     (MuPDF は解像度メタデータでページ寸法を決めるため、同じ画素数でも A3 になったり A4 に
+//     なったりしていた)。SVG は svg2pdf が、数値だけの寸法を 1 単位 = 1pt にするので、同じ規則
+//   - 環境変数 PDF_KOZOU_IMAGE_DPI=metadata のときだけ、従来どおり埋め込みの解像度を使う
+//     (無ければ 96dpi。MuPDF と同じ。ページ寸法 (pt) = 画素数 × 72 / dpi)
 //   - ページサイズ固定 (fit) のときは、縦横比を保って中央に収める。
 //     auto_orient なら画像の縦横に合わせてページの縦横を入れ替える
 //   - JPEG の EXIF の向き (1〜8) は、配置行列で表示向きに直す (画素は変えない)
@@ -23,8 +27,16 @@
 
 use lopdf::{Document, Object, Stream, dictionary};
 
-/// 解像度が分からない画像の既定値 (MuPDF と同じ)
+/// 解像度メタデータを使うとき、解像度が分からない画像の既定値 (MuPDF と同じ)
 const DEFAULT_DPI: f32 = 96.0;
+
+/// 解像度メタデータを使わないときの dpi (1 画素 = 1pt)
+const PX_DPI: f32 = 72.0;
+
+/// 埋め込みの解像度をページ寸法に使うか (環境変数 PDF_KOZOU_IMAGE_DPI=metadata)。既定は使わない。
+pub fn honors_metadata_dpi() -> bool {
+    std::env::var("PDF_KOZOU_IMAGE_DPI").is_ok_and(|v| v.trim().eq_ignore_ascii_case("metadata"))
+}
 
 /// ページサイズの固定指定 (pt)
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -455,29 +467,30 @@ fn from_dynamic(
     })
 }
 
-/// JPEG 以外 (PNG・BMP・GIF・TIFF・WebP) を、`image` クレートで復号して取り込む
-fn decode_raster(kind: Kind, data: &[u8]) -> Result<Decoded, String> {
+fn raster_format(kind: Kind) -> Option<(image::ImageFormat, &'static str)> {
     use image::ImageFormat as F;
-    let (format, name) = match kind {
-        Kind::Png => (F::Png, "PNG"),
-        Kind::Bmp => (F::Bmp, "BMP"),
-        Kind::Gif => (F::Gif, "GIF"),
-        Kind::Tiff => (F::Tiff, "TIFF"),
-        Kind::WebP => (F::WebP, "WebP"),
-        Kind::Jpeg => return Err("JPEG is not decoded".into()),
-    };
-    let (dpi, orientation) = match kind {
+    match kind {
+        Kind::Png => Some((F::Png, "PNG")),
+        Kind::Bmp => Some((F::Bmp, "BMP")),
+        Kind::Gif => Some((F::Gif, "GIF")),
+        Kind::Tiff => Some((F::Tiff, "TIFF")),
+        Kind::WebP => Some((F::WebP, "WebP")),
+        Kind::Jpeg => None,
+    }
+}
+
+/// 解像度 (メタデータ) と向き。複数ページの TIFF・複数フレームの GIF は、1 ページにできないので Err
+fn raster_extras(kind: Kind, data: &[u8]) -> Result<(Option<(f32, f32)>, u8), String> {
+    Ok(match kind {
         Kind::Png => (png_dpi(data), 1),
         Kind::Bmp => (bmp_dpi(data), 1),
         Kind::Tiff => {
-            // 複数ページの TIFF は、1 ページにできない
             if Tiff::new(data).and_then(|t| t.ifd_count()).unwrap_or(1) > 1 {
                 return Err("multi-page TIFF".into());
             }
             (tiff_dpi(data), exif_orientation(data))
         }
         Kind::Gif => {
-            // アニメーション (複数フレーム) の GIF は、1 ページにできない
             use image::AnimationDecoder;
             let dec = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(data))
                 .map_err(|e| format!("GIF decode: {e}"))?;
@@ -487,7 +500,13 @@ fn decode_raster(kind: Kind, data: &[u8]) -> Result<Decoded, String> {
             (None, 1)
         }
         _ => (None, 1),
-    };
+    })
+}
+
+/// JPEG 以外 (PNG・BMP・GIF・TIFF・WebP) を、`image` クレートで復号して取り込む
+fn decode_raster(kind: Kind, data: &[u8]) -> Result<Decoded, String> {
+    let (format, name) = raster_format(kind).ok_or("JPEG is not decoded")?;
+    let (dpi, orientation) = raster_extras(kind, data)?;
     let img = image::load_from_memory_with_format(data, format)
         .map_err(|e| format!("{name} decode: {e}"))?;
     from_dynamic(img, dpi, orientation)
@@ -524,9 +543,14 @@ fn orientation_matrix(o: u8) -> M {
 }
 
 /// (ページ幅, ページ高さ, 画像を置く行列)
-fn layout(d: &Decoded, fit: Option<PageFit>) -> (f32, f32, M) {
-    let mut sw = d.w as f32 * 72.0 / d.dpi_x;
-    let mut sh = d.h as f32 * 72.0 / d.dpi_y;
+fn layout(d: &Decoded, fit: Option<PageFit>, use_meta_dpi: bool) -> (f32, f32, M) {
+    let (dx, dy) = if use_meta_dpi {
+        (d.dpi_x, d.dpi_y)
+    } else {
+        (PX_DPI, PX_DPI)
+    };
+    let mut sw = d.w as f32 * 72.0 / dx;
+    let mut sh = d.h as f32 * 72.0 / dy;
     if d.orientation >= 5 {
         std::mem::swap(&mut sw, &mut sh);
     }
@@ -549,8 +573,8 @@ fn layout(d: &Decoded, fit: Option<PageFit>) -> (f32, f32, M) {
     (pw, ph, m)
 }
 
-fn build(d: Decoded, fit: Option<PageFit>) -> Result<Document, String> {
-    let (pw, ph, m) = layout(&d, fit);
+fn build(d: Decoded, fit: Option<PageFit>, use_meta_dpi: bool) -> Result<Document, String> {
+    let (pw, ph, m) = layout(&d, fit, use_meta_dpi);
     if !(pw.is_finite() && ph.is_finite() && pw > 0.0 && ph > 0.0) {
         return Err("invalid page size".into());
     }
@@ -595,11 +619,132 @@ fn build(d: Decoded, fit: Option<PageFit>) -> Result<Document, String> {
 
 /// 画像のバイト列を 1 ページの PDF (lopdf のドキュメント) にする。
 pub fn image_bytes_to_document(data: &[u8], fit: Option<PageFit>) -> Result<Document, String> {
+    image_bytes_to_document_with(data, fit, honors_metadata_dpi())
+}
+
+/// `image_bytes_to_document` で、解像度メタデータを使うかを指定する。
+pub fn image_bytes_to_document_with(
+    data: &[u8],
+    fit: Option<PageFit>,
+    use_meta_dpi: bool,
+) -> Result<Document, String> {
     let d = match sniff(data).ok_or("not a supported image")? {
         Kind::Jpeg => decode_jpeg(data)?,
         kind => decode_raster(kind, data)?,
     };
-    build(d, fit)
+    build(d, fit, use_meta_dpi)
+}
+
+/// 画像の、ページ寸法 (pt。向きを直した後。1 画素 = 1pt) を、画像を復号せずに調べる。
+///
+/// MuPDF で変換するとき、ページ寸法を画素数にそろえる (MuPDF は解像度メタデータで決める) ために使う。
+/// 解像度メタデータを使う設定のとき、対応する画像でないとき、複数ページ (TIFF・GIF) のときは None。
+pub fn natural_size_pt(data: &[u8]) -> Option<(f32, f32)> {
+    if honors_metadata_dpi() {
+        return None;
+    }
+    let kind = sniff(data)?;
+    let (w, h, orientation) = match kind {
+        Kind::Jpeg => {
+            let d = decode_jpeg(data).ok()?;
+            (d.w, d.h, d.orientation)
+        }
+        _ => {
+            let (format, _) = raster_format(kind)?;
+            let (_, orientation) = raster_extras(kind, data).ok()?;
+            let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(data), format)
+                .into_dimensions()
+                .ok()?;
+            (w, h, orientation)
+        }
+    };
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (w, h) = (w as f32 * 72.0 / PX_DPI, h as f32 * 72.0 / PX_DPI);
+    Some(if orientation >= 5 { (h, w) } else { (w, h) })
+}
+
+/// ファイルの先頭の印が、この処理で扱える画像か (PDF や大きな文書を、丸ごと読まないため)
+fn head_is_image(path: &str) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; 32];
+    let n = f.read(&mut head).unwrap_or(0);
+    sniff(&head[..n]).is_some()
+}
+
+/// `natural_size_pt` のファイル版
+pub fn natural_size_pt_file(path: &str) -> Option<(f32, f32)> {
+    if honors_metadata_dpi() || !head_is_image(path) {
+        return None;
+    }
+    natural_size_pt(&std::fs::read(path).ok()?)
+}
+
+/// 描画用に作った、画像の 1 ページ PDF の一時ファイル (持っている間は消えない)
+pub struct RenderPdf(tempfile::NamedTempFile);
+
+impl RenderPdf {
+    pub fn path(&self) -> String {
+        self.0.path().to_string_lossy().to_string()
+    }
+}
+
+type RenderKey = (String, u64, Option<std::time::SystemTime>);
+type RenderCache = std::sync::Mutex<Vec<(RenderKey, std::sync::Arc<RenderPdf>)>>;
+
+/// 作った PDF のキャッシュ (パス・サイズ・更新時刻ごと)。ビューワーは 1 ページごとに描画を呼ぶので、
+/// 同じ画像を何度も復号し直さないため。
+static RENDER_CACHE: std::sync::OnceLock<RenderCache> = std::sync::OnceLock::new();
+const RENDER_CACHE_MAX: usize = 4;
+
+/// MuPDF で画像を描くときに渡す、1 ページの PDF (1 画素 = 1pt)。
+///
+/// MuPDF に画像を直接開かせると、解像度メタデータでページ寸法が決まり、hayro・変換と
+/// 寸法が食い違うので、同じ寸法の PDF にして渡す。解像度メタデータを使う設定のとき、
+/// 画像でないとき、1 ページにできないとき (複数ページの TIFF など) は None (元のファイルをそのまま描く)。
+pub fn pdf_copy_for_render(path: &str) -> Option<std::sync::Arc<RenderPdf>> {
+    if honors_metadata_dpi() {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    let key: RenderKey = (path.to_string(), meta.len(), meta.modified().ok());
+    let cache = RENDER_CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    if let Ok(c) = cache.lock()
+        && let Some((_, v)) = c.iter().find(|(k, _)| *k == key)
+    {
+        return Some(v.clone());
+    }
+    if !head_is_image(path) {
+        return None;
+    }
+    let data = std::fs::read(path).ok()?;
+    let mut doc = match image_bytes_to_document_with(&data, None, false) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("[image-pdf] {path}: not converted for rendering: {e}");
+            return None;
+        }
+    };
+    let dir = std::env::temp_dir().join("pdf-kozou");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut tmp = tempfile::Builder::new()
+        .prefix("img_render_")
+        .suffix(".pdf")
+        .tempfile_in(&dir)
+        .ok()?;
+    doc.save_to(tmp.as_file_mut()).ok()?;
+    let v = std::sync::Arc::new(RenderPdf(tmp));
+    if let Ok(mut c) = cache.lock() {
+        if c.len() >= RENDER_CACHE_MAX {
+            c.remove(0);
+        }
+        c.push((key, v.clone()));
+    }
+    Some(v)
 }
 
 /// 画像のバイト列を 1 ページの PDF のバイト列にする (描画用)。
@@ -622,6 +767,16 @@ pub fn convert_file(input: &str, output: &str, fit: Option<PageFit>) -> Result<(
 mod tests {
     use super::*;
     use image::{ImageEncoder, codecs::jpeg::JpegEncoder, codecs::png::PngEncoder};
+
+    /// 解像度メタデータを使う (従来の MuPDF 相当。メタデータが無ければ 96dpi) 変換
+    fn doc_meta(data: &[u8], fit: Option<PageFit>) -> Result<Document, String> {
+        image_bytes_to_document_with(data, fit, true)
+    }
+
+    /// 解像度メタデータを使わない (既定。1 画素 = 1pt) 変換
+    fn doc_px(data: &[u8], fit: Option<PageFit>) -> Result<Document, String> {
+        image_bytes_to_document_with(data, fit, false)
+    }
 
     fn png(w: u32, h: u32, color: image::ExtendedColorType, px: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -701,7 +856,7 @@ mod tests {
     #[test]
     fn jpeg_is_embedded_as_is_at_96dpi() {
         let j = jpeg(192, 96);
-        let doc = reload(image_bytes_to_document(&j, None).unwrap());
+        let doc = reload(doc_meta(&j, None).unwrap());
         let (mb, c) = page_info(&doc);
         assert_eq!(mb, vec![0.0, 0.0, 144.0, 72.0]); // 192px @96dpi = 144pt
         assert_eq!(cm(&c), vec![144.0, 0.0, 0.0, 72.0, 0.0, 0.0]);
@@ -721,10 +876,7 @@ mod tests {
     #[test]
     fn png_rgb_roundtrip_and_alpha_smask() {
         let rgb: Vec<u8> = (0..4 * 2 * 3).map(|i| i as u8 * 7).collect();
-        let doc = reload(
-            image_bytes_to_document(&png(4, 2, image::ExtendedColorType::Rgb8, &rgb), None)
-                .unwrap(),
-        );
+        let doc = reload(doc_meta(&png(4, 2, image::ExtendedColorType::Rgb8, &rgb), None).unwrap());
         let img = doc
             .objects
             .values()
@@ -737,10 +889,8 @@ mod tests {
         let rgba: Vec<u8> = (0..4 * 2)
             .flat_map(|i| [10, 20, 30, if i == 0 { 0 } else { 255 }])
             .collect();
-        let doc = reload(
-            image_bytes_to_document(&png(4, 2, image::ExtendedColorType::Rgba8, &rgba), None)
-                .unwrap(),
-        );
+        let doc =
+            reload(doc_meta(&png(4, 2, image::ExtendedColorType::Rgba8, &rgba), None).unwrap());
         let img = doc
             .objects
             .values()
@@ -758,10 +908,8 @@ mod tests {
 
         // 完全に不透明なら SMask を付けない
         let opaque: Vec<u8> = (0..8).flat_map(|_| [1, 2, 3, 255]).collect();
-        let doc = reload(
-            image_bytes_to_document(&png(4, 2, image::ExtendedColorType::Rgba8, &opaque), None)
-                .unwrap(),
-        );
+        let doc =
+            reload(doc_meta(&png(4, 2, image::ExtendedColorType::Rgba8, &opaque), None).unwrap());
         assert!(
             !doc.objects
                 .values()
@@ -773,9 +921,7 @@ mod tests {
     #[test]
     fn png_gray_and_gray_alpha() {
         let g = [0u8, 64, 128, 255];
-        let doc = reload(
-            image_bytes_to_document(&png(2, 2, image::ExtendedColorType::L8, &g), None).unwrap(),
-        );
+        let doc = reload(doc_meta(&png(2, 2, image::ExtendedColorType::L8, &g), None).unwrap());
         let img = doc
             .objects
             .values()
@@ -788,9 +934,7 @@ mod tests {
         );
         assert_eq!(img.decompressed_content().unwrap(), g);
         let ga = [10u8, 255, 20, 0, 30, 255, 40, 255];
-        let doc = reload(
-            image_bytes_to_document(&png(2, 2, image::ExtendedColorType::La8, &ga), None).unwrap(),
-        );
+        let doc = reload(doc_meta(&png(2, 2, image::ExtendedColorType::La8, &ga), None).unwrap());
         assert!(
             doc.objects
                 .values()
@@ -826,17 +970,17 @@ mod tests {
     fn fit_centers_and_auto_orient_swaps() {
         let j = jpeg(200, 100); // 150x75pt、横長
         let fit = PageFit::new(Some(595.0), Some(842.0), false).unwrap();
-        let (mb, c) = page_info(&image_bytes_to_document(&j, Some(fit)).unwrap());
+        let (mb, c) = page_info(&doc_meta(&j, Some(fit)).unwrap());
         assert_eq!(mb, vec![0.0, 0.0, 595.0, 842.0]);
         let m = cm(&c);
         assert!((m[0] - 595.0).abs() < 1e-2 && (m[3] - 297.5).abs() < 1e-2);
         assert!(m[4].abs() < 1e-2 && (m[5] - (842.0 - 297.5) / 2.0).abs() < 1e-2);
 
         let fit = PageFit::new(Some(595.0), Some(842.0), true).unwrap();
-        let (mb, _) = page_info(&image_bytes_to_document(&j, Some(fit)).unwrap());
+        let (mb, _) = page_info(&doc_meta(&j, Some(fit)).unwrap());
         assert_eq!(mb, vec![0.0, 0.0, 842.0, 595.0]); // 横長画像 → 横ページ
         let tall = jpeg(100, 200);
-        let (mb, _) = page_info(&image_bytes_to_document(&tall, Some(fit)).unwrap());
+        let (mb, _) = page_info(&doc_meta(&tall, Some(fit)).unwrap());
         assert_eq!(mb, vec![0.0, 0.0, 595.0, 842.0]);
         assert!(PageFit::new(Some(0.0), Some(10.0), true).is_none());
         assert!(PageFit::new(None, Some(10.0), true).is_none());
@@ -848,7 +992,7 @@ mod tests {
         for be in [true, false] {
             let r = with_exif(&j, 6, be);
             assert_eq!(exif_orientation(&r[12..]), 6);
-            let doc = image_bytes_to_document(&r, None).unwrap();
+            let doc = doc_meta(&r, None).unwrap();
             let (mb, c) = page_info(&doc);
             assert_eq!(mb, vec![0.0, 0.0, 75.0, 150.0]); // 縦横が入れ替わる
             // 6 = 時計回り 90 度: 保存画像の左上 (0,1) は表示の右上 (75,150) へ
@@ -862,7 +1006,7 @@ mod tests {
         // 全向きで、単位正方形の 4 隅が表示ボックスの 4 隅に移る
         for o in 1..=8u8 {
             let r = with_exif(&j, u16::from(o), false);
-            let (mb, c) = page_info(&image_bytes_to_document(&r, None).unwrap());
+            let (mb, c) = page_info(&doc_meta(&r, None).unwrap());
             let (pw, ph) = (mb[2], mb[3]);
             let m = cm(&c);
             let mut seen = std::collections::BTreeSet::new();
@@ -891,7 +1035,7 @@ mod tests {
         j[pos + 7] = 1;
         j[pos + 8..pos + 10].copy_from_slice(&72u16.to_be_bytes());
         j[pos + 10..pos + 12].copy_from_slice(&72u16.to_be_bytes());
-        let (mb, _) = page_info(&image_bytes_to_document(&j, None).unwrap());
+        let (mb, _) = page_info(&doc_meta(&j, None).unwrap());
         assert_eq!(mb, vec![0.0, 0.0, 144.0, 72.0]);
         // dots per cm
         j[pos + 7] = 2;
@@ -900,8 +1044,8 @@ mod tests {
         assert!((d.dpi_x - 71.12).abs() < 0.01);
 
         // GIF の印だけで中身が壊れているものは Err
-        assert!(image_bytes_to_document(b"GIF89a....", None).is_err());
-        assert!(image_bytes_to_document(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 2], None).is_err());
+        assert!(doc_meta(b"GIF89a....", None).is_err());
+        assert!(doc_meta(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 2], None).is_err());
         // 4 成分 (CMYK) の SOF0 は未対応
         let mut cmyk = vec![0xFF, 0xD8, 0xFF, 0xC0, 0, 20, 8, 0, 2, 0, 2, 4];
         cmyk.extend_from_slice(&[0; 12]);
@@ -961,7 +1105,7 @@ mod tests {
         ] {
             let data = encode(&img, f);
             assert_eq!(sniff(&data), Some(kind), "{f:?}");
-            let doc = reload(image_bytes_to_document(&data, None).unwrap());
+            let doc = reload(doc_meta(&data, None).unwrap());
             let im = first_image(&doc);
             assert_eq!(
                 (
@@ -981,7 +1125,7 @@ mod tests {
         use image::{Delay, Frame, RgbaImage, codecs::gif::GifEncoder};
         let (img, _) = rgb_4x2();
         let data = encode(&img, image::ImageFormat::Gif);
-        let doc = reload(image_bytes_to_document(&data, None).unwrap());
+        let doc = reload(doc_meta(&data, None).unwrap());
         let im = first_image(&doc);
         assert_eq!(im.dict.get(b"Width").unwrap().as_i64().unwrap(), 4);
 
@@ -1000,7 +1144,7 @@ mod tests {
                 .collect();
             enc.encode_frames(frames).unwrap();
         }
-        let e = image_bytes_to_document(&anim, None).unwrap_err();
+        let e = doc_meta(&anim, None).unwrap_err();
         assert!(e.contains("multi-frame"), "{e}");
     }
 
@@ -1013,7 +1157,7 @@ mod tests {
         b[42..46].copy_from_slice(&11811i32.to_le_bytes());
         let (x, y) = bmp_dpi(&b).unwrap();
         assert!((x - 300.0).abs() < 0.1 && (y - 300.0).abs() < 0.1);
-        let (mb, _) = page_info(&image_bytes_to_document(&b, None).unwrap());
+        let (mb, _) = page_info(&doc_meta(&b, None).unwrap());
         assert!((mb[2] - 4.0 * 72.0 / 300.0).abs() < 0.01);
         b[38..46].fill(0); // 解像度なし → 96dpi
         assert!(bmp_dpi(&b).is_none());
@@ -1104,7 +1248,113 @@ mod tests {
             end.to_be_bytes()
         });
         t.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
-        let e = image_bytes_to_document(&t, None).unwrap_err();
+        let e = doc_meta(&t, None).unwrap_err();
         assert!(e.contains("multi-page"), "{e}");
+    }
+
+    /// JFIF の密度を書き換えた JPEG
+    fn jpeg_with_density(w: u32, h: u32, units: u8, dens: u16) -> Vec<u8> {
+        let mut j = jpeg(w, h);
+        let pos = j.windows(5).position(|x| x == b"JFIF\0").unwrap();
+        j[pos + 7] = units;
+        j[pos + 8..pos + 10].copy_from_slice(&dens.to_be_bytes());
+        j[pos + 10..pos + 12].copy_from_slice(&dens.to_be_bytes());
+        j
+    }
+
+    /// pHYs (単位 = メートル) を IHDR の直後に差し込んだ PNG
+    fn png_with_dpi(w: u32, h: u32, dpi: Option<f32>) -> Vec<u8> {
+        let mut p = png(
+            w,
+            h,
+            image::ExtendedColorType::L8,
+            &vec![0u8; (w * h) as usize],
+        );
+        if let Some(dpi) = dpi {
+            let ppm = (dpi / 0.0254).round() as u32;
+            let mut chunk = Vec::new();
+            chunk.extend_from_slice(&9u32.to_be_bytes());
+            chunk.extend_from_slice(b"pHYs");
+            chunk.extend_from_slice(&ppm.to_be_bytes());
+            chunk.extend_from_slice(&ppm.to_be_bytes());
+            chunk.push(1);
+            chunk.extend_from_slice(&[0, 0, 0, 0]);
+            p.splice(33..33, chunk);
+        }
+        p
+    }
+
+    /// 同じ画素数なら、解像度メタデータや形式によらず、同じページ寸法 (1 画素 = 1pt)
+    #[test]
+    fn same_pixels_give_same_page_size_regardless_of_metadata() {
+        let (w, h) = (1000u32, 1414u32);
+        let files: Vec<(&str, Vec<u8>)> = vec![
+            ("jpg 72dpi", jpeg_with_density(w, h, 1, 72)),
+            ("jpg 96dpi", jpeg_with_density(w, h, 1, 96)),
+            ("jpg 300dpi", jpeg_with_density(w, h, 1, 300)),
+            ("jpg 密度なし (縦横比のみ)", jpeg_with_density(w, h, 0, 1)),
+            ("jpg 118dpcm", jpeg_with_density(w, h, 2, 118)),
+            ("png 解像度なし", png_with_dpi(w, h, None)),
+            ("png 72dpi", png_with_dpi(w, h, Some(72.0))),
+            ("png 300dpi", png_with_dpi(w, h, Some(300.0))),
+        ];
+        for (name, data) in &files {
+            let (mb, c) = page_info(&doc_px(data, None).unwrap());
+            assert_eq!(mb, vec![0.0, 0.0, 1000.0, 1414.0], "{name}");
+            assert_eq!(cm(&c), vec![1000.0, 0.0, 0.0, 1414.0, 0.0, 0.0], "{name}");
+            assert_eq!(natural_size_pt(data), Some((1000.0, 1414.0)), "{name}");
+        }
+        // メタデータを使う設定では、従来どおり解像度で変わる
+        let sizes: Vec<f32> = files
+            .iter()
+            .map(|(_, d)| page_info(&doc_meta(d, None).unwrap()).0[2])
+            .collect();
+        assert!(sizes.iter().any(|&s| (s - 240.0).abs() < 0.1)); // 300dpi
+        assert!(sizes.iter().any(|&s| (s - 750.0).abs() < 0.1)); // 96dpi・解像度なし
+        assert!(sizes.iter().any(|&s| (s - 1000.0).abs() < 0.1)); // 72dpi
+    }
+
+    /// 向きを直した寸法 (EXIF の向き 5〜8 は縦横が入れ替わる) と、複数ページ・未対応の None
+    #[test]
+    fn natural_size_follows_orientation_and_skips_multipage() {
+        let j = jpeg(200, 100);
+        assert_eq!(natural_size_pt(&j), Some((200.0, 100.0)));
+        assert_eq!(
+            natural_size_pt(&with_exif(&j, 6, false)),
+            Some((100.0, 200.0))
+        );
+        assert_eq!(
+            natural_size_pt(&with_exif(&j, 3, true)),
+            Some((200.0, 100.0))
+        );
+        let (img, _) = rgb_4x2();
+        for f in [
+            image::ImageFormat::Bmp,
+            image::ImageFormat::Tiff,
+            image::ImageFormat::WebP,
+            image::ImageFormat::Gif,
+        ] {
+            assert_eq!(natural_size_pt(&encode(&img, f)), Some((4.0, 2.0)), "{f:?}");
+        }
+        assert_eq!(natural_size_pt(b"%PDF-1.7"), None);
+        assert_eq!(natural_size_pt(b"<svg/>"), None);
+    }
+
+    #[test]
+    fn render_copy_has_pixel_size_and_is_cached() {
+        let dir = std::env::temp_dir().join(format!("kozou_imgpdf_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.jpg");
+        std::fs::write(&f, jpeg_with_density(300, 150, 1, 300)).unwrap();
+        let p = f.to_string_lossy().to_string();
+        let a = pdf_copy_for_render(&p).unwrap();
+        let doc = Document::load(a.path()).unwrap();
+        assert_eq!(page_info(&doc).0, vec![0.0, 0.0, 300.0, 150.0]);
+        let b = pdf_copy_for_render(&p).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&a, &b)); // 同じファイルは作り直さない
+        // PDF・画像でないものは対象外
+        std::fs::write(dir.join("x.pdf"), b"%PDF-1.7\n").unwrap();
+        assert!(pdf_copy_for_render(&dir.join("x.pdf").to_string_lossy()).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

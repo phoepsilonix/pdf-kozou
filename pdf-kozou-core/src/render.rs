@@ -376,7 +376,13 @@ pub fn render(req: &RenderRequest) -> Result<RenderResponse> {
 
     // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
     // 一時コピーを渡す (直すものが無ければ元のまま。結果はファイルごとにキャッシュする)。
-    let mu_input = crate::font_gidfix_lopdf::mupdf_input(req.path.as_str());
+    // 画像 (JPEG・PNG など) は、MuPDF に直接開かせると、解像度メタデータでページ寸法が決まって、
+    // hayro・変換と寸法が食い違う。1 画素 = 1pt の 1 ページ PDF にして渡す (作れなければ元のまま)。
+    let img_pdf = crate::image_pdf::pdf_copy_for_render(req.path.as_str());
+    let mu_input = match &img_pdf {
+        Some(t) => crate::font_gidfix_lopdf::mupdf_input_if(false, &t.path()),
+        None => crate::font_gidfix_lopdf::mupdf_input(req.path.as_str()),
+    };
     let c_path =
         CString::new(mu_input.path()).map_err(|_| CoreError::InvalidArg("invalid path".into()))?;
 

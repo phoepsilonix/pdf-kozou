@@ -123,13 +123,27 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
         let lw = req.layout_w.unwrap_or(450.0);
         let lh = req.layout_h.unwrap_or(600.0);
         let lem = req.layout_em.unwrap_or(12.0);
-        let pw = req.page_w_pt.unwrap_or(0.0);
-        let ph = req.page_h_pt.unwrap_or(0.0);
-        let auto_orient = if req.auto_orient.unwrap_or(false) {
+        let mut pw = req.page_w_pt.unwrap_or(0.0);
+        let mut ph = req.page_h_pt.unwrap_or(0.0);
+        let mut auto_orient = if req.auto_orient.unwrap_or(false) {
             1
         } else {
             0
         };
+        // ページサイズの指定が無い画像は、MuPDF に任せると、解像度メタデータでページ寸法が決まり、
+        // 同じ画素数でも寸法が食い違う (lopdf / hayro や SVG と合わない)。画素数から決めた寸法
+        // (1 画素 = 1pt) を、ページサイズ固定として渡して、そろえる。
+        // 複数ページの TIFF・GIF や、画像でないもの (natural_size_pt が None) は、従来どおり。
+        if !(pw > 0.0 && ph > 0.0)
+            && let Some((nw, nh)) = crate::image_pdf::natural_size_pt_file(&req.input)
+        {
+            pw = nw;
+            ph = nh;
+            auto_orient = 0;
+            eprintln!(
+                "[convert] image page size from pixels: {nw}x{nh}pt (ignoring resolution metadata)"
+            );
+        }
 
         eprintln!(
             "[convert] calling C FFI: layout={lw}x{lh} em={lem} page={pw}x{ph} auto_orient={auto_orient}"
