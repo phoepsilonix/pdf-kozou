@@ -21,13 +21,16 @@ lopdf      = "0.47"
 flate2     = "1"
 # SVG 入力を正しい PDF（ソフトマスク・不透明度保持）に変換するため。
 # MuPDF の SVG リーダは画像 luminance マスクを解釈できず透明部分が黒くなる。
-# 0.13/0.11 で内部 usvg のバージョンが異なる。0.11(usvg 0.42) はマスク・不透明度を
-# 正しく出力することを実機検証済み。0.13(usvg 0.47) は透過が washout する不具合あり。
+# svg2pdf 0.13 (usvg 0.45)。0.11 (usvg 0.42) と、透過・マスク・グラデーションの不透明度・
+# フィルタ・ブレンド・パターン・文字入りの SVG と、MuPDF が出力した SVG (画像の SMask は <mask>) の
+# 描画が同じことを、MuPDF と hayro の両方で確かめた (to_pdf・to_chunk とも)。
+# 以前の透過の不具合は、svg2pdf の出力を MuPDF が再出力 (kozou_convert_to_pdf) したことが
+# 原因で、svg2pdf の出力は正しい (convert.rs の SVG 変換は MuPDF を通さない)。
 # usvg は svg2pdf::usvg を使う（別途宣言するとバージョン二重化で型不一致になる）。
-svg2pdf    = "=0.11.0"
-# pdf-writer は svg2pdf 0.11 が依存するのと同じ 0.10 系に統一する
+svg2pdf    = "0.13"
+# pdf-writer は svg2pdf が依存するのと同じ 0.12 系に統一する
 # （svg2pdf::to_chunk が返す Chunk/Ref を扱うため。バージョンがズレると型不一致）。
-pdf-writer = "0.10"
+pdf-writer = "0.12"
 
 [patch.crates-io]
 mupdf = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "503436311635d91907ef3d951ee856450c253505" }

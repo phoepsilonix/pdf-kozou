@@ -271,7 +271,8 @@ fn svg_to_pdf(input: &str, output: &str) -> Result<()> {
         &tree,
         svg2pdf::ConversionOptions::default(),
         svg2pdf::PageOptions::default(),
-    );
+    )
+    .map_err(|e| CoreError::Internal(format!("svg2pdf failed: {e}")))?;
 
     std::fs::write(output, pdf)?;
     Ok(())
@@ -329,7 +330,8 @@ fn svg_to_pdf_sized(
     let off_y = (th - draw_h) / 2.0;
 
     // SVG を独立 chunk（XObject）へ変換。XObject は 1×1 ポイントの単位。
-    let (svg_chunk, svg_ref) = svg2pdf::to_chunk(&tree, svg2pdf::ConversionOptions::default());
+    let (svg_chunk, svg_ref) = svg2pdf::to_chunk(&tree, svg2pdf::ConversionOptions::default())
+        .map_err(|e| CoreError::Internal(format!("svg2pdf failed: {e}")))?;
 
     // 本体側の ID を採番。
     let mut alloc = Ref::new(1);
