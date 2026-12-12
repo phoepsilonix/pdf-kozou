@@ -2364,7 +2364,7 @@ dependencies = [
 [[package]]
 name = "hayro"
 version = "0.9.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 dependencies = [
  "ab_glyph_rasterizer",
  "bytemuck",
@@ -2380,12 +2380,12 @@ dependencies = [
 [[package]]
 name = "hayro-ccitt"
 version = "0.5.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 
 [[package]]
 name = "hayro-cmap"
 version = "0.1.1"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 dependencies = [
  "brotli 8.0.4",
  "hayro-postscript",
@@ -2394,7 +2394,7 @@ dependencies = [
 [[package]]
 name = "hayro-font"
 version = "0.5.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -2409,7 +2409,7 @@ dependencies = [
 [[package]]
 name = "hayro-interpret"
 version = "0.9.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -2426,7 +2426,7 @@ dependencies = [
 [[package]]
 name = "hayro-jbig2"
 version = "0.4.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 dependencies = [
  "fearless_simd",
  "hayro-ccitt",
@@ -2435,7 +2435,7 @@ dependencies = [
 [[package]]
 name = "hayro-jpeg2000"
 version = "0.5.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 dependencies = [
  "fearless_simd",
 ]
@@ -2443,12 +2443,12 @@ dependencies = [
 [[package]]
 name = "hayro-postscript"
 version = "0.2.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 
 [[package]]
 name = "hayro-svg"
 version = "0.9.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 dependencies = [
  "base64 0.22.1",
  "hayro-interpret",
@@ -2462,7 +2462,7 @@ dependencies = [
 [[package]]
 name = "hayro-syntax"
 version = "0.9.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#f0397a1116723de622488d25df8214c1de76efaf"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.9.0#2015c48995d3aaa340633722f80444f8b8564d96"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",
@@ -6094,7 +6094,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
