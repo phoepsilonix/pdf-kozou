@@ -33,8 +33,8 @@ svg2pdf    = "0.13"
 pdf-writer = "0.12"
 
 [patch.crates-io]
-mupdf = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "503436311635d91907ef3d951ee856450c253505" }
-mupdf-sys = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "503436311635d91907ef3d951ee856450c253505" }
+mupdf = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "b42376ef4991214c16d1e5c7a13422975dbe8ad6" }
+mupdf-sys = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "b42376ef4991214c16d1e5c7a13422975dbe8ad6" }
 #mupdf = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "ecc74f78b5618b35333a8b015495a342447c4bd6" }
 #mupdf-sys = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "ecc74f78b5618b35333a8b015495a342447c4bd6" }
 hayro = { git = "https://github.com/phoepsilonix/hayro.git", branch = "pdf-kozou-hayro-0.9.0" }
