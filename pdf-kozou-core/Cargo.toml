@@ -67,9 +67,9 @@ svg2pdf    = { workspace = true }
 pdf-writer = { workspace = true }
 
 # hayro 描画 + システムフォント探索 (feature "hayro" のときだけ)
-hayro  = { version = "0.9", optional = true }
+hayro  = { version = "0.10", optional = true }
 # ページ → SVG (MuPDF を使わない SVG 出力)。既定 feature は切る (埋め込みフォント等は hayro 側の設定に従う)
-hayro-svg = { version = "0.9", optional = true, default-features = false }
+hayro-svg = { version = "0.10", optional = true, default-features = false }
 fontdb = { version = "0.24", optional = true }
 # JPEG の可逆最適化 (feature "jpeg-optimize")
 libjpeg-turbo-rs = { version = "0.9", optional = true }
