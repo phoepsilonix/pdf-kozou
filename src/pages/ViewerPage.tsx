@@ -27,7 +27,7 @@ import { useHayroJpeg } from "../lib/hayroJpeg";
 import { useHayroStroke } from "../lib/hayroStroke";
 import { useI18n } from "../lib/i18n";
 import { describeOriginalUri } from "../lib/originalUri";
-import { resolvePageSizePt } from "../lib/pageSize";
+import { pageFitFor } from "../lib/pageSize";
 import { useRenderEngine } from "../lib/renderEngine";
 import {
   getOriginalUri,
@@ -1192,13 +1192,12 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
 
   // 画像 (JPEG/PNG/SVG 等) を収めるページサイズ (ホーム画面の「ページサイズ」設定)。
   // "画像に合わせる" のときは指定なし (自然サイズ)。向きが auto のときは、画像ごとに縦横を選ぶ。
-  // PDF には適用されない。変換・描画・情報取得のすべてに同じ値を渡す。
-  const pageFit = useMemo(() => {
-    const pt = resolvePageSizePt(pageSizeId, pageOrientation);
-    return pt
-      ? { pageWPt: pt.w, pageHPt: pt.h, autoOrient: pageOrientation === "auto" }
-      : { pageWPt: undefined, pageHPt: undefined, autoOrient: undefined };
-  }, [pageSizeId, pageOrientation]);
+  // PDF には適用されない。変換・描画・情報取得のすべてに同じ値を渡す (ファイルを追加するときも
+  // 同じ指定を使うので、追加時に変換した結果を、ここで使い回せる)。
+  const pageFit = useMemo(
+    () => pageFitFor(pageSizeId, pageOrientation),
+    [pageSizeId, pageOrientation],
+  );
   const fitKey = `${pageFit.pageWPt ?? ""}x${pageFit.pageHPt ?? ""}a${pageFit.autoOrient ? 1 : 0}`;
 
   // メイン画像キャッシュ（path, page, 描画dpi → b64。総容量に上限あり）

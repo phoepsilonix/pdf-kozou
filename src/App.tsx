@@ -69,6 +69,7 @@ import { initHayroStroke } from "./lib/hayroStroke";
 import { useI18n } from "./lib/i18n";
 import { initKeepTextMode } from "./lib/keepTextMode";
 import { loadLastTool, saveLastTool } from "./lib/lastTool";
+import { pageFitFor } from "./lib/pageSize";
 import { initPdfBackend } from "./lib/pdfBackend";
 import { initRenderEngine } from "./lib/renderEngine";
 import { formatFilenameForSpeech } from "./lib/speakName";
@@ -321,10 +322,14 @@ export default function App() {
       await Promise.all(
         pdfPaths.map(async (path) => {
           try {
+            // ビューワーと同じページサイズの指定で情報を取る。非 PDF (SVG・画像) の変換結果は
+            // ファイルと指定ごとにキャッシュされるので、ビューワーで開くときに、変換し直さずに済む。
+            const { pageSizeId, pageOrientation } = usePdfStore.getState();
             const info = await getPdfInfo(path, {
               layoutW: convertLayoutW,
               layoutH: convertLayoutH,
               layoutEm: convertLayoutEm,
+              ...pageFitFor(pageSizeId, pageOrientation),
             });
             const stat = await invoke<{ size: number; modified?: number }>("get_file_stat", {
               path,

@@ -25,6 +25,68 @@ pub fn is_image_path(path: &str) -> bool {
     )
 }
 
+/// 変換結果のキャッシュのキーに入れる、変換の違い。
+/// 画像・SVG は、ページサイズ指定の有無 (と向き自動) だけで決まる。それ以外 (EPUB・DOCX など、
+/// 文書を流し込むもの) は、レイアウトの指定 (幅・高さ・文字サイズ) で決まる。
+fn convert_variant(
+    input: &str,
+    layout: (Option<f32>, Option<f32>, Option<f32>),
+    fit: Option<(f32, f32)>,
+    auto_orient: bool,
+) -> String {
+    if is_image_path(input) {
+        match fit {
+            Some((w, h)) => format!("fit:{w}x{h}:{auto_orient}"),
+            None => "natural".to_string(),
+        }
+    } else {
+        let (w, h, em) = layout;
+        format!("layout:{w:?}x{h:?}x{em:?}")
+    }
+}
+
+/// ページサイズの指定 (幅と高さが両方とも正) を取り出す
+fn page_fit(page_w_pt: Option<f32>, page_h_pt: Option<f32>) -> Option<(f32, f32)> {
+    match (page_w_pt, page_h_pt) {
+        (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w, h)),
+        _ => None,
+    }
+}
+
+/// 非 PDF を PDF にしたものを、キャッシュから返す (無ければ作る)。同じファイル (パス・サイズ・更新時刻)
+/// と同じ変換の指定なら、2 回目以降は変換しない。作れなかったときは None。
+///
+/// ページサイズの固定は画像・SVG のときだけ、レイアウトの指定は文書のときだけ有効 (`auto_convert_if_needed` と同じ)。
+fn cached_conversion(
+    input: &str,
+    layout: (Option<f32>, Option<f32>, Option<f32>),
+    fit: Option<(f32, f32)>,
+    auto_orient: bool,
+) -> Option<std::sync::Arc<crate::image_pdf::TempPdf>> {
+    use crate::convert::{ConvertRequest, convert_to_pdf};
+
+    let is_image = is_image_path(input);
+    let layout = if is_image { (None, None, None) } else { layout };
+    let fit = if is_image { fit } else { None };
+    let ao = fit.is_some() && auto_orient;
+
+    let key = crate::image_pdf::file_cache_key(input, &convert_variant(input, layout, fit, ao))?;
+    crate::image_pdf::cached_pdf(key, |out| {
+        convert_to_pdf(&ConvertRequest {
+            input: input.to_string(),
+            output: out.to_string(),
+            layout_w: layout.0,
+            layout_h: layout.1,
+            layout_em: layout.2,
+            page_w_pt: fit.map(|f| f.0),
+            page_h_pt: fit.map(|f| f.1),
+            auto_orient: fit.map(|_| ao),
+        })
+        .map(|_| ())
+        .map_err(|e| format!("{input}: convert: {e}"))
+    })
+}
+
 /// 画像を PDF にしたものを、キャッシュから返す (無ければ作る)。ビューワーの描画 (1 ページごとに
 /// 呼ばれる) 用。`auto_convert_if_needed` と同じ変換だが、一時ファイルを使い回すので、
 /// 同じ画像を何度も変換し直さない。
@@ -40,38 +102,45 @@ pub fn converted_copy_for_render(
     page_h_pt: Option<f32>,
     auto_orient: Option<bool>,
 ) -> Option<std::sync::Arc<crate::image_pdf::TempPdf>> {
-    use crate::convert::{ConvertRequest, convert_to_pdf, is_svg};
+    use crate::convert::is_svg;
 
     if !is_image_path(input) {
         return None;
     }
-    let fit = match (page_w_pt, page_h_pt) {
-        (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w, h)),
-        _ => None,
-    };
+    let fit = page_fit(page_w_pt, page_h_pt);
     if fit.is_none() && !is_svg(input) {
         return None;
     }
-    let ao = fit.is_some() && auto_orient.unwrap_or(false);
-    let variant = match fit {
-        Some((w, h)) => format!("fit:{w}x{h}:{ao}"),
-        None => "natural".to_string(),
-    };
-    let key = crate::image_pdf::file_cache_key(input, &variant)?;
-    crate::image_pdf::cached_pdf(key, |out| {
-        convert_to_pdf(&ConvertRequest {
-            input: input.to_string(),
-            output: out.to_string(),
-            layout_w: None,
-            layout_h: None,
-            layout_em: None,
-            page_w_pt: fit.map(|f| f.0),
-            page_h_pt: fit.map(|f| f.1),
-            auto_orient: fit.map(|_| ao),
-        })
-        .map(|_| ())
-        .map_err(|e| format!("{input}: convert: {e}"))
-    })
+    cached_conversion(input, (None, None, None), fit, auto_orient.unwrap_or(false))
+}
+
+/// 非 PDF (SVG・画像・EPUB・DOCX など) を PDF にしたものを、キャッシュから返す。ファイルの情報の取得
+/// (`info`) 用。ビューワーは、ファイルを切り替えたり設定を変えたりするたびに情報を取り直すので、
+/// 毎回変換し直すと、SVG などの重い変換のたびに待たされる。描画 (`converted_copy_for_render`) とキャッシュを
+/// 共有する (同じファイルで同じ変換の指定なら、どちらかが作ったものを、もう一方が使う)。
+///
+/// PDF・対応していない形式・作れなかったときは None。そのときは、呼び出し側が `auto_convert_if_needed` を
+/// 使う (PDF の補正と、変換の失敗の報告は、そちらが行う)。
+pub fn converted_copy_cached(
+    input: &str,
+    layout_w: Option<f32>,
+    layout_h: Option<f32>,
+    layout_em: Option<f32>,
+    page_w_pt: Option<f32>,
+    page_h_pt: Option<f32>,
+    auto_orient: Option<bool>,
+) -> Option<std::sync::Arc<crate::image_pdf::TempPdf>> {
+    use crate::convert::{is_mupdf_supported, is_pdf};
+
+    if is_pdf(input) || !is_mupdf_supported(input) {
+        return None;
+    }
+    cached_conversion(
+        input,
+        (layout_w, layout_h, layout_em),
+        page_fit(page_w_pt, page_h_pt),
+        auto_orient.unwrap_or(false),
+    )
 }
 
 pub fn auto_convert_if_needed(
@@ -217,8 +286,18 @@ pub fn dispatch_json(line: &str) -> String {
                 // 非 PDF は lw/lh/lem を考慮して一時 PDF に変換してから info 取得
                 // ページサイズの指定 (ビューワー) があれば、画像はその寸法に収めた PDF のページ情報を返す。
                 // 指定が無ければ自然サイズ (1 画素 = 1pt)。
-                let _tmp = auto_convert_if_needed(&r.path, lw, lh, lem, pw_pt, ph_pt, auto_orient)?;
-                let actual_path = if let Some((_, ref p)) = _tmp {
+                // 変換結果はキャッシュを使う (同じファイル・同じ指定なら、2 回目以降は変換しない)。
+                let cached = converted_copy_cached(&r.path, lw, lh, lem, pw_pt, ph_pt, auto_orient);
+                let cached_path = cached.as_ref().map(|c| c.path());
+                let _tmp = if cached.is_some() {
+                    None
+                } else {
+                    auto_convert_if_needed(&r.path, lw, lh, lem, pw_pt, ph_pt, auto_orient)?
+                };
+                let converted = cached.is_some() || _tmp.is_some();
+                let actual_path = if let Some(ref p) = cached_path {
+                    p.as_str()
+                } else if let Some((_, ref p)) = _tmp {
                     p.as_str()
                 } else {
                     &r.path
@@ -231,7 +310,7 @@ pub fn dispatch_json(line: &str) -> String {
                 };
 
                 // 変換した場合は file_size を元ファイルのサイズに戻す
-                if _tmp.is_some() {
+                if converted {
                     resp.file_size = std::fs::metadata(&r.path).map(|m| m.len()).unwrap_or(0);
                 }
 
@@ -971,4 +1050,59 @@ pub fn render_to_dir(
     }
 
     Ok(serde_json::json!({ "ok": true, "files": file_list }))
+}
+
+#[cfg(test)]
+mod convert_cache_tests {
+    use super::{convert_variant, page_fit};
+
+    const NONE3: (Option<f32>, Option<f32>, Option<f32>) = (None, None, None);
+
+    #[test]
+    fn variant_of_images_depends_only_on_the_page_fit() {
+        // 画像・SVG は、レイアウトの指定に影響されない
+        let a = convert_variant("a.svg", (Some(450.0), Some(600.0), Some(12.0)), None, false);
+        assert_eq!(a, convert_variant("b.PNG", NONE3, None, false));
+        assert_eq!(a, "natural");
+        // ページサイズの指定と向き自動で、別の変換になる
+        let fit = Some((595.28, 841.89));
+        let f1 = convert_variant("a.png", NONE3, fit, false);
+        let f2 = convert_variant("a.png", NONE3, fit, true);
+        assert_ne!(f1, a);
+        assert_ne!(f1, f2);
+        assert!(f1.starts_with("fit:"));
+    }
+
+    #[test]
+    fn variant_of_documents_depends_only_on_the_layout() {
+        let l1 = convert_variant(
+            "a.epub",
+            (Some(450.0), Some(600.0), Some(12.0)),
+            None,
+            false,
+        );
+        let l2 = convert_variant(
+            "a.epub",
+            (Some(450.0), Some(600.0), Some(14.0)),
+            None,
+            false,
+        );
+        assert_ne!(l1, l2);
+        // 文書は、ページサイズの指定に影響されない
+        let fit = Some((595.28, 841.89));
+        assert_eq!(
+            l1,
+            convert_variant("a.epub", (Some(450.0), Some(600.0), Some(12.0)), fit, true)
+        );
+        assert!(l1.starts_with("layout:"));
+    }
+
+    #[test]
+    fn page_fit_needs_both_sides_to_be_positive() {
+        assert_eq!(page_fit(Some(10.0), Some(20.0)), Some((10.0, 20.0)));
+        assert_eq!(page_fit(Some(10.0), None), None);
+        assert_eq!(page_fit(Some(0.0), Some(20.0)), None);
+        assert_eq!(page_fit(Some(-1.0), Some(20.0)), None);
+        assert_eq!(page_fit(None, None), None);
+    }
 }

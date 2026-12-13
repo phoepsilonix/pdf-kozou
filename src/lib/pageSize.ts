@@ -61,6 +61,24 @@ export function resolvePageSizePt(
 }
 
 /**
+ * 画像・SVG の変換 (getPdfInfo / renderPage / convertToPdf) に渡す、ページサイズの指定。
+ * "image" (画像に合わせる) は、指定なし (自然サイズ)。向きが auto のときは、画像ごとに縦横を選ぶ。
+ * PDF には適用されない。
+ *
+ * ファイルを追加するとき (App) とビューワーで、同じ指定を渡す。変換結果はファイルと指定ごとに
+ * キャッシュされるので、指定が違うと、同じファイルを別々に変換し直すことになる。
+ */
+export function pageFitFor(
+  id: PageSizeId,
+  orientation: PageOrientation,
+): { pageWPt?: number; pageHPt?: number; autoOrient?: boolean } {
+  const pt = resolvePageSizePt(id, orientation);
+  return pt
+    ? { pageWPt: pt.w, pageHPt: pt.h, autoOrient: orientation === "auto" }
+    : { pageWPt: undefined, pageHPt: undefined, autoOrient: undefined };
+}
+
+/**
  * プレビュー用：枠のアスペクト比 (w/h) を返す。"image" のときは画像比をそのまま使う。
  */
 export function pageFrameAspect(
