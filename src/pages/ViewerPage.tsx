@@ -16,6 +16,7 @@ import { PageHeader, Spinner } from "../components/common";
 import { MetadataEditModal, type PdfMeta } from "../components/MetadataEditModal";
 import { NumInput } from "../components/NumInput";
 import { useA11y } from "../hooks/useA11y";
+import { useDelayedFlag } from "../hooks/useDelayedFlag";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { usePageAnnouncer } from "../hooks/usePageAnnouncer";
 import { useMobilePlatformState } from "../hooks/usePlatform";
@@ -1211,6 +1212,10 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
   );
   const mainImg = shown?.b64 ?? "";
   const [mainLoading, setMainLoading] = useState(false);
+  // 描き直しに時間がかかるとき (SVG の変換、大きな画像、ページサイズ設定の変更など) は、
+  // 前の画像を残したまま、その上にスピナーを重ねる。速いときはちらつかないよう 0.4 秒待つ。
+  // 画像がまだ無いときは、下の (mainLoading && !mainImg) のスピナーを使う。
+  const showReloading = useDelayedFlag(mainLoading && mainImg !== "", 400);
 
   // stext（遅延取得）
   const [textBlocks, setTextBlocks] = useState<STextBlock[]>([]);
@@ -1967,6 +1972,22 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
                         }}
                       >
                         <LinkLayer links={pageLinks} onNavigate={setViewPage} zoom={zoom} />
+                      </div>
+                    )}
+                    {/* 描き直し中 (前の画像を残している間) のスピナー */}
+                    {showReloading && (
+                      <div
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          background: "rgba(0,0,0,0.25)",
+                          pointerEvents: "none",
+                        }}
+                      >
+                        <div style={s.viewSpinner} className="kozou-spinner" />
                       </div>
                     )}
                   </div>

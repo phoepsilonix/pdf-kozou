@@ -5,6 +5,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { BusyOverlay } from "./components/BusyOverlay";
 import { EngineFallbackToast } from "./components/EngineFallbackToast";
 import { I18nProvider } from "./lib/i18n";
 import { initUiScale } from "./lib/uiScale";
@@ -23,6 +24,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <I18nProvider>
       <App />
+      <BusyOverlay />
       <EngineFallbackToast />
     </I18nProvider>
   </React.StrictMode>,

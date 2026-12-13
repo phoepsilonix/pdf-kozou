@@ -2,6 +2,7 @@
 // Tauri バックエンドコマンドの TypeScript ラッパー
 
 import { invoke } from "@tauri-apps/api/core";
+import { withBusy } from "../store/useBusyStore";
 import { invokeDialog } from "./fileDialogGuard";
 
 // ── パスユーティリティ ────────────────────────────────────────────────────────
@@ -855,19 +856,30 @@ export interface ConvertOptions {
   autoOrient?: boolean;
 }
 
+/**
+ * 読み込み・変換に時間がかかったときのスピナー (BusyOverlay) 用の表示文言 (i18n のキーと変数)。
+ * SVG は変換に時間がかかりやすいので、専用の文言にする。
+ */
+function busyLabel(path: string): [string, Record<string, string>] {
+  const name = path.split(/[/\\]/).pop() ?? path;
+  return [/\.svg$/i.test(path) ? "busy.converting_svg" : "busy.loading_file", { name }];
+}
+
 /** 非 PDF ファイル（EPUB, XPS, HTML, CBZ, DOCX, 画像等）を PDF に変換する */
 export async function convertToPdf(
   input: string,
   output: string,
   options?: ConvertOptions,
 ): Promise<ConvertResponse> {
-  return invoke<ConvertResponse>("convert_to_pdf", {
-    input,
-    output,
-    layoutW: options?.layoutW ?? null,
-    layoutH: options?.layoutH ?? null,
-    layoutEm: options?.layoutEm ?? null,
-  });
+  return withBusy(...busyLabel(input), () =>
+    invoke<ConvertResponse>("convert_to_pdf", {
+      input,
+      output,
+      layoutW: options?.layoutW ?? null,
+      layoutH: options?.layoutH ?? null,
+      layoutEm: options?.layoutEm ?? null,
+    }),
+  );
 }
 
 /** MuPDF がそのファイルを開けるか確認する */
@@ -1097,15 +1109,19 @@ export async function commitBatchToFolder(
 // ── PDF 情報取得 ──────────────────────────────────────────────────────────────
 
 export async function getPdfInfo(path: string, options?: ConvertOptions): Promise<PdfInfo> {
-  const info = await invoke<PdfInfo>("get_pdf_info", {
-    path,
-    layoutW: options?.layoutW ?? null,
-    layoutH: options?.layoutH ?? null,
-    layoutEm: options?.layoutEm ?? null,
-    pageWPt: options?.pageWPt ?? null,
-    pageHPt: options?.pageHPt ?? null,
-    autoOrient: options?.autoOrient ?? null,
-  });
+  // 非 PDF の変換 (SVG など) や大きなファイルでは時間がかかる。0.4 秒を超えたらスピナーを出す
+  // (BusyOverlay)。画面ごとに読み込み中の状態を持たなくても、ここで一括して記録する。
+  const info = await withBusy(...busyLabel(path), () =>
+    invoke<PdfInfo>("get_pdf_info", {
+      path,
+      layoutW: options?.layoutW ?? null,
+      layoutH: options?.layoutH ?? null,
+      layoutEm: options?.layoutEm ?? null,
+      pageWPt: options?.pageWPt ?? null,
+      pageHPt: options?.pageHPt ?? null,
+      autoOrient: options?.autoOrient ?? null,
+    }),
+  );
   infoHook?.(path);
   return info;
 }

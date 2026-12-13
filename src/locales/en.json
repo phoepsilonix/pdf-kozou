@@ -1231,5 +1231,10 @@
     "rename_confirm": "Save with this name",
     "rename_back": "Back to options",
     "cancel": "Cancel"
+  },
+  "busy": {
+    "loading_file": "Loading {{name}}…",
+    "converting_svg": "Converting {{name}} (SVG)…",
+    "more": "(+{{n}} more)"
   }
 }

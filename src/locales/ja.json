@@ -1231,5 +1231,10 @@
     "rename_confirm": "この名前で保存",
     "rename_back": "選択肢に戻る",
     "cancel": "キャンセル"
+  },
+  "busy": {
+    "loading_file": "{{name}} を読み込み中…",
+    "converting_svg": "{{name}} (SVG) を変換中…",
+    "more": "(ほか {{n}} 件)"
   }
 }
