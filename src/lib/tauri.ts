@@ -2,7 +2,7 @@
 // Tauri バックエンドコマンドの TypeScript ラッパー
 
 import { invoke } from "@tauri-apps/api/core";
-import { withBusy } from "../store/useBusyStore";
+import { BUSY_DELAY_CONVERT_MS, BUSY_DELAY_LOAD_MS, withBusy } from "../store/useBusyStore";
 import { invokeDialog } from "./fileDialogGuard";
 
 // ── パスユーティリティ ────────────────────────────────────────────────────────
@@ -860,6 +860,11 @@ export interface ConvertOptions {
  * 読み込み・変換に時間がかかったときのスピナー (BusyOverlay) 用の表示文言 (i18n のキーと変数)。
  * SVG は変換に時間がかかりやすいので、専用の文言にする。
  */
+function busyDelay(path: string): number {
+  // PDF はそのまま開くだけなので、通常の読み込みでは出さない。変換 (SVG・画像・EPUB など) は、早めに出す
+  return /\.pdf$/i.test(path) ? BUSY_DELAY_LOAD_MS : BUSY_DELAY_CONVERT_MS;
+}
+
 function busyLabel(path: string): [string, Record<string, string>] {
   const name = path.split(/[/\\]/).pop() ?? path;
   return [/\.svg$/i.test(path) ? "busy.converting_svg" : "busy.loading_file", { name }];
@@ -871,14 +876,18 @@ export async function convertToPdf(
   output: string,
   options?: ConvertOptions,
 ): Promise<ConvertResponse> {
-  return withBusy(...busyLabel(input), () =>
-    invoke<ConvertResponse>("convert_to_pdf", {
-      input,
-      output,
-      layoutW: options?.layoutW ?? null,
-      layoutH: options?.layoutH ?? null,
-      layoutEm: options?.layoutEm ?? null,
-    }),
+  // 変換は、変換元が PDF でも、遅延を変換用 (短め) にする
+  return withBusy(
+    ...busyLabel(input),
+    () =>
+      invoke<ConvertResponse>("convert_to_pdf", {
+        input,
+        output,
+        layoutW: options?.layoutW ?? null,
+        layoutH: options?.layoutH ?? null,
+        layoutEm: options?.layoutEm ?? null,
+      }),
+    BUSY_DELAY_CONVERT_MS,
   );
 }
 
@@ -1111,16 +1120,19 @@ export async function commitBatchToFolder(
 export async function getPdfInfo(path: string, options?: ConvertOptions): Promise<PdfInfo> {
   // 非 PDF の変換 (SVG など) や大きなファイルでは時間がかかる。0.4 秒を超えたらスピナーを出す
   // (BusyOverlay)。画面ごとに読み込み中の状態を持たなくても、ここで一括して記録する。
-  const info = await withBusy(...busyLabel(path), () =>
-    invoke<PdfInfo>("get_pdf_info", {
-      path,
-      layoutW: options?.layoutW ?? null,
-      layoutH: options?.layoutH ?? null,
-      layoutEm: options?.layoutEm ?? null,
-      pageWPt: options?.pageWPt ?? null,
-      pageHPt: options?.pageHPt ?? null,
-      autoOrient: options?.autoOrient ?? null,
-    }),
+  const info = await withBusy(
+    ...busyLabel(path),
+    () =>
+      invoke<PdfInfo>("get_pdf_info", {
+        path,
+        layoutW: options?.layoutW ?? null,
+        layoutH: options?.layoutH ?? null,
+        layoutEm: options?.layoutEm ?? null,
+        pageWPt: options?.pageWPt ?? null,
+        pageHPt: options?.pageHPt ?? null,
+        autoOrient: options?.autoOrient ?? null,
+      }),
+    busyDelay(path),
   );
   infoHook?.(path);
   return info;

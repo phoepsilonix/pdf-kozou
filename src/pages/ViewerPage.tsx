@@ -1292,6 +1292,9 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
   // ── 1. ページ情報 ──────────────────────────────────────────────────────────
   // パスまたはレイアウトが変わったときのみ getPdfInfo を呼ぶ
   const lastInfoKey = useRef<string>("");
+  // 取得済みのファイル情報 (キーは infoKey)。複数ファイルを切り替えるたびに、大きなファイルの情報を
+  // 取り直さない。メタデータを保存したときは、onMetaSaved で更新する。
+  const infoCache = useRef<Map<string, PdfInfo>>(new Map());
 
   useEffect(() => {
     const path = isMulti ? fileList[activeIdx]?.path || "" : activePath;
@@ -1310,14 +1313,26 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
 
     // パスとレイアウトの組み合わせが変わったときだけ再取得
     // lastInfoKey が "" の場合はメタデータ更新後の強制再取得なのでスキップしない
-    const infoKey = `${path}::${convertLayoutW}x${convertLayoutH}em${convertLayoutEm}::${fitKey}`;
+    // PDF は、レイアウトやページサイズの指定に影響されないので、パスだけで区別する
+    // (影響されないものでキーを変えると、設定を変えるたびに、大きな PDF の情報を取り直す)。
+    const isPdf = path.toLowerCase().endsWith(".pdf");
+    const infoKey = isPdf
+      ? `${path}::pdf`
+      : `${path}::${convertLayoutW}x${convertLayoutH}em${convertLayoutEm}::${fitKey}`;
     if (infoKey === lastInfoKey.current) return;
     lastInfoKey.current = infoKey;
+
+    // 取得済みなら、取り直さない
+    const cachedInfo = infoCache.current.get(infoKey);
+    if (cachedInfo) {
+      setActiveInfo(cachedInfo);
+      applyTotal(cachedInfo.page_count);
+      return;
+    }
 
     // PDF かつ pdfInfo が既に渡されていれば通常は再取得不要
     // ただし onMetaSaved で lastInfoKey を "" にリセットした場合は強制再取得
     // （infoKey !== "" なので再取得フローに入ってきているはず）
-    const isPdf = path.toLowerCase().endsWith(".pdf");
     const forceRefresh = lastInfoKey.current === infoKey && infoKey !== "";
     if (isPdf && pdfInfo && !isMulti && !forceRefresh) {
       setActiveInfo(pdfInfo);
@@ -1332,6 +1347,7 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
       ...pageFit,
     })
       .then((i) => {
+        infoCache.current.set(infoKey, i);
         setActiveInfo(i);
         applyTotal(i.page_count);
       })
@@ -2037,6 +2053,8 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
                   layoutEm: convertLayoutEm,
                 });
                 setActiveInfo(refreshed);
+                // 保存したメタデータを反映した情報に、キャッシュを更新する
+                infoCache.current.set(`${activePath}::pdf`, refreshed);
                 lastInfoKey.current = "__meta_updated__";
               } catch {
                 /* 更新失敗は無視 */
