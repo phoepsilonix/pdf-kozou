@@ -74,6 +74,12 @@ pub const VISIBLE_TOL: f64 = 24.0;
 pub const VISIBLE_MIN_RATIO: f64 = 0.95;
 /// 判定に必要な、インクの画素の最小数 (これより少ないときは、見えているとは断定しない)
 pub const VISIBLE_MIN_SAMPLES: usize = 4;
+/// 「見えている」の例外: 食い違う画素のうち、食い違う画素が隣り合って連なっているもの (他の 2 画素以上の
+/// 食い違う画素と隣接する画素) の数がこれを超える字形は、割合が VISIBLE_MIN_RATIO 以上でも、見えているとは
+/// みなさない。細い線 (星を吊るす 0.3pt ほどの線など) が大きな字形を横切るとき、食い違う画素は字形の
+/// 1 % にも満たず、割合だけでは「見えている字形」と誤判定され、線が字形の下に回ってしまう。
+/// 線は連なった画素になるが、縁・描画の誤差による食い違いは、孤立した画素になる。
+pub const VISIBLE_MAX_RUN_PX: usize = 4;
 
 impl InkRefs<'_> {
     fn valid(&self) -> bool {
@@ -95,6 +101,7 @@ impl GlyphShape {
     /// = `t0b + (1 - アルファ) × nt` と原本の画素を比べる。覆いに隠されていれば、原本の画素は覆いの色
     /// (= `nt`) で、文字の色と食い違う。文字の色が覆いの色とほぼ同じ画素は、見えていると数えるが、
     /// 重ねても見た目は変わらない (インクの色 = 覆いを焼いた背景の色)。
+    /// 食い違う画素が少なくても、細い線のように連なっていれば (VISIBLE_MAX_RUN_PX)、見えているとはみなさない。
     pub fn visible_in_original(&self, r: &InkRefs) -> bool {
         if !r.valid() {
             return false;
@@ -105,6 +112,12 @@ impl GlyphShape {
         let x1 = (self.bbox[2].ceil() as i64).min(tw - 1);
         let y1 = (self.bbox[3].ceil() as i64).min(th - 1);
         let (mut n, mut ok) = (0usize, 0usize);
+        // 食い違う画素 (外接矩形の中の局所座標)。連なっているかの判定に使う
+        let (bw, bh) = (
+            (x1 - x0 + 1).max(0) as usize,
+            (y1 - y0 + 1).max(0) as usize,
+        );
+        let mut bad = vec![false; bw * bh];
         for y in y0..=y1 {
             for x in x0..=x1 {
                 let i = (y * tw + x) as usize;
@@ -129,10 +142,43 @@ impl GlyphShape {
                 }
                 if worst <= VISIBLE_TOL {
                     ok += 1;
+                } else {
+                    bad[((y - y0) as usize) * bw + (x - x0) as usize] = true;
                 }
             }
         }
-        n >= VISIBLE_MIN_SAMPLES && (ok as f64) >= VISIBLE_MIN_RATIO * (n as f64)
+        // 食い違う画素のうち、隣り合う 8 画素に、別の食い違う画素が 2 つ以上ある画素 (線・面の一部) の数
+        let mut run = 0usize;
+        for by in 0..bh {
+            for bx in 0..bw {
+                if !bad[by * bw + bx] {
+                    continue;
+                }
+                let mut nb = 0usize;
+                for dy in -1i64..=1 {
+                    for dx in -1i64..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let (nx, ny) = (bx as i64 + dx, by as i64 + dy);
+                        if nx >= 0
+                            && ny >= 0
+                            && (nx as usize) < bw
+                            && (ny as usize) < bh
+                            && bad[(ny as usize) * bw + nx as usize]
+                        {
+                            nb += 1;
+                        }
+                    }
+                }
+                if nb >= 2 {
+                    run += 1;
+                }
+            }
+        }
+        n >= VISIBLE_MIN_SAMPLES
+            && (ok as f64) >= VISIBLE_MIN_RATIO * (n as f64)
+            && run <= VISIBLE_MAX_RUN_PX
     }
 }
 
@@ -517,6 +563,73 @@ mod tests {
             th: 10,
         };
         assert!(!square(2.0, 2.0, 8.0, 8.0).visible_in_original(&r));
+    }
+
+    #[test]
+    fn glyph_crossed_by_a_thin_line_is_not_visible() {
+        // 大きな字形 (60x60) を、幅 1 画素の線 (覆い) が縦に横切る。食い違う画素は字形の 2 % 未満だが、
+        // 連なっているので、見えている字形とはみなさない
+        let (w, h) = (80usize, 80usize);
+        let n = w * h;
+        let mut alpha = vec![0u8; n];
+        let t0b = vec![0u8; n * 3];
+        let nt = vec![255u8; n * 3];
+        let mut full = vec![255u8; n * 3];
+        for y in 10..70 {
+            for x in 10..70 {
+                alpha[y * w + x] = 255;
+                for c in 0..3 {
+                    full[(y * w + x) * 3 + c] = 0;
+                }
+            }
+        }
+        for y in 10..70 {
+            for c in 0..3 {
+                full[(y * w + 40) * 3 + c] = 255;
+            }
+        }
+        let r = InkRefs {
+            alpha: &alpha,
+            t0b: &t0b,
+            nt: &nt,
+            full: &full,
+            tw: w as u32,
+            th: h as u32,
+        };
+        assert!(!square(10.0, 10.0, 70.0, 70.0).visible_in_original(&r));
+    }
+
+    #[test]
+    fn glyph_with_isolated_noise_pixels_is_still_visible() {
+        let (w, h) = (80usize, 80usize);
+        let n = w * h;
+        let mut alpha = vec![0u8; n];
+        let t0b = vec![0u8; n * 3];
+        let nt = vec![255u8; n * 3];
+        let mut full = vec![255u8; n * 3];
+        for y in 10..70 {
+            for x in 10..70 {
+                alpha[y * w + x] = 255;
+                for c in 0..3 {
+                    full[(y * w + x) * 3 + c] = 0;
+                }
+            }
+        }
+        // 離れた孤立した食い違い (描画の誤差)
+        for &(x, y) in &[(20usize, 20usize), (30, 45), (50, 25), (60, 60), (25, 55), (45, 15)] {
+            for c in 0..3 {
+                full[(y * w + x) * 3 + c] = 255;
+            }
+        }
+        let r = InkRefs {
+            alpha: &alpha,
+            t0b: &t0b,
+            nt: &nt,
+            full: &full,
+            tw: w as u32,
+            th: h as u32,
+        };
+        assert!(square(10.0, 10.0, 70.0, 70.0).visible_in_original(&r));
     }
 
     #[test]
