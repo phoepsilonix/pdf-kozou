@@ -2480,8 +2480,54 @@ fn plan_cover_layers(
                 };
                 let page_to_px_inv =
                     hayro::kurbo::Affine::new([1.0 / sx, 0.0, 0.0, -1.0 / sy, geom[0], geom[3]]);
+                // 字形クリップを掛けず、従来方式 (背景から外し、元の描画順のままベクターで文字層へ残す) の
+                // ままにする覆い。字形クリップは、字形の外側が背景の画素 (ラスタ) のままになるので、拡大すると、
+                // 字形の内側 (ベクター) との差が目立つ。二重掛けの心配が無い不透明なパスの塗り
+                // (CoverKey::Op・半透明でない。星・線・飾りなど) は、全体をベクターのまま残す。
+                // 文字の縁取りの図形 (decor) は、従来どおり。
+                // ただし、描画順が後で、外接矩形が重なる覆いが字形クリップの側にあると、その覆いは字形の外では
+                // 背景に焼かれて、前の覆い (背景の上に重ねる) の下に回ってしまう。後ろに重なる覆いが
+                // すべて従来方式のときだけ、従来方式にする (後ろから順に決める)
+                let classic_keys: HashSet<CoverKey> = {
+                    // (描画順の位置, 覆い, 外接矩形 (画素), 従来方式にしてよい覆いか, 縁取りの図形か)
+                    let mut ents: Vec<(usize, CoverKey, [f64; 4], bool, bool)> = Vec::new();
+                    for (key, r, _, _) in &k {
+                        let Some(pos) = found.iter().position(|c| c.key == *key) else {
+                            continue;
+                        };
+                        let decor = decor_keys.contains(key);
+                        let opaque_vec =
+                            matches!(key, CoverKey::Op(..)) && !found[pos].translucent;
+                        ents.push((pos, *key, *r, opaque_vec, decor));
+                    }
+                    ents.sort_by_key(|e| std::cmp::Reverse(e.0));
+                    let mut set: HashSet<CoverKey> = HashSet::new();
+                    let mut later: Vec<(CoverKey, [f64; 4])> = Vec::new();
+                    for (_, key, r, opaque_vec, decor) in &ents {
+                        let ok = *decor
+                            || (*opaque_vec
+                                && later.iter().all(|(lk, lr)| {
+                                    set.contains(lk)
+                                        || r[2] < lr[0]
+                                        || r[0] > lr[2]
+                                        || r[3] < lr[1]
+                                        || r[1] > lr[3]
+                                }));
+                        if ok {
+                            set.insert(*key);
+                        }
+                        later.push((*key, *r));
+                    }
+                    let n_vec = set.iter().filter(|kk| !decor_keys.contains(kk)).count();
+                    if n_vec > 0 {
+                        eprintln!(
+                            "[render] cover p{pno}: {n_vec} opaque vector cover(s) kept whole as vector (no glyph clip)"
+                        );
+                    }
+                    set
+                };
                 for (key, _, _, _) in &k {
-                    if decor_keys.contains(key) {
+                    if classic_keys.contains(key) {
                         continue;
                     }
                     let Some(c) = found.iter().find(|c| c.key == *key) else {
