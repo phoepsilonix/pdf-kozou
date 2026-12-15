@@ -113,10 +113,7 @@ impl GlyphShape {
         let y1 = (self.bbox[3].ceil() as i64).min(th - 1);
         let (mut n, mut ok) = (0usize, 0usize);
         // 食い違う画素 (外接矩形の中の局所座標)。連なっているかの判定に使う
-        let (bw, bh) = (
-            (x1 - x0 + 1).max(0) as usize,
-            (y1 - y0 + 1).max(0) as usize,
-        );
+        let (bw, bh) = ((x1 - x0 + 1).max(0) as usize, (y1 - y0 + 1).max(0) as usize);
         let mut bad = vec![false; bw * bh];
         for y in y0..=y1 {
             for x in x0..=x1 {
@@ -616,7 +613,14 @@ mod tests {
             }
         }
         // 離れた孤立した食い違い (描画の誤差)
-        for &(x, y) in &[(20usize, 20usize), (30, 45), (50, 25), (60, 60), (25, 55), (45, 15)] {
+        for &(x, y) in &[
+            (20usize, 20usize),
+            (30, 45),
+            (50, 25),
+            (60, 60),
+            (25, 55),
+            (45, 15),
+        ] {
             for c in 0..3 {
                 full[(y * w + x) * 3 + c] = 255;
             }

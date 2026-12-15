@@ -1373,8 +1373,9 @@ pub fn underlay_is_flat(
         for x in x0..x1 {
             let i = y * wu + x;
             let o = i * 3;
-            let hit = (0..3)
-                .any(|c| 255 - cw[o + c] as i32 > FLAT_COVER_TOL || cb[o + c] as i32 > FLAT_COVER_TOL);
+            let hit = (0..3).any(|c| {
+                255 - cw[o + c] as i32 > FLAT_COVER_TOL || cb[o + c] as i32 > FLAT_COVER_TOL
+            });
             if !hit {
                 continue;
             }
@@ -1443,7 +1444,14 @@ mod tests {
     #[test]
     fn cover_over_flat_background_is_flat() {
         let (cw, cb, under) = flat_fixture(32, 64);
-        assert!(underlay_is_flat(&cw, &cb, &under, 32, 64, [0.0, 0.0, 32.0, 64.0]));
+        assert!(underlay_is_flat(
+            &cw,
+            &cb,
+            &under,
+            32,
+            64,
+            [0.0, 0.0, 32.0, 64.0]
+        ));
     }
 
     #[test]
@@ -1455,7 +1463,14 @@ mod tests {
                 under[(y * 32 + x) * 3..(y * 32 + x) * 3 + 3].copy_from_slice(&[240, 220, 200]);
             }
         }
-        assert!(!underlay_is_flat(&cw, &cb, &under, 32, 64, [0.0, 0.0, 32.0, 64.0]));
+        assert!(!underlay_is_flat(
+            &cw,
+            &cb,
+            &under,
+            32,
+            64,
+            [0.0, 0.0, 32.0, 64.0]
+        ));
     }
 
     #[test]
@@ -1463,8 +1478,22 @@ mod tests {
         let (cw, cb, under) = flat_fixture(32, 64);
         let blank_w = vec![255u8; 32 * 64 * 3];
         let blank_b = vec![0u8; 32 * 64 * 3];
-        assert!(!underlay_is_flat(&blank_w, &blank_b, &under, 32, 64, [0.0, 0.0, 32.0, 64.0]));
-        assert!(!underlay_is_flat(&cw, &cb, &under[..10], 32, 64, [0.0, 0.0, 32.0, 64.0]));
+        assert!(!underlay_is_flat(
+            &blank_w,
+            &blank_b,
+            &under,
+            32,
+            64,
+            [0.0, 0.0, 32.0, 64.0]
+        ));
+        assert!(!underlay_is_flat(
+            &cw,
+            &cb,
+            &under[..10],
+            32,
+            64,
+            [0.0, 0.0, 32.0, 64.0]
+        ));
     }
 
     fn solid(w: u32, h: u32, v: u8) -> Vec<u8> {
