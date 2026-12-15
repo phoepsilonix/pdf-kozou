@@ -1324,6 +1324,83 @@ pub fn opaque_cover_pixels(
     }
 }
 
+/// 覆いが掛かる画素 (白地・黒地のどちらかの描画に、覆いの色が出る画素) を調べる許容差
+pub const FLAT_COVER_TOL: i32 = 8;
+/// 覆いの下の描画で、隣り合う画素 (上下左右) の差がこれを超える画素は、模様・縁がある (平坦でない)
+pub const FLAT_EDGE_TOL: i32 = 10;
+/// 模様・縁がある画素が、覆いが掛かる画素のうち、これを超える割合 (%) なら、平坦でない
+pub const FLAT_TEXTURED_MAX_PCT: usize = 5;
+/// 模様・縁がある画素が、これ以下なら、割合によらず平坦 (細い線が写真の端をかするだけ、などを許す)
+pub const FLAT_TEXTURED_MAX_PX: usize = 24;
+
+/// 覆いの下が平坦 (単色・なだらかなグラデーションだけで、写真・イラストの縁がない) か。
+/// 覆いが、文字と平坦な背景にしか重なっていなければ、覆いを外しても、隠れていたものは見えない。
+/// 背景へ焼き込む (プライバシー保護の) 必要は無い。
+/// `cw` / `cb` はその覆いだけを白地・黒地に描いた画素、`under` は、その覆いと文字を除いたページの描画
+/// (RGB8、`w`×`h`)。`rect` は調べる範囲 (画素座標)。覆いが掛かる画素が無い・長さが合わないときは false
+/// (焼き込む側に倒す)。
+pub fn underlay_is_flat(
+    cw: &[u8],
+    cb: &[u8],
+    under: &[u8],
+    w: u32,
+    h: u32,
+    rect: [f64; 4],
+) -> bool {
+    let (wu, hu) = (w as usize, h as usize);
+    let n = wu * hu;
+    if wu == 0
+        || hu == 0
+        || cw.len() != n * 3
+        || cb.len() != n * 3
+        || under.len() != n * 3
+        || n > u32::MAX as usize
+    {
+        return false;
+    }
+    let x0 = rect[0].floor().max(0.0) as usize;
+    let y0 = rect[1].floor().max(0.0) as usize;
+    let x1 = (rect[2].ceil().max(0.0) as usize).min(wu);
+    let y1 = (rect[3].ceil().max(0.0) as usize).min(hu);
+    let diff = |a: usize, b: usize| -> i32 {
+        (0..3)
+            .map(|c| (under[a * 3 + c] as i32 - under[b * 3 + c] as i32).abs())
+            .max()
+            .unwrap_or(0)
+    };
+    let (mut covered, mut textured) = (0usize, 0usize);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = y * wu + x;
+            let o = i * 3;
+            let hit = (0..3)
+                .any(|c| 255 - cw[o + c] as i32 > FLAT_COVER_TOL || cb[o + c] as i32 > FLAT_COVER_TOL);
+            if !hit {
+                continue;
+            }
+            covered += 1;
+            let mut t = false;
+            if x > 0 {
+                t |= diff(i, i - 1) > FLAT_EDGE_TOL;
+            }
+            if x + 1 < wu {
+                t |= diff(i, i + 1) > FLAT_EDGE_TOL;
+            }
+            if y > 0 {
+                t |= diff(i, i - wu) > FLAT_EDGE_TOL;
+            }
+            if y + 1 < hu {
+                t |= diff(i, i + wu) > FLAT_EDGE_TOL;
+            }
+            if t {
+                textured += 1;
+            }
+        }
+    }
+    covered > 0
+        && (textured <= FLAT_TEXTURED_MAX_PX || textured * 100 <= covered * FLAT_TEXTURED_MAX_PCT)
+}
+
 /// `idx` の画素の背景 `bg` を、覆いを含む描画 `nt` の画素に置き換える。置き換えた画素数を返す。
 /// 長さが合わないときは何もしない (0)。
 pub fn bake_pixels(bg: &mut [u8], nt: &[u8], idx: &[u32]) -> usize {
@@ -1345,6 +1422,50 @@ pub fn bake_pixels(bg: &mut [u8], nt: &[u8], idx: &[u32]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn flat_fixture(w: usize, h: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        // 白地・黒地の描画: 中央の縦線 (x = 10) だけ覆いの色 (金色)。下は緑一色
+        let n = w * h;
+        let mut cw = vec![255u8; n * 3];
+        let mut cb = vec![0u8; n * 3];
+        for y in 0..h {
+            let o = (y * w + 10) * 3;
+            cw[o..o + 3].copy_from_slice(&[219, 168, 19]);
+            cb[o..o + 3].copy_from_slice(&[219, 168, 19]);
+        }
+        let mut under = vec![0u8; n * 3];
+        for i in 0..n {
+            under[i * 3..i * 3 + 3].copy_from_slice(&[93, 142, 85]);
+        }
+        (cw, cb, under)
+    }
+
+    #[test]
+    fn cover_over_flat_background_is_flat() {
+        let (cw, cb, under) = flat_fixture(32, 64);
+        assert!(underlay_is_flat(&cw, &cb, &under, 32, 64, [0.0, 0.0, 32.0, 64.0]));
+    }
+
+    #[test]
+    fn cover_over_photo_like_edges_is_not_flat() {
+        let (cw, cb, mut under) = flat_fixture(32, 64);
+        // 覆いの下に、縦に連なる縁 (明暗の境目) がある
+        for y in 0..64 {
+            for x in 0..10 {
+                under[(y * 32 + x) * 3..(y * 32 + x) * 3 + 3].copy_from_slice(&[240, 220, 200]);
+            }
+        }
+        assert!(!underlay_is_flat(&cw, &cb, &under, 32, 64, [0.0, 0.0, 32.0, 64.0]));
+    }
+
+    #[test]
+    fn flat_check_is_conservative_without_cover_or_with_bad_lengths() {
+        let (cw, cb, under) = flat_fixture(32, 64);
+        let blank_w = vec![255u8; 32 * 64 * 3];
+        let blank_b = vec![0u8; 32 * 64 * 3];
+        assert!(!underlay_is_flat(&blank_w, &blank_b, &under, 32, 64, [0.0, 0.0, 32.0, 64.0]));
+        assert!(!underlay_is_flat(&cw, &cb, &under[..10], 32, 64, [0.0, 0.0, 32.0, 64.0]));
+    }
 
     fn solid(w: u32, h: u32, v: u8) -> Vec<u8> {
         vec![v; (w * h * 3) as usize]

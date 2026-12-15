@@ -1736,6 +1736,9 @@ struct CoverPlan {
 /// 字形クリップのため、覆いの外接矩形のまわり何画素までの字形を集めるか
 const GLYPH_NEAR_PAD_PX: f64 = 2.0;
 
+/// 新方式で、覆いの下が平坦かを調べる覆いの数の上限 (ページごと。1 覆いにつき描画を 1 回足す)
+const FLAT_TEST_CAP: usize = 32;
+
 /// 覆い (元の画像・Form・パスの塗り。content_filter::find_cover_candidates) のうち、背景に焼かず
 /// 元のまま文字層に残すものと、そのページを決める。
 ///
@@ -1782,7 +1785,7 @@ fn plan_cover_layers(
         LAYER_TEXT_DILATE, TEXT_PRE_MIN, ZONE_FAINT_THR, count_changed_text, count_in_rect,
         deep_stats, dilate, grow_zone_mask, hidden_mask, hidden_mask_thr, hug_stats,
         opaque_cover_pixels, opaque_in_mask, rects_from_mask, text_alpha, text_core_mask,
-        text_mask_from_alpha, text_near_mask,
+        text_mask_from_alpha, text_near_mask, underlay_is_flat,
     };
     use std::collections::HashSet;
 
@@ -1951,6 +1954,11 @@ fn plan_cover_layers(
         let mut clip_px: HashMap<CoverKey, Vec<[f64; 4]>> = HashMap::new();
         // 覆いごとの、不透明な画素 (背景へ焼き込む候補。画像の覆いだけ)
         let mut bake_px: HashMap<CoverKey, Vec<u32>> = HashMap::new();
+        // 新方式: 覆いの下 (その覆いと文字を除いた描画) が平坦な覆い。覆いを外しても、隠れていたものは
+        // 見えない (文字と平坦な背景にしか重なっていない) ので、背景へ焼かず、従来方式 (ベクターのまま
+        // 文字層へ残す) にしてよい
+        let mut flat_keys: HashSet<CoverKey> = HashSet::new();
+        let mut n_flat_tests = 0usize;
         let (mut n_text, mut n_opaque, mut n_tested) = (0usize, 0usize, 0usize);
         // 半透明の覆い (帯・影) を先に調べる。文字層に元のオブジェクトのまま残すべきもので、
         // 背景に焼くと、文字が覆いの下に回って原本より濃く見える。検証の上限 (下) で押し出さない
@@ -2078,6 +2086,17 @@ fn plan_cover_layers(
                 opaque_cover_pixels(&cw, &cb_full, tw, th, r, &mut px);
                 if !px.is_empty() {
                     bake_px.insert(c.key, px);
+                }
+                // 覆いの下が平坦か (文字と平坦な背景にしか重なっていないか)。描画を 1 回足して調べる
+                if bake_all
+                    && n_flat_tests < FLAT_TEST_CAP
+                    && let Ok((u_pdf, _)) = content_filter::remove_text_bytes_covers(data, &one)
+                    && let Ok(under) = render_page_1x(u_pdf, idx, tw, th, dpi, settings)
+                {
+                    n_flat_tests += 1;
+                    if underlay_is_flat(&cw, &cb_full, &under, tw, th, r) {
+                        flat_keys.insert(c.key);
+                    }
                 }
             }
             k.push((c.key, r, clip, zones));
@@ -2457,7 +2476,10 @@ fn plan_cover_layers(
                 if let Some(z) = clip_px.get(key) {
                     seam_by_key.push((pno, *key, z.clone()));
                 }
-                if let Some(px) = bake_px.get(key) {
+                // 覆いの下が平坦なら、背景へ焼かない (低解像度の画素が、ベクターの覆いの下に残らない)
+                if let Some(px) = bake_px.get(key)
+                    && !flat_keys.contains(key)
+                {
                     bake_by_key.push((pno, *key, px.clone()));
                 }
             }
@@ -2484,6 +2506,7 @@ fn plan_cover_layers(
                 // ままにする覆い。字形クリップは、字形の外側が背景の画素 (ラスタ) のままになるので、拡大すると、
                 // 字形の内側 (ベクター) との差が目立つ。二重掛けの心配が無い不透明なパスの塗り
                 // (CoverKey::Op・半透明でない。星・線・飾りなど) は、全体をベクターのまま残す。
+                // 覆いの下が平坦 (文字と平坦な背景にしか重なっていない) なら、種類によらず同じ (背景へも焼かない)。
                 // 文字の縁取りの図形 (decor) は、従来どおり。
                 // ただし、描画順が後で、外接矩形が重なる覆いが字形クリップの側にあると、その覆いは字形の外では
                 // 背景に焼かれて、前の覆い (背景の上に重ねる) の下に回ってしまう。後ろに重なる覆いが
@@ -2496,8 +2519,10 @@ fn plan_cover_layers(
                             continue;
                         };
                         let decor = decor_keys.contains(key);
-                        let opaque_vec =
-                            matches!(key, CoverKey::Op(..)) && !found[pos].translucent;
+                        // 半透明でないベクターのパスの塗り、または、下が平坦な覆い (種類によらない)
+                        let opaque_vec = (matches!(key, CoverKey::Op(..))
+                            && !found[pos].translucent)
+                            || flat_keys.contains(key);
                         ents.push((pos, *key, *r, opaque_vec, decor));
                     }
                     ents.sort_by_key(|e| std::cmp::Reverse(e.0));
