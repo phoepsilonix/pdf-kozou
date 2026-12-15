@@ -7857,6 +7857,9 @@ typedef struct {
      * 層分割する領域が無ければ NULL/0。malloc で確保 (呼び出し側が free)。 */
     fz_irect         *paint_clusters;
     int               n_paint_clusters;
+    /* sbits で選んだ塗りごとの外接矩形 (画素座標。添字 = seq。選ばれていない塗りは空)。
+     * 覆いの下が平坦なクラスタを、覆いの図形全体へ広げるのに使う。malloc で確保 (呼び出し側が free)。 */
+    fz_irect         *paint_rect;
 } KozouCoverRegionList;
 
 static double kozou_irect_area(fz_irect r)
@@ -8827,6 +8830,9 @@ struct KozouLayerPlan {
     KozouCoverRegionList regions;   /* 全領域 (elig 付き)。paint_clusters も持つ */
     fz_pixmap           *cover_layer; /* 覆い層 C (RGBA, 前乗算)。層分割する領域があるときだけ */
     int                  glyph_clip;  /* 1: 背景に覆いを全て焼いたので、ベクターの覆いは文字の字形の形でクリップして重ねる */
+    /* paint_clusters ごとの、覆いの下が平坦か (1: 文字と平坦な背景にしか重なっていない)。無ければ NULL (全て 0)。
+     * 平坦なクラスタは、背景を覆いを除いた下層にして (覆いを焼かず)、字形クリップを掛けずにベクターで重ねる */
+    unsigned char       *cluster_flat;
 };
 
 static void kozou_layer_plan_free(fz_context *ctx, KozouLayerPlan *pl)
@@ -8835,6 +8841,8 @@ static void kozou_layer_plan_free(fz_context *ctx, KozouLayerPlan *pl)
     free(pl->regions.v);
     free(pl->regions.sbits);
     free(pl->regions.paint_clusters);
+    free(pl->regions.paint_rect);
+    free(pl->cluster_flat);
     fz_drop_pixmap(ctx, pl->cover_layer);
     free(pl);
 }
@@ -8884,6 +8892,21 @@ static void kozou_build_paint_clusters(KozouCoverRegionList *out, KozouBuriedLis
     fz_irect *v = (fz_irect *)malloc(sizeof(fz_irect) * (size_t)out->nseq);
     if (!v) return;
     int n = 0;
+    /* 選んだ塗りごとの外接矩形 (覆いの下が平坦なクラスタを、図形全体へ広げるのに使う) */
+    free(out->paint_rect);
+    out->paint_rect = (fz_irect *)calloc((size_t)out->nseq, sizeof(fz_irect));
+    if (out->paint_rect) {
+        for (int k = 0; k < out->nseq && k < L->paint_count; k++) {
+            if (!out->sbits[k]) continue;
+            const KozouPaintRec *p = &L->paints[k];
+            fz_irect r;
+            r.x0 = (int)floorf(p->x0 * scale.x);
+            r.y0 = (int)floorf(p->y0 * scale.y);
+            r.x1 = (int)ceilf (p->x1 * scale.x);
+            r.y1 = (int)ceilf (p->y1 * scale.y);
+            if (r.x1 > r.x0 && r.y1 > r.y0) out->paint_rect[k] = r;
+        }
+    }
     /* ゾーン方式 (ベクターの覆い層のとき。KOZOU_KEEPTEXT_ZONE=0 で従来の塗りの外接矩形)。
      * lopdf・hayro の実装は、画像の覆い (顔隠しのキラキラなど) を、文字を隠している範囲 (隠された文字の
      * 画素の近くをまとめた狭い矩形) だけ文字層に残し、範囲の外は背景に焼き込む。MuPDF の実装も、背景の穴・
@@ -8949,6 +8972,181 @@ static int kozou_paint_clusters_too_large(const fz_irect *clusters, int n, int W
         if (a > KOZOU_COVER_CLUSTER_MAX_PAGE_RATIO * page_area) return 1;
     }
     return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* 覆いの下が平坦なクラスタ (lopdf・hayro の cover_patch::underlay_is_flat と同じ考え方)      */
+/*                                                                    */
+/* プライバシー保護のため、覆いは背景へ焼き込むが、覆いが文字と平坦な背景にしか重なって    */
+/* いなければ、覆いを外しても隠れていたものは見えないので、焼く必要が無い。焼くと、      */
+/* 低解像度の画素がベクターの覆いの下に残り、拡大するとにじむ。そこで、覆いの下が平坦な    */
+/* クラスタは、背景を覆いを除いた下層にして、字形クリップを掛けずに、全体をベクターで重ねる。 */
+/* 写真・イラストの縁に重なるクラスタは、従来どおり (背景へ焼き、字形クリップ)。           */
+/* ------------------------------------------------------------------ */
+/* 覆いが掛かる画素 (覆い層のアルファがこれを超える画素) */
+#define KOZOU_FLAT_COVER_TOL 8
+/* 覆いの下の描画で、隣り合う画素 (上下左右) の差がこれを超える画素は、模様・縁がある */
+#define KOZOU_FLAT_EDGE_TOL 10
+/* 模様・縁がある画素が、覆いが掛かる画素のうち、この割合 (%) 以下なら平坦 */
+#define KOZOU_FLAT_TEXTURED_MAX_PCT 5
+/* 模様・縁がある画素が、この数以下なら、割合によらず平坦 */
+#define KOZOU_FLAT_TEXTURED_MAX_PX 24
+/* 下層に覆いを重ねた結果が、元の背景と食い違うとみなす差 (描画の誤差を許す) */
+#define KOZOU_FLAT_ORDER_TOL 24
+/* 平坦なクラスタを覆いの図形全体へ広げたときの面積の、ページに対する割合の上限 */
+#define KOZOU_FLAT_EXT_MAX_PAGE_RATIO 0.30
+
+static int kozou_irect_nonempty(fz_irect r) { return r.x1 > r.x0 && r.y1 > r.y0; }
+static fz_irect kozou_irect_union(fz_irect a, fz_irect b)
+{
+    if (!kozou_irect_nonempty(a)) return b;
+    if (!kozou_irect_nonempty(b)) return a;
+    fz_irect u;
+    u.x0 = fz_mini(a.x0, b.x0); u.y0 = fz_mini(a.y0, b.y0);
+    u.x1 = fz_maxi(a.x1, b.x1); u.y1 = fz_maxi(a.y1, b.y1);
+    return u;
+}
+
+/* 矩形 r の中で、(1) 覆い層 cover (RGBA 前乗算) が掛かる画素の下 (below) が平坦で、(2) below に覆いを
+ * 重ねた結果が、元の背景 bg (覆い込み) と一致する (覆いより後に描かれて、覆いの上に来る図形が無い) とき 1。
+ * 覆いが掛かる画素が無いときは 0 (焼く側に倒す)。 */
+static int kozou_cluster_underlay_flat(const fz_pixmap *below, const fz_pixmap *cover,
+                                       const fz_pixmap *bg, fz_irect r)
+{
+    int W = below->w, H = below->h;
+    if (r.x0 < 0) r.x0 = 0;
+    if (r.y0 < 0) r.y0 = 0;
+    if (r.x1 > W) r.x1 = W;
+    if (r.y1 > H) r.y1 = H;
+    if (!kozou_irect_nonempty(r)) return 0;
+    long covered = 0, textured = 0, area = 0, mism = 0;
+    for (int y = r.y0; y < r.y1; y++) {
+        for (int x = r.x0; x < r.x1; x++) {
+            const unsigned char *cs = cover->samples + (size_t)y * cover->stride + (size_t)x * 4;
+            const unsigned char *bl = below->samples + (size_t)y * below->stride + (size_t)x * below->n;
+            const unsigned char *bs = bg->samples    + (size_t)y * bg->stride    + (size_t)x * bg->n;
+            int a = cs[3];
+            area++;
+            /* 前乗算アルファの over 合成: 覆い + 下層 * (1 - a) */
+            for (int c = 0; c < 3; c++) {
+                int v = (int)cs[c] + ((int)bl[c] * (255 - a) + 127) / 255;
+                if (v > 255) v = 255;
+                if (abs(v - (int)bs[c]) > KOZOU_FLAT_ORDER_TOL) { mism++; break; }
+            }
+            if (a <= KOZOU_FLAT_COVER_TOL) continue;
+            covered++;
+            int t = 0;
+            for (int d = 0; d < 4 && !t; d++) {
+                int nx = x + (d == 0 ? -1 : d == 1 ? 1 : 0);
+                int ny = y + (d == 2 ? -1 : d == 3 ? 1 : 0);
+                if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+                const unsigned char *nb = below->samples + (size_t)ny * below->stride + (size_t)nx * below->n;
+                for (int c = 0; c < 3; c++)
+                    if (abs((int)bl[c] - (int)nb[c]) > KOZOU_FLAT_EDGE_TOL) { t = 1; break; }
+            }
+            textured += t;
+        }
+    }
+    if (covered <= 0) return 0;
+    if (!(textured <= KOZOU_FLAT_TEXTURED_MAX_PX || textured * 100 <= covered * KOZOU_FLAT_TEXTURED_MAX_PCT))
+        return 0;
+    if (!(mism <= 8 || mism * 1000 <= area)) return 0;
+    return 1;
+}
+
+/* paint_clusters のうち、覆いの下が平坦なものを決める (pl->cluster_flat)。平坦なクラスタは、可能なら、
+ * 触れている覆いの図形全体 (と、そこで触れ合う、平坦なクラスタ) へ広げる (平坦でないクラスタに触れるとき・
+ * 広げた範囲が平坦でないとき・大きすぎるときは広げない)。背景の、平坦なクラスタの範囲は、覆いを除いた
+ * 下層 (below) に差し替える。bake_mode が all のときだけ呼ぶ。 */
+static void kozou_plan_flat_clusters(KozouLayerPlan *pl, fz_pixmap *bg_pix,
+                                     const fz_pixmap *below, const fz_pixmap *cover)
+{
+    KozouCoverRegionList *R = &pl->regions;
+    int n = R->n_paint_clusters;
+    int W = bg_pix->w, H = bg_pix->h;
+    if (n <= 0 || !R->paint_clusters) return;
+    unsigned char *flat = (unsigned char *)calloc((size_t)n, 1);
+    unsigned char *gone = (unsigned char *)calloc((size_t)n, 1);
+    if (!flat || !gone) { free(flat); free(gone); return; }
+    const int gap = 2 * KOZOU_LAYER_BLEED_PX;
+    double page_area = (double)W * (double)H;
+    int nflat = 0, next = 0;
+
+    for (int i = 0; i < n; i++) {
+        fz_irect r = kozou_irect_bleed(R->paint_clusters[i], KOZOU_LAYER_BLEED_PX, W, H);
+        flat[i] = (unsigned char)kozou_cluster_underlay_flat(below, cover, bg_pix, r);
+    }
+    /* 覆いの図形全体へ広げる */
+    if (R->paint_rect) {
+        for (int i = 0; i < n; i++) {
+            if (!flat[i] || gone[i]) continue;
+            fz_irect ext = R->paint_clusters[i];
+            unsigned char *absorbed = (unsigned char *)calloc((size_t)n, 1);
+            if (!absorbed) break;
+            int abort_ext = 0;
+            for (int pass = 0; pass < 8 && !abort_ext; pass++) {
+                int changed = 0;
+                for (int k = 0; k < R->nseq; k++) {
+                    fz_irect pr = R->paint_rect[k];
+                    if (!kozou_irect_nonempty(pr) || !kozou_irect_touch(pr, ext, 0)) continue;
+                    fz_irect u = kozou_irect_union(ext, pr);
+                    if (u.x0 != ext.x0 || u.y0 != ext.y0 || u.x1 != ext.x1 || u.y1 != ext.y1) {
+                        ext = u; changed = 1;
+                    }
+                }
+                for (int j = 0; j < n && !abort_ext; j++) {
+                    if (j == i || gone[j] || absorbed[j]) continue;
+                    if (!kozou_irect_touch(ext, R->paint_clusters[j], gap)) continue;
+                    if (!flat[j]) { abort_ext = 1; break; }
+                    ext = kozou_irect_union(ext, R->paint_clusters[j]);
+                    absorbed[j] = 1; changed = 1;
+                }
+                if (kozou_irect_area(ext) > KOZOU_FLAT_EXT_MAX_PAGE_RATIO * page_area) abort_ext = 1;
+                if (!changed) break;
+            }
+            if (!abort_ext) {
+                fz_irect cur = R->paint_clusters[i];
+                int grown = ext.x0 != cur.x0 || ext.y0 != cur.y0 || ext.x1 != cur.x1 || ext.y1 != cur.y1;
+                fz_irect eb = kozou_irect_bleed(ext, KOZOU_LAYER_BLEED_PX, W, H);
+                if (grown && kozou_cluster_underlay_flat(below, cover, bg_pix, eb)) {
+                    R->paint_clusters[i] = ext;
+                    for (int j = 0; j < n; j++) if (absorbed[j]) gone[j] = 1;
+                    next++;
+                }
+            }
+            free(absorbed);
+        }
+    }
+    /* 取り除いたクラスタを詰める */
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        if (gone[i]) continue;
+        R->paint_clusters[m] = R->paint_clusters[i];
+        flat[m] = flat[i];
+        m++;
+    }
+    R->n_paint_clusters = m;
+    for (int i = 0; i < m; i++) {
+        if (!flat[i]) continue;
+        nflat++;
+        fz_irect r = kozou_irect_bleed(R->paint_clusters[i], KOZOU_LAYER_BLEED_PX, W, H);
+        for (int y = r.y0; y < r.y1; y++)
+            memcpy(bg_pix->samples + (size_t)y * bg_pix->stride + (size_t)r.x0 * bg_pix->n,
+                   below->samples  + (size_t)y * below->stride  + (size_t)r.x0 * below->n,
+                   (size_t)(r.x1 - r.x0) * (size_t)(bg_pix->n < below->n ? bg_pix->n : below->n));
+    }
+    if (getenv("KOZOU_KEEPTEXT_DEBUG"))
+        fprintf(stderr, "[kozou keeptext] %d of %d cover cluster(s) over a flat background: not baked, kept as whole vector (%d widened)\n",
+                nflat, m, next);
+    if (nflat > 0) { pl->cluster_flat = flat; flat = NULL; }
+    free(flat);
+    free(gone);
+}
+
+/* paint_clusters[ci] の群: 1 = 覆いの下が平坦 (背景へ焼かず、字形クリップなし)、0 = それ以外 */
+static int kozou_cluster_group(const KozouLayerPlan *pl, int ci)
+{
+    return (pl && pl->cluster_flat && pl->cluster_flat[ci]) ? 1 : 0;
 }
 
 static KozouLayerPlan *kozou_keeptext_plan_layers(
@@ -9030,6 +9228,13 @@ static KozouLayerPlan *kozou_keeptext_plan_layers(
                      * (kozou_keeptext_emit_vector_cover)。KOZOU_KEEPTEXT_GLYPH_CLIP=0 で、従来の矩形クリップ。 */
                     const char *ge = getenv("KOZOU_KEEPTEXT_GLYPH_CLIP");
                     pl->glyph_clip = (bake_mode == 2) && !(ge && ge[0] == '0');
+                }
+                /* 覆いの下が平坦なクラスタ (文字と平坦な背景にしか重なっていない覆い) は、背景へ焼かず、
+                 * 字形クリップも掛けずに、全体をベクターで重ねる。KOZOU_KEEPTEXT_FLAT=0 で無効。 */
+                if (bake_mode == 2 && cover->n == 4 && bg_pix->n >= 3 && below->n >= 3) {
+                    const char *fe = getenv("KOZOU_KEEPTEXT_FLAT");
+                    if (!(fe && fe[0] == '0'))
+                        kozou_plan_flat_clusters(pl, bg_pix, below, cover);
                 }
                 if (bake_mode != 2) {
                     /* 背景の、覆い層に回す範囲 (paint_clusters) だけを BG_below に差し替える。 */
@@ -9532,8 +9737,10 @@ static int kozou_keeptext_emit_vector_cover(
     fz_context *ctx, pdf_document *dst, fz_page *render_page, fz_rect bounds,
     KozouScale scale, const KozouLayerPlan *pl, int page_index,
     int W, int H, float mb_x0, float mb_y0,
-    pdf_obj *xobj_dict, fz_buffer *content_out)
+    pdf_obj *xobj_dict, fz_buffer *content_out, int group)
 {
+    /* group: 0 = 覆いの下が平坦でないクラスタ (背景へ焼き、字形クリップ)、
+     *        1 = 平坦なクラスタ (背景へ焼かず、字形クリップなしで、全体をベクターのまま重ねる) */
     if (!pl || !pl->cover_layer || !pl->regions.sbits || pl->regions.nseq <= 0 ||
         pl->regions.n_paint_clusters <= 0)
         return 0;
@@ -9555,6 +9762,7 @@ static int kozou_keeptext_emit_vector_cover(
          * 内容ストリームの先頭 (pdf_page_write の cm の直後) に、デバイス座標 (pt) で書く。
          * pdf_device 自身の q/Q は釣り合っているので、このクリップは最後まで残る。 */
         for (int ci = 0; ci < pl->regions.n_paint_clusters; ci++) {
+            if (kozou_cluster_group(pl, ci) != group) continue;
             fz_irect r = kozou_irect_bleed(pl->regions.paint_clusters[ci],
                                            KOZOU_LAYER_BLEED_PX, W, H);
             if (r.x1 <= r.x0 || r.y1 <= r.y0) continue;
@@ -9567,7 +9775,7 @@ static int kozou_keeptext_emit_vector_cover(
 
         /* 覆いを背景に全て焼いたとき (glyph_clip) は、さらに、文字の字形の形にクリップする
          * (上の「文字の字形の形のクリップ」の説明を参照)。集められなければ、矩形クリップのまま。 */
-        if (pl->glyph_clip) {
+        if (pl->glyph_clip && group == 0) {
             fz_rect *zones = (fz_rect *)malloc(sizeof(fz_rect) * (size_t)pl->regions.n_paint_clusters);
             fz_buffer *gbuf = NULL;
             fz_device *gdev = NULL;
@@ -9575,6 +9783,7 @@ static int kozou_keeptext_emit_vector_cover(
             if (zones) {
                 int nz = 0;
                 for (int ci = 0; ci < pl->regions.n_paint_clusters; ci++) {
+                    if (kozou_cluster_group(pl, ci) != group) continue;
                     fz_irect r = kozou_irect_bleed(pl->regions.paint_clusters[ci],
                                                    KOZOU_LAYER_BLEED_PX, W, H);
                     if (r.x1 <= r.x0 || r.y1 <= r.y0) continue;
@@ -9622,7 +9831,7 @@ static int kozou_keeptext_emit_vector_cover(
         fz_rect bbox = fz_make_rect(0, 0, bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
         form = pdf_new_xobject(ctx, dst, bbox, fz_identity, res, buf);
         char name[64];
-        snprintf(name, sizeof(name), "KzVCov%d", page_index);
+        snprintf(name, sizeof(name), group ? "KzVCovF%d" : "KzVCov%d", page_index);
         pdf_dict_puts(ctx, xobj_dict, name, form);
         fz_append_printf(ctx, content_out,
             "q\n1 0 0 1 %.4f %.4f cm\n/%s Do\nQ\n", (double)mb_x0, (double)mb_y0, name);
@@ -9646,8 +9855,9 @@ static int kozou_keeptext_emit_vector_cover(
 static int kozou_keeptext_emit_overlays(
     fz_context *ctx, pdf_document *dst, const KozouLayerPlan *pl, int page_index,
     int W, int H, float mb_x0, float mb_y0, float pw_pt, float ph_pt,
-    pdf_obj *xobj_dict, fz_buffer *content_out)
+    pdf_obj *xobj_dict, fz_buffer *content_out, int group)
 {
+    /* group: -1 = 全てのクラスタ、0 / 1 = kozou_cluster_group がその値のクラスタだけ */
     int added = 0;
     const fz_pixmap *C = pl ? pl->cover_layer : NULL;
     if (!C) return 0;
@@ -9656,6 +9866,7 @@ static int kozou_keeptext_emit_overlays(
      * まとめたクラスタ) を使う。plan_layers 側の背景差し替えと必ず同じ範囲に
      * なるようにするため。 */
     for (int ci = 0; ci < pl->regions.n_paint_clusters; ci++) {
+        if (group >= 0 && kozou_cluster_group(pl, ci) != group) continue;
         fz_irect r = kozou_irect_bleed(pl->regions.paint_clusters[ci],
                                        KOZOU_LAYER_BLEED_PX, C->w, C->h);
         /* 覆い層の画像は、アルファが0でない画素だけに切り詰めず、背景側で差し替えた
@@ -9753,17 +9964,26 @@ static int kozou_keeptext_add_partial_covers(
         else {
             /* 層分割する領域: 覆いをテキストの上に重ねる。ベクター (元の部品のまま) を試し、
              * 使わない設定・失敗したときは、従来の覆い層 (RGBA の画像) */
-            int vec = 0;
-            if (kozou_keeptext_vector_cover_enabled())
-                vec = kozou_keeptext_emit_vector_cover(
-                    ctx, dst, render_page, bounds, scale, plan, page_index,
-                    nt_pix->w, nt_pix->h, mb_x0, mb_y0, xobj_dict, content_out);
-            if (vec)
-                added += vec;
-            else
-                added += kozou_keeptext_emit_overlays(
-                    ctx, dst, plan, page_index, nt_pix->w, nt_pix->h,
-                    mb_x0, mb_y0, pw_pt, ph_pt, xobj_dict, content_out);
+            /* 覆いの下が平坦なクラスタ (group 1) と、それ以外 (group 0) は、別の Form にする。
+             * クラスタ同士は離れている (広げたときも、平坦でないクラスタには触れない) ので、重ねる順は影響しない。
+             * ベクターが失敗した群だけ、従来の覆い層 (RGBA の画像) にする */
+            for (int g = 0; g < 2; g++) {
+                int has = 0;
+                for (int ci = 0; ci < plan->regions.n_paint_clusters; ci++)
+                    if (kozou_cluster_group(plan, ci) == g) { has = 1; break; }
+                if (!has) continue;
+                int vec = 0;
+                if (kozou_keeptext_vector_cover_enabled())
+                    vec = kozou_keeptext_emit_vector_cover(
+                        ctx, dst, render_page, bounds, scale, plan, page_index,
+                        nt_pix->w, nt_pix->h, mb_x0, mb_y0, xobj_dict, content_out, g);
+                if (vec)
+                    added += vec;
+                else
+                    added += kozou_keeptext_emit_overlays(
+                        ctx, dst, plan, page_index, nt_pix->w, nt_pix->h,
+                        mb_x0, mb_y0, pw_pt, ph_pt, xobj_dict, content_out, g);
+            }
         }
 
         int n_old = 0;
@@ -15471,7 +15691,7 @@ static pdf_obj *kozou_compose_page_to_text_only_xobject(
                 kozou_keeptext_emit_overlays(
                     ctx, dst, plan, pno, bg_pix->w, bg_pix->h,
                     bbox.x0, bbox.y0, bbox.x1 - bbox.x0, bbox.y1 - bbox.y0,
-                    xobj_dict, stripped);
+                    xobj_dict, stripped, -1);
                 kozou_keeptext_add_partial_covers(
                     ctx, dst, rpage, bbox, dpi, supersample_max, pno,
                     bg_pix, bg_ph,
