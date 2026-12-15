@@ -1736,9 +1736,6 @@ struct CoverPlan {
 /// 字形クリップのため、覆いの外接矩形のまわり何画素までの字形を集めるか
 const GLYPH_NEAR_PAD_PX: f64 = 2.0;
 
-/// 新方式で、覆いの下が平坦かを調べる覆いの数の上限 (ページごと。1 覆いにつき描画を 1 回足す)
-const FLAT_TEST_CAP: usize = 32;
-
 /// 覆い (元の画像・Form・パスの塗り。content_filter::find_cover_candidates) のうち、背景に焼かず
 /// 元のまま文字層に残すものと、そのページを決める。
 ///
@@ -1958,7 +1955,11 @@ fn plan_cover_layers(
         // 見えない (文字と平坦な背景にしか重なっていない) ので、背景へ焼かず、従来方式 (ベクターのまま
         // 文字層へ残す) にしてよい
         let mut flat_keys: HashSet<CoverKey> = HashSet::new();
-        let mut n_flat_tests = 0usize;
+        // 覆いの下の描画: そのページの、文字と、候補の覆いを全て除いた描画。ページに 1 回だけ (最初に必要に
+        // なったとき) 描き、覆いごとの判定に使い回す (覆いごとに描くと、覆いの数だけ描画が増えて遅い)。
+        // 他の覆いも除くので、覆いが重なり合っていても、その下に隠れていた本来の内容で判定できる
+        let all_cover_keys: Vec<CoverKey> = survivors.iter().map(|c| c.key).collect();
+        let mut underlay: Option<Option<Vec<u8>>> = None;
         let (mut n_text, mut n_opaque, mut n_tested) = (0usize, 0usize, 0usize);
         // 半透明の覆い (帯・影) を先に調べる。文字層に元のオブジェクトのまま残すべきもので、
         // 背景に焼くと、文字が覆いの下に回って原本より濃く見える。検証の上限 (下) で押し出さない
@@ -2087,14 +2088,19 @@ fn plan_cover_layers(
                 if !px.is_empty() {
                     bake_px.insert(c.key, px);
                 }
-                // 覆いの下が平坦か (文字と平坦な背景にしか重なっていないか)。描画を 1 回足して調べる
-                if bake_all
-                    && n_flat_tests < FLAT_TEST_CAP
-                    && let Ok((u_pdf, _)) = content_filter::remove_text_bytes_covers(data, &one)
-                    && let Ok(under) = render_page_1x(u_pdf, idx, tw, th, dpi, settings)
-                {
-                    n_flat_tests += 1;
-                    if underlay_is_flat(&cw, &cb_full, &under, tw, th, r) {
+                // 覆いの下が平坦か (文字と平坦な背景にしか重なっていないか)
+                if bake_all {
+                    let under = underlay.get_or_insert_with(|| {
+                        let all = Covers::from_keys(all_cover_keys.iter().copied());
+                        content_filter::remove_text_bytes_covers(data, &all)
+                            .ok()
+                            .and_then(|(u_pdf, _)| {
+                                render_page_1x(u_pdf, idx, tw, th, dpi, settings).ok()
+                            })
+                    });
+                    if let Some(under) = under
+                        && underlay_is_flat(&cw, &cb_full, under, tw, th, r)
+                    {
                         flat_keys.insert(c.key);
                     }
                 }
