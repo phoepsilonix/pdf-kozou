@@ -8172,6 +8172,23 @@ static void kozou_layer_resolve(const KozouBuriedList *L, KozouCoverRegionList *
     free(tmp);
 }
 
+/* 層分割が本当に必要かの、覆い層の不透明な画素の割合の下限 (文字の矩形に対する 1 / この値)。
+ * 細い線・星・小さな飾りのような、ベクターの覆いは、文字の矩形に対する画素の割合が小さい (表紙の、
+ * 星を吊るす線と星は、約 5.5 %)。割合が小さいことを理由に層分割しないと、覆いが背景の画素 (ラスタ) に
+ * 焼かれたままになり、拡大するとにじむ。そこで、既定は 64 (約 1.6 %)。外接矩形の角が触れるだけ・
+ * 透明な部分がかかるだけのもの (画素が 4 未満) は、これまでどおり外す。
+ * 環境変数 KOZOU_KEEPTEXT_LAYER_MIN_DEN で変更できる (16 で、従来の 1/16)。 */
+#define KOZOU_LAYER_MIN_COVER_DEN_DEFAULT 64
+static long kozou_layer_min_cover_den(void)
+{
+    const char *e = getenv("KOZOU_KEEPTEXT_LAYER_MIN_DEN");
+    if (e && e[0]) {
+        long v = strtol(e, NULL, 10);
+        if (v >= 1 && v <= 100000) return v;
+    }
+    return KOZOU_LAYER_MIN_COVER_DEN_DEFAULT;
+}
+
 /* 覆い層 S の実際の透明度で、S の塗りより後に描かれる文字との衝突を判定する。
  * 外接矩形だけで判定すると、半透明の画像 (キラキラなど) は、外接矩形が大きく、ほとんどが透明なので、
  * 近くの文字を過剰に「覆いの下になる」と見なして、層分割できなかった。ここでは、文字の矩形のうち、
@@ -8235,7 +8252,8 @@ static int kozou_layer_pixel_check(
             /* 層分割が本当に必要か: 領域 (文字の矩形) に、覆い層の不透明な画素が実際に重なること。
              * 外接矩形だけが重なる (別の部品の角が、文字の矩形の端に触れる、半透明の画像の透明な部分が
              * かかるだけ) ときは、層分割しない。覆い (吹き出しの枠、顔の上のキラキラなど) は、背景の画像に
-             * 焼き込まれたままになる。わずかな重なりは、隠し直しパッチ (文字を焼き込まない) が受け持つ。 */
+             * 焼き込まれたままになる。わずかな重なりは、隠し直しパッチ (文字を焼き込まない) が受け持つ。
+             * 割合の下限は kozou_layer_min_cover_den() (細い線・星の覆いを、ラスタに焼かないため、小さめ)。 */
             {
                 const fz_irect *rr = &out->v[i].r;
                 int px0 = rr->x0 < 0 ? 0 : rr->x0, py0 = rr->y0 < 0 ? 0 : rr->y0;
@@ -8246,7 +8264,7 @@ static int kozou_layer_pixel_check(
                     for (int x = px0; x < px1; x++)
                         if (row[(size_t)x * (size_t)comp + (size_t)(comp - 1)] >= 40) cnt++;
                 }
-                if (!(cnt >= 4 && cnt * 16 >= area)) {
+                if (!(cnt >= 4 && cnt * kozou_layer_min_cover_den() >= area)) {
                     if (getenv("KOZOU_KEEPTEXT_DEBUG"))
                         fprintf(stderr, "  region %d: layer not needed (cover pixels %ld of %ld in the text rect)\n",
                                 i, cnt, area);
