@@ -1120,6 +1120,58 @@ pub fn render_split_cell_encoded(
     encode_rgb(&cell.rgb, cell.width_px, cell.height_px, png, quality)
 }
 
+/// 面付け解除した 1 セルを SVG にする (split_cell_render 用)。`page_no` は 1 始まり。
+///
+/// ページ全体を hayro-svg で SVG にし、ルート要素の viewBox をセルの矩形にする。ベクターのまま
+/// 切り出せるが、セルの外の内容も (表示されないだけで) データには残る。MuPDF 版も同様に、
+/// ページ全体をセル寸法の SVG デバイスへ描いている。
+pub fn render_split_cell_svg(
+    path: &str,
+    page_no: i32,
+    cols: i32,
+    rows: i32,
+    cell_row: i32,
+    cell_col: i32,
+) -> Result<String, String> {
+    if cols < 1 || rows < 1 || cell_row < 0 || cell_row >= rows || cell_col < 0 || cell_col >= cols {
+        return Err(format!(
+            "cell ({cell_row},{cell_col}) out of range ({rows}x{cols})"
+        ));
+    }
+    let page_index = page_no.checked_sub(1).ok_or("invalid page number")?;
+    let page = render_svg_page(path, page_index)?;
+    let cw = page.page_w_pt / cols as f32;
+    let ch = page.page_h_pt / rows as f32;
+    crop_svg_root(
+        &page.svg,
+        cell_col as f32 * cw,
+        cell_row as f32 * ch,
+        cw,
+        ch,
+    )
+}
+
+/// SVG のルート要素の viewBox / width / height を、指定した矩形に置き換える。
+fn crop_svg_root(svg: &str, x: f32, y: f32, w: f32, h: f32) -> Result<String, String> {
+    let start = svg.find("<svg").ok_or("no <svg> element")?;
+    let end = start + svg[start..].find('>').ok_or("unterminated <svg> tag")?;
+    let mut tag = svg[start..end].to_string();
+    for (name, value) in [
+        ("viewBox", format!("{x} {y} {w} {h}")),
+        ("width", w.to_string()),
+        ("height", h.to_string()),
+    ] {
+        let key = format!(" {name}=\"");
+        let from = tag
+            .find(&key)
+            .ok_or_else(|| format!("<svg> has no {name}"))?
+            + key.len();
+        let to = from + tag[from..].find('"').ok_or("unterminated attribute")?;
+        tag.replace_range(from..to, &value);
+    }
+    Ok(format!("{}{tag}{}", &svg[..start], &svg[end..]))
+}
+
 /// 面付け解除して画像 PDF を書き出す (split_imposition_pdf 用)。
 /// `cells` は出力順の [ページ(1 始まり。0 = 白紙), 行, 列]。1 セルが 1 PDF ページ。
 /// PDF の組み立ては lopdf (JPEG は DCT のまま、PNG は Flate)。
@@ -3411,5 +3463,16 @@ mod tests {
         std::fs::write(&txt, "hello").unwrap();
         assert!(render_svg_page(txt.to_str().unwrap(), 0).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 面付け解除のセル SVG: ルート要素だけがセルの矩形になる
+    #[test]
+    fn crop_svg_root_replaces_only_root_attributes() {
+        let svg = "<svg viewBox=\"0 0 6 4\" width=\"6\" height=\"4\" xmlns=\"x\"><image width=\"6\"/></svg>";
+        assert_eq!(
+            crop_svg_root(svg, 3.0, 0.0, 3.0, 4.0).unwrap(),
+            "<svg viewBox=\"3 0 3 4\" width=\"3\" height=\"4\" xmlns=\"x\"><image width=\"6\"/></svg>"
+        );
+        assert!(crop_svg_root("<svg>", 0.0, 0.0, 1.0, 1.0).is_err());
     }
 }

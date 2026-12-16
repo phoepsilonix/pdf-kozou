@@ -2446,21 +2446,31 @@ pub fn split_cell_render(req: &SplitCellRenderRequest) -> Result<SplitCellRender
     };
     let quality = req.quality.unwrap_or(85);
 
-    // hayro での描画 (JPEG / PNG)。SVG は MuPDF のみ。"auto" は失敗時に MuPDF 実装へフォールバック。
-    if fmt_int == 2 {
-        crate::render::report_mupdf_only(
-            "split_cell_svg",
-            Some(req.input.as_str()),
-            Some(req.page - 1),
-            "SVG output",
-        );
-    } else {
-        let engine = crate::render::Engine::resolve_default();
-        if engine != crate::render::Engine::MuPdf {
-            #[cfg(feature = "hayro")]
-            {
-                let t0 = std::time::Instant::now();
-                match crate::render_hayro::render_split_cell_encoded(
+    // hayro での出力 (JPEG / PNG / SVG)。"auto" は失敗時に MuPDF 実装へフォールバック。
+    let engine = crate::render::Engine::resolve_default();
+    if engine != crate::render::Engine::MuPdf {
+        #[cfg(feature = "hayro")]
+        {
+            let t0 = std::time::Instant::now();
+            let result = if fmt_int == 2 {
+                crate::render_hayro::render_split_cell_svg(
+                    &req.input,
+                    req.page,
+                    req.cols,
+                    req.rows,
+                    req.cell_row,
+                    req.cell_col,
+                )
+                .map(|svg| {
+                    let metadata = crate::compress::collect_metadata(&req.input);
+                    if metadata.is_empty() {
+                        svg.into_bytes()
+                    } else {
+                        crate::render::embed_metadata_svg(svg, &metadata).into_bytes()
+                    }
+                })
+            } else {
+                crate::render_hayro::render_split_cell_encoded(
                     &req.input,
                     req.page,
                     req.cols,
@@ -2471,41 +2481,46 @@ pub fn split_cell_render(req: &SplitCellRenderRequest) -> Result<SplitCellRender
                     fmt_int == 1,
                     quality.clamp(1, 100) as u8,
                     req.supersample_max.unwrap_or(1),
-                ) {
-                    Ok(bytes) => {
-                        eprintln!(
-                            "[render] engine=hayro (requested={}) split_cell p{} ({},{}) {:?}",
-                            engine.name(),
-                            req.page,
-                            req.cell_row,
-                            req.cell_col,
-                            t0.elapsed()
-                        );
-                        use base64::Engine as _;
-                        return Ok(SplitCellRenderResponse {
-                            ok: true,
-                            data_b64: base64::engine::general_purpose::STANDARD.encode(&bytes),
-                            format: fmt_str.to_string(),
-                        });
-                    }
-                    Err(e) if engine == crate::render::Engine::Hayro => {
-                        eprintln!("[render] engine=hayro split_cell failed (no fallback): {e}");
-                        return Err(CoreError::Internal(format!("hayro split_cell: {e}")));
-                    }
-                    Err(e) => crate::engine_notice::report_fallback(
-                        "split_cell_render",
-                        Some(req.input.as_str()),
-                        Some(req.page),
-                        &e.to_string(),
-                    ),
+                )
+            };
+            match result {
+                Ok(bytes) => {
+                    eprintln!(
+                        "[render] engine=hayro (requested={}) split_cell p{} ({},{}) {:?}",
+                        engine.name(),
+                        req.page,
+                        req.cell_row,
+                        req.cell_col,
+                        t0.elapsed()
+                    );
+                    use base64::Engine as _;
+                    return Ok(SplitCellRenderResponse {
+                        ok: true,
+                        data_b64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                        format: fmt_str.to_string(),
+                    });
                 }
+                Err(e) if engine == crate::render::Engine::Hayro => {
+                    eprintln!("[render] engine=hayro split_cell failed (no fallback): {e}");
+                    return Err(CoreError::Internal(format!("hayro split_cell: {e}")));
+                }
+                Err(e) => crate::engine_notice::report_fallback(
+                    if fmt_int == 2 {
+                        "split_cell_svg"
+                    } else {
+                        "split_cell_render"
+                    },
+                    Some(req.input.as_str()),
+                    Some(req.page - 1),
+                    &e.to_string(),
+                ),
             }
-            #[cfg(not(feature = "hayro"))]
-            eprintln!(
-                "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-                engine.name()
-            );
         }
+        #[cfg(not(feature = "hayro"))]
+        eprintln!(
+            "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
+            engine.name()
+        );
     }
 
     // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
