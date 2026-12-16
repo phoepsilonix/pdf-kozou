@@ -350,26 +350,6 @@ pub fn dispatch_json(line: &str) -> String {
             "compress" => {
                 #[derive(serde::Deserialize)]
                 struct Req {
-                    #[serde(default)]
-                    rewrite: bool,
-                    #[serde(default)]
-                    rewrite_options: Option<String>,
-                    #[serde(default)]
-                    fallback_gc: Option<i32>,
-                    #[serde(default)]
-                    fallback_clean: bool,
-                    #[serde(default)]
-                    fallback_sanitize: bool,
-                    #[serde(default)]
-                    fallback_compress_images: Option<bool>,
-                    #[serde(default)]
-                    fallback_compress_fonts: Option<bool>,
-                    /// Type3 検出時のラスタライズ DPI（省略時 150）
-                    #[serde(default)]
-                    rasterize_dpi: Option<f32>,
-                    /// Type3 検出時の JPEG 品質（省略時 85）
-                    #[serde(default)]
-                    rasterize_quality: Option<i32>,
                     #[serde(flatten)]
                     inner: crate::compress::CompressRequest,
                 }
@@ -380,43 +360,7 @@ pub fn dispatch_json(line: &str) -> String {
                     r.inner.input = tmp_path.clone();
                 }
 
-                let resp = if r.rewrite {
-                    let opts = r
-                        .rewrite_options
-                        .as_deref()
-                        .unwrap_or(crate::compress::REWRITE_OPTIONS_DEFAULT);
-                    let fallback = {
-                        use crate::compress::{
-                            RewriteFallbackParams, parse_rewrite_opt_bool, parse_rewrite_opt_i32,
-                        };
-                        RewriteFallbackParams {
-                            garbage_level: r
-                                .fallback_gc
-                                .or_else(|| parse_rewrite_opt_i32(opts, "garbage")),
-                            clean: r.fallback_clean
-                                || parse_rewrite_opt_bool(opts, "clean").unwrap_or(false),
-                            sanitize: r.fallback_sanitize
-                                || parse_rewrite_opt_bool(opts, "sanitize").unwrap_or(false),
-                            compress_images: r
-                                .fallback_compress_images
-                                .or_else(|| parse_rewrite_opt_bool(opts, "compress-images")),
-                            compress_fonts: r
-                                .fallback_compress_fonts
-                                .or_else(|| parse_rewrite_opt_bool(opts, "compress-fonts")),
-                            merge_fonts: Some(
-                                parse_rewrite_opt_bool(opts, "merge_fonts").unwrap_or(false),
-                            ),
-                            object_stream: Some(
-                                parse_rewrite_opt_bool(opts, "object_stream").unwrap_or(false),
-                            ),
-                            rasterize_dpi: r.rasterize_dpi,
-                            rasterize_quality: r.rasterize_quality,
-                        }
-                    };
-                    crate::compress::rewrite(&r.inner.input, &r.inner.output, opts, &fallback)?
-                } else {
-                    crate::compress::compress(&r.inner)?
-                };
+                let resp = crate::compress::compress(&r.inner)?;
                 Ok(restore_input_size(
                     serde_json::to_string(&resp)?,
                     &orig_in,

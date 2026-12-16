@@ -24,7 +24,7 @@ pub struct EngineFallback {
     /// "imposition" / "rasterize_imposition" / "keep-text-imposition" / "split_imposition_pdf" /
     /// "render_svg" (hayro-svg で出せなかった SVG 出力) / "split_cell_render" (from = "hayro")、
     /// "split_cell_svg" (面付け解除のセルを hayro-svg で出せなかったとき。from = "hayro")、
-    /// "compress" / "compress_clean" / "compress_sanitize" / "compress_subset" / "redact_crop" / "rewrite" (from = "lopdf")、
+    /// "compress" / "compress_clean" / "compress_sanitize" / "compress_subset" / "redact_crop" (from = "lopdf")、
     /// 画像の最適化を適用できなかった "image_opt_partial" / "image_opt_failed" (from = "lopdf"。
     /// MuPDF への切り替えではない。`is_image_opt`)
     pub op: &'static str,

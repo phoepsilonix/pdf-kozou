@@ -55,8 +55,4 @@ pub mod trim;
 pub mod type3_sanitize;
 pub mod visible_crop;
 
-// 開発用: mupdf-sys シンボル探索（本実装前に削除予定）
-#[allow(dead_code)]
-mod sys_probe;
-
 pub use error::{CoreError, Result};

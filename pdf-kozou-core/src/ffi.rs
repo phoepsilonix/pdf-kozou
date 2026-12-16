@@ -414,18 +414,6 @@ unsafe extern "C" {
         data_out: *mut *const u8,
     ) -> usize;
 
-    /// Type3 フォントを保持しながら PDF を圧縮する。
-    pub fn kozou_compress_preserving_type3(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        gc: c_int,
-        compress: c_int,
-        compress_images: c_int,
-        clip_to_cropbox: c_int,
-        result: *mut FfiResult,
-    );
-
     /// 各ページを DPI 指定でラスタライズして画像ページの PDF を生成する。
     /// quality: JPEG 品質 0-100 (use_png=1 のときは無視)
     /// use_png: 0=JPEG埋め込み, 1=PNG埋め込み（可逆・無劣化）

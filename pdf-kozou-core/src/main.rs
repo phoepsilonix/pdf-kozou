@@ -162,13 +162,6 @@ enum Commands {
         input: String,
         /// 出力 PDF
         output: String,
-        /// DocumentWriter で全ページ再描画して再圧縮 (gs 相当の高圧縮。ベクター・フォント保持)
-        /// ⚠️ Type3 フォントを含む PDF は自動的に安全な通常圧縮にフォールバックします
-        #[arg(long)]
-        rewrite: bool,
-        /// rewrite 時の追加オプション (MuPDF オプション文字列)
-        #[arg(long)]
-        rewrite_options: Option<String>,
         /// 圧縮プリセット: light | standard | aggressive | maximum
         /// (デフォルト: standard — gc=2, 画像圧縮あり, フォント安全)
         /// ⚠️  maximum は埋め込みフォントに影響する場合があります
@@ -232,12 +225,6 @@ enum Commands {
         /// (ハフマン表の最適化を含む。画素は変わらない)
         #[arg(long)]
         jpeg_progressive: bool,
-        /// Type3 フォント検出時のラスタライズ DPI（--rewrite 時のみ有効、デフォルト 150）
-        #[arg(long)]
-        rasterize_dpi: Option<f32>,
-        /// Type3 フォント検出時の JPEG 品質（--rewrite 時のみ有効、デフォルト 85）
-        #[arg(long)]
-        rasterize_quality: Option<i32>,
     },
 
     /// PDF を全ページ画像化して PDF に再出力（ラスタライズ）
@@ -245,7 +232,7 @@ enum Commands {
     /// ⚠️ この操作はページ全体を画像に変換します。
     ///   テキスト選択・検索・コピーが失われます。
     ///   Type3 フォントを含む PDF でも処理できます。
-    ///   通常の圧縮が目的なら compress または compress --rewrite を使ってください。
+    ///   通常の圧縮が目的なら compress を使ってください。
     Rasterize {
         /// 入力 PDF
         input: String,
@@ -674,8 +661,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Commands::Compress {
             input,
             output,
-            rewrite,
-            rewrite_options,
             preset,
             no_compress_images,
             no_compress_fonts,
@@ -695,8 +680,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             image_jpeg_quality,
             crop_to_visible_image_area,
             jpeg_progressive,
-            rasterize_dpi,
-            rasterize_quality,
         } => {
             let _tmp = auto_convert_if_needed(&input, None, None, None, None, None, None)?;
             let input = if let Some((_, ref p)) = _tmp {
@@ -704,83 +687,45 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             } else {
                 input
             };
-            let resp = if rewrite {
-                let opts = rewrite_options
-                    .as_deref()
-                    .unwrap_or(pdf_kozou_core::compress::REWRITE_OPTIONS_DEFAULT);
-                let fallback = {
-                    use pdf_kozou_core::compress::{
-                        RewriteFallbackParams, parse_rewrite_opt_bool, parse_rewrite_opt_i32,
-                    };
-                    RewriteFallbackParams {
-                        garbage_level: gc.or_else(|| parse_rewrite_opt_i32(opts, "garbage")),
-                        clean: clean || parse_rewrite_opt_bool(opts, "clean").unwrap_or(false),
-                        sanitize: sanitize
-                            || parse_rewrite_opt_bool(opts, "sanitize").unwrap_or(false),
-                        compress_images: if no_compress_images {
-                            Some(false)
-                        } else {
-                            parse_rewrite_opt_bool(opts, "compress-images")
-                        },
-                        compress_fonts: if no_compress_fonts {
-                            Some(false)
-                        } else {
-                            parse_rewrite_opt_bool(opts, "compress-fonts")
-                        },
-                        object_stream: Some(
-                            object_stream
-                                || parse_rewrite_opt_bool(opts, "object_stream").unwrap_or(false),
-                        ),
-                        merge_fonts: Some(
-                            merge_fonts
-                                || parse_rewrite_opt_bool(opts, "merge_fonts").unwrap_or(false),
-                        ),
-                        rasterize_dpi,
-                        rasterize_quality,
-                    }
-                };
-                pdf_kozou_core::compress::rewrite(&input, &output, opts, &fallback)?
-            } else {
-                use pdf_kozou_core::compress::CompressPreset;
-                let preset = match preset.as_str() {
-                    "light" => Some(CompressPreset::Light),
-                    "aggressive" => Some(CompressPreset::Aggressive),
-                    "maximum" => Some(CompressPreset::Maximum),
-                    _ => Some(CompressPreset::Standard),
-                };
-                let req = pdf_kozou_core::compress::CompressRequest {
-                    input,
-                    output,
-                    preset,
-                    compress_images: if no_compress_images {
-                        Some(false)
-                    } else {
-                        None
-                    },
-                    compress_fonts: if no_compress_fonts { Some(false) } else { None },
-                    garbage_level: gc,
-                    clean: if clean { Some(true) } else { None },
-                    sanitize: if sanitize { Some(true) } else { None },
-                    font_subset: if font_subset { Some(true) } else { None },
-                    object_stream: Some(object_stream),
-                    merge_fonts: Some(merge_fonts),
-                    redact_outside_crop: Some(!no_redact_outside_crop),
-                    redact_margin_pt,
-                    redact_margin_top,
-                    redact_margin_bottom,
-                    redact_margin_left,
-                    redact_margin_right,
-                    image_dpi,
-                    image_jpeg_quality,
-                    crop_to_visible_image_area: if crop_to_visible_image_area {
-                        Some(true)
-                    } else {
-                        None
-                    },
-                    jpeg_progressive: if jpeg_progressive { Some(true) } else { None },
-                };
-                pdf_kozou_core::compress::compress(&req)?
+            use pdf_kozou_core::compress::CompressPreset;
+            let preset = match preset.as_str() {
+                "light" => Some(CompressPreset::Light),
+                "aggressive" => Some(CompressPreset::Aggressive),
+                "maximum" => Some(CompressPreset::Maximum),
+                _ => Some(CompressPreset::Standard),
             };
+            let req = pdf_kozou_core::compress::CompressRequest {
+                input,
+                output,
+                preset,
+                compress_images: if no_compress_images {
+                    Some(false)
+                } else {
+                    None
+                },
+                compress_fonts: if no_compress_fonts { Some(false) } else { None },
+                garbage_level: gc,
+                clean: if clean { Some(true) } else { None },
+                sanitize: if sanitize { Some(true) } else { None },
+                font_subset: if font_subset { Some(true) } else { None },
+                object_stream: Some(object_stream),
+                merge_fonts: Some(merge_fonts),
+                redact_outside_crop: Some(!no_redact_outside_crop),
+                redact_margin_pt,
+                redact_margin_top,
+                redact_margin_bottom,
+                redact_margin_left,
+                redact_margin_right,
+                image_dpi,
+                image_jpeg_quality,
+                crop_to_visible_image_area: if crop_to_visible_image_area {
+                    Some(true)
+                } else {
+                    None
+                },
+                jpeg_progressive: if jpeg_progressive { Some(true) } else { None },
+            };
+            let resp = pdf_kozou_core::compress::compress(&req)?;
             println!("{}", serde_json::to_string(&resp)?);
         }
 

@@ -106,8 +106,6 @@ pdf-kozou-core compress [OPTIONS] <INPUT> <OUTPUT>
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `<INPUT>`                     | 入力 PDF                                                                                                                                                 |
 | `<OUTPUT>`                    | 出力 PDF                                                                                                                                                 |
-| `--rewrite`                   | DocumentWriter で全ページ再描画して再圧縮（gs 相当の高圧縮、ベクター・フォント保持）。⚠️ Type3 フォントを含む PDF は安全な通常圧縮に自動フォールバック。 |
-| `--rewrite-options <opts>`    | `--rewrite` 時の追加オプション（MuPDF オプション文字列）                                                                                                 |
 | `--preset <名前>`             | 圧縮プリセット: `light` \| `standard`（デフォルト）\| `aggressive` \| `maximum`。⚠️ `maximum` は埋め込みフォントに影響する場合あり。                     |
 | `--no-compress-images`        | 画像を圧縮しない（プリセットより優先）                                                                                                                   |
 | `--no-compress-fonts`         | フォントストリームを圧縮しない（プリセットより優先）                                                                                                     |
@@ -117,8 +115,6 @@ pdf-kozou-core compress [OPTIONS] <INPUT> <OUTPUT>
 | `--font-subset`               | フォントサブセット化を有効化（⚠️ CJK/多言語フォントで不安定な場合あり）                                                                                  |
 | `--object-stream`             | 未使用埋め込みフォントを除去                                                                                                                             |
 | `--merge-fonts`               | フォントを統合                                                                                                                                           |
-| `--rasterize-dpi <dpi>`       | Type3 フォント検出時のラスタライズ DPI（`--rewrite` 時のみ有効、デフォルト 150）                                                                         |
-| `--rasterize-quality <0-100>` | Type3 フォント検出時の JPEG 品質（`--rewrite` 時のみ有効、デフォルト 85）                                                                                |
 
 ---
 
@@ -128,7 +124,7 @@ pdf-kozou-core compress [OPTIONS] <INPUT> <OUTPUT>
 pdf-kozou-core rasterize [OPTIONS] <INPUT> <OUTPUT>
 ```
 
-> ⚠️ この操作はページ全体を画像に変換します。テキスト選択・検索・コピーが失われます。Type3 フォントを含む PDF でも処理できます。通常の圧縮が目的なら `compress` または `compress --rewrite` を使用してください。
+> ⚠️ この操作はページ全体を画像に変換します。テキスト選択・検索・コピーが失われます。Type3 フォントを含む PDF でも処理できます。通常の圧縮が目的なら `compress` を使用してください。
 
 | 引数・オプション    | 説明                                                    |
 | ------------------- | ------------------------------------------------------- |

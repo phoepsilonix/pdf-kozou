@@ -1387,7 +1387,6 @@ export interface CompressResponse {
     redact_margin_left: number;
     redact_margin_right: number;
     images_recompressed?: number;
-    rewrite_fallback?: boolean;
   };
   warning?: string;
 }
