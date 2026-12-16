@@ -926,7 +926,7 @@
       "split_imposition_pdf": "imposition split (image PDF)",
       "split_cell_render": "imposition split (image output)",
       "render_svg": "SVG output",
-      "split_cell_svg": "imposition split SVG output (MuPDF only)",
+      "split_cell_svg": "imposition split SVG output",
       "compress": "compression",
       "compress_clean": "compression (clean option: rebuilding content streams)",
       "compress_sanitize": "compression (sanitize option: tidying content streams)",
