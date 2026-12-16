@@ -250,19 +250,7 @@ const LicensePage: React.FC = () => {
             <div style={s.formatGroup}>
               <div style={s.formatLabel}>{t("license.formats_convert")}</div>
               <div style={s.formatList}>
-                {[
-                  "EPUB",
-                  "DOCX",
-                  "XLSX",
-                  "PPTX",
-                  "XPS / OXPS",
-                  "CBZ / CBR",
-                  "HTML / XHTML",
-                  "SVG",
-                  "JPEG / PNG",
-                  "BMP / GIF",
-                  "TIFF / WebP",
-                ].map((f) => (
+                {["SVG", "JPEG / PNG", "BMP / GIF", "TIFF / WebP"].map((f) => (
                   <span key={f} style={s.fmtTag}>
                     {f}
                   </span>

@@ -315,8 +315,7 @@ pub async fn crop_to_page_pdf(request: Value) -> Result<Value> {
     call_core_json("crop_to_page", request).await
 }
 
-/// 非 PDF ファイル（EPUB, XPS, HTML, CBZ, 画像等）を PDF に変換する
-/// layout_w/h/em: リフロー可能文書（DOCX, EPUB, HTML）のレイアウト指定 (pt)
+/// 非 PDF ファイル（画像・SVG）を PDF に変換する
 /// 省略時はデフォルト値（w=450, h=600, em=12）が使用される
 #[tauri::command]
 pub async fn convert_to_pdf(
@@ -345,8 +344,8 @@ pub async fn convert_to_pdf(
 /// MuPDF がそのファイルを開けるか確認する（sidecar 経由）
 /// → pdf_kozou_core を直接リンクせず sidecar プロセス経由で呼び出す
 #[tauri::command]
-pub async fn is_mupdf_supported(path: String) -> Result<bool> {
-    let res = call_core_json("is_mupdf_supported", serde_json::json!({ "path": path })).await?;
+pub async fn is_supported_input(path: String) -> Result<bool> {
+    let res = call_core_json("is_supported_input", serde_json::json!({ "path": path })).await?;
     Ok(res["result"].as_bool().unwrap_or(false))
 }
 

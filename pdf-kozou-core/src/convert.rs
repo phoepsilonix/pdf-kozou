@@ -17,18 +17,18 @@
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 
-const MUPDF_EXTENSIONS: &[&str] = &[
-    "pdf", "epub", "xps", "oxps", "cbz", "cbr", "html", "htm", "xhtml", "svg", "jpg", "jpeg",
-    "png", "bmp", "gif", "tiff", "tif", "webp", "docx", "xlsx", "pptx",
+/// 入力として受け付ける拡張子（PDF・画像・SVG）
+const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "pdf", "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
 ];
 
-pub fn is_mupdf_supported(path: &str) -> bool {
+pub fn is_supported_input(path: &str) -> bool {
     let ext = std::path::Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_lowercase())
         .unwrap_or_default();
-    MUPDF_EXTENSIONS.contains(&ext.as_str())
+    SUPPORTED_EXTENSIONS.contains(&ext.as_str())
 }
 
 pub fn is_pdf(path: &str) -> bool {

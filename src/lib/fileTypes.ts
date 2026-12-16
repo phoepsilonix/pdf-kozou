@@ -1,5 +1,5 @@
 // src/lib/fileTypes.ts
-// MuPDF が対応するファイル形式の定義
+// 入力として受け付けるファイル形式の定義 (PDF・画像・SVG)
 
 /**
  * Tauri のドラッグ&ドロップ/ファイル選択で受け取る File オブジェクトには、
@@ -8,17 +8,9 @@
  */
 export type FileWithPath = File & { path?: string };
 
-/** MuPDF が対応するファイル拡張子（小文字） */
-export const MUPDF_EXTENSIONS = [
+/** 対応するファイル拡張子（小文字） */
+export const SUPPORTED_EXTENSIONS = [
   "pdf",
-  "epub",
-  "xps",
-  "oxps",
-  "cbz",
-  "cbr",
-  "html",
-  "htm",
-  "xhtml",
   "svg",
   "jpg",
   "jpeg",
@@ -28,15 +20,12 @@ export const MUPDF_EXTENSIONS = [
   "tiff",
   "tif",
   "webp",
-  "docx",
-  "xlsx",
-  "pptx", // MuPDF 1.28 以降
 ] as const;
 
-/** 拡張子文字列から MuPDF 対応ファイルかどうかを判定する */
-export function isMupdfExtension(filename: string): boolean {
+/** 拡張子文字列から 対応ファイルかどうかを判定する */
+export function isSupportedExtension(filename: string): boolean {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
-  return (MUPDF_EXTENSIONS as readonly string[]).includes(ext);
+  return (SUPPORTED_EXTENSIONS as readonly string[]).includes(ext);
 }
 
 /** ファイルパスから拡張子を除いたステム部分を返す */
@@ -52,22 +41,7 @@ export function hasNonPdf(filenames: string[]): boolean {
   });
 }
 
-/**
- * リフロー（レイアウト依存）変換が意味を持つ文書形式。
- * EPUB/HTML/DOCX 等はビューポート幅で本文がリフローするためレイアウト設定が効く。
- * 画像・PDF・固定レイアウト（xps/oxps/cbz/cbr）はリフローしないため含めない。
- */
-export const REFLOWABLE_EXTENSIONS = ["epub", "html", "htm", "xhtml", "docx", "xlsx", "pptx"];
-
-/** ファイルリストにリフロー文書（レイアウト設定が有効なもの）が含まれるか判定 */
-export function hasReflowable(filenames: string[]): boolean {
-  return filenames.some((f) => {
-    const ext = f.split(".").pop()?.toLowerCase() ?? "";
-    return REFLOWABLE_EXTENSIONS.includes(ext);
-  });
-}
-
-/** 画像ファイル拡張子（MuPDFが画像として読み込むもの） */
+/** 画像ファイル拡張子 */
 export const IMAGE_EXTENSIONS = [
   "jpg",
   "jpeg",

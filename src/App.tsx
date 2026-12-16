@@ -22,7 +22,6 @@ import { invoke } from "@tauri-apps/api/core";
 import pkg from "../package.json";
 import { A11yControls, LiveRegion } from "./components/A11yControls";
 import { BatchSaveConflictModal } from "./components/BatchSaveConflictModal";
-import { ConvertOptionsPanel } from "./components/ConvertOptionsPanel";
 import { TapRevealText } from "./components/common";
 import { DiagLogControl } from "./components/DiagLogControl";
 import { DiagLogModal } from "./components/DiagLogModal";
@@ -60,7 +59,7 @@ import {
   useNavigationLocked,
 } from "./lib/fileDialogGuard";
 import { setFileListToolbarPosition, useFileListToolbarPosition } from "./lib/fileListToolbar";
-import { hasImage, hasReflowable, isMupdfExtension } from "./lib/fileTypes";
+import { hasImage, isSupportedExtension } from "./lib/fileTypes";
 import { formatModified } from "./lib/formatDate";
 import { initGidFix } from "./lib/gidFix";
 import { installGidFixGuard } from "./lib/gidFixGuard";
@@ -185,8 +184,6 @@ export default function App() {
     convertLayoutW,
     convertLayoutH,
     convertLayoutEm,
-    setConvertLayout,
-    updatePageCount,
     layoutModeOverride,
     setLayoutModeOverride,
     floatingMenuNarrow,
@@ -316,8 +313,8 @@ export default function App() {
 
   const handleAddPaths = useCallback(
     async (paths: string[]) => {
-      // MuPDF 対応ファイルに絞り込み（PDF, EPUB, DOCX, XPS, CBZ, 画像 等）
-      const pdfPaths = paths.filter((p) => isMupdfExtension(p.split(/[/\\]/).pop() ?? p));
+      // 対応ファイル (PDF・画像・SVG) に絞り込み
+      const pdfPaths = paths.filter((p) => isSupportedExtension(p.split(/[/\\]/).pop() ?? p));
 
       await Promise.all(
         pdfPaths.map(async (path) => {
@@ -487,7 +484,7 @@ export default function App() {
       dragCounter.current = 0;
       setDragOver(false);
       const paths = Array.from(e.dataTransfer.files)
-        .filter((f) => isMupdfExtension(f.name))
+        .filter((f) => isSupportedExtension(f.name))
         .map((f) => (f as FileWithPath).path as string)
         .filter(Boolean);
       if (paths.length) await handleAddPaths(paths);
@@ -712,8 +709,7 @@ export default function App() {
     </div>
   );
 
-  const showOptions =
-    hasReflowable(fileList.map((f) => f.filename)) || hasImage(fileList.map((f) => f.filename));
+  const showOptions = hasImage(fileList.map((f) => f.filename));
 
   // 狭い画面ではファイル一覧と変換設定を縦積みにする。
   // listCard 等は align-items:center な親の直下で width:"%" を使うと
@@ -1277,51 +1273,6 @@ export default function App() {
                     targetRef={fileListTopRef}
                     label={t("common.jump_to_filelist")}
                     direction="up"
-                  />
-                </div>
-              )}
-              {/* リフロー文書（EPUB/HTML/DOCX等）が含まれる場合のみレイアウト設定を表示。
-              画像や固定レイアウト文書ではリフローが効かないため出さない。 */}
-              {showOptions && hasReflowable(fileList.map((f) => f.filename)) && (
-                <div
-                  style={{
-                    padding: "0 12px",
-                    width: "100%",
-                    boxSizing: "border-box",
-                  }}
-                >
-                  <ConvertOptionsPanel
-                    options={{
-                      layoutW: convertLayoutW,
-                      layoutH: convertLayoutH,
-                      layoutEm: convertLayoutEm,
-                    }}
-                    onChange={async (opts) => {
-                      const w = opts.layoutW ?? 450;
-                      const h = opts.layoutH ?? 600;
-                      const em = opts.layoutEm ?? 12;
-                      setConvertLayout(w, h, em);
-                      // レイアウト変更後、非 PDF ファイルのページ数を再取得
-                      const nonPdfFiles = fileList.filter(
-                        (f) => !f.filename.toLowerCase().endsWith(".pdf"),
-                      );
-                      for (const f of nonPdfFiles) {
-                        try {
-                          const info = await getPdfInfo(f.path, {
-                            layoutW: w,
-                            layoutH: h,
-                            layoutEm: em,
-                          });
-                          updatePageCount(f.path, info.page_count);
-                          // 現在アクティブなファイルの pdfInfo も更新する
-                          if (f.path === filePath) {
-                            setFile(f.path, info);
-                          }
-                        } catch {
-                          /* 失敗は無視 */
-                        }
-                      }
-                    }}
                   />
                 </div>
               )}

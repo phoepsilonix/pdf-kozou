@@ -322,7 +322,7 @@
     "local_page": "元{{n}}p",
     "edit_title": "PDFを結合・並べ替え",
     "drop_title": "ファイルをここにドロップ",
-    "drop_sub": "PDF・EPUB・DOCX・画像など複数ファイルを一度に追加できます",
+    "drop_sub": "複数の PDF・画像をまとめて追加できます",
     "delete_btn": "削除",
     "total_pages": "合計 {{pages}}ページ",
     "zoom_aria": "ページ{{n}}を拡大表示",
@@ -795,12 +795,11 @@
   "license": {
     "title": "About PDF小僧 (PDF Kozou)",
     "formats_heading": "📂 対応ファイル形式",
-    "formats_intro": "PDF小僧は PDF 以外のファイル形式にも対応しています。非 PDF ファイルを開くと内部で自動的に PDF に変換してから、分割・結合・トリミング・圧縮・画像変換などの各操作を行い、PDF または画像として保存できます。",
+    "formats_intro": "PDF小僧は PDF のほか、画像と SVG も読み込めます。画像と SVG は内部で PDF に変換してから、分割・結合・トリミング・圧縮・画像書き出しができます。",
     "formats_direct": "✅ 直接対応（PDF として処理）",
     "formats_convert": "🔄 自動変換して対応",
     "formats_note_title": "💡 変換について:",
-    "formats_note_body": "変換は MuPDF エンジンが行います。元ファイルの文書情報（タイトル・作者・日付等）は、MuPDF が読み取れる範囲で PDF に引き継がれます。フォント・レイアウトの再現精度は MuPDF のレンダリング品質に依存します。",
-    "formats_note_caveat": "※ DOCX / XLSX / PPTX は MuPDF 1.28 以降で対応。複雑なレイアウトは完全には再現されない場合があります。",
+    "formats_note_body": "画像と SVG は PDF に変換して処理します。画像の EXIF などの情報は、読み取れる範囲で引き継ぎます。",
     "gs_heading": "⚡ Ghostscript (GS) と連携して圧縮できます",
     "gs_intro": "本アプリの圧縮「プロモード」は、世界標準のPDFエンジン Ghostscript を呼び出します。",
     "gs_feature1_title": "枠外データの完全抹消",
@@ -908,16 +907,6 @@
     "zoom": "ズームイン / ズームアウト",
     "modal_save": "保存",
     "modal_close": "閉じる"
-  },
-  "convert_options": {
-    "panel_title": "📐 リフロー文書レイアウト設定",
-    "hint": "DOCX / EPUB / HTML のページサイズ指定",
-    "preset_label": "プリセット",
-    "custom": "カスタム",
-    "width_pt": "幅 (pt)",
-    "height_pt": "高さ (pt)",
-    "font_pt": "フォント (pt)",
-    "note": "※ PDF / 画像 / CBZ などレイアウト固定の形式には影響しません"
   },
   "engine_fallback": {
     "log": "hayroで処理できなかったため、MuPDFに切り替えました（{{op}}）",

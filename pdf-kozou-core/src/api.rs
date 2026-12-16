@@ -130,9 +130,9 @@ pub fn converted_copy_cached(
     page_h_pt: Option<f32>,
     auto_orient: Option<bool>,
 ) -> Option<std::sync::Arc<crate::image_pdf::TempPdf>> {
-    use crate::convert::{is_mupdf_supported, is_pdf};
+    use crate::convert::{is_pdf, is_supported_input};
 
-    if is_pdf(input) || !is_mupdf_supported(input) {
+    if is_pdf(input) || !is_supported_input(input) {
         return None;
     }
     cached_conversion(
@@ -152,7 +152,7 @@ pub fn auto_convert_if_needed(
     page_h_pt: Option<f32>,
     auto_orient: Option<bool>,
 ) -> anyhow::Result<Option<(tempfile::NamedTempFile, String)>> {
-    use crate::convert::{ConvertRequest, convert_to_pdf, is_mupdf_supported, is_pdf};
+    use crate::convert::{ConvertRequest, convert_to_pdf, is_pdf, is_supported_input};
 
     if is_pdf(input) {
         // PDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) があれば、直した一時コピーを
@@ -163,12 +163,12 @@ pub fn auto_convert_if_needed(
             (t, p)
         }));
     }
-    if !is_mupdf_supported(input) {
+    if !is_supported_input(input) {
         anyhow::bail!("unsupported file format: {input}");
     }
 
     // ページサイズ固定は画像入力のときのみ適用する。
-    // DOCX/EPUB 等の reflowable 文書は layout で制御し、ここでは固定しない。
+    // SVG などは元の寸法のままにする。
     let is_image = is_image_path(input);
     let (pw, ph, ao) = if is_image {
         (page_w_pt, page_h_pt, auto_orient)
@@ -759,7 +759,7 @@ pub fn dispatch_json(line: &str) -> String {
                     "result": crate::convert::is_pdf(&r.path)
                 }))?)
             }
-            "is_mupdf_supported" => {
+            "is_supported_input" => {
                 #[derive(serde::Deserialize)]
                 struct Req {
                     path: String,
@@ -767,7 +767,7 @@ pub fn dispatch_json(line: &str) -> String {
                 let r: Req = serde_json::from_str(line)?;
                 Ok(serde_json::to_string(&serde_json::json!({
                     "ok": true,
-                    "result": crate::convert::is_mupdf_supported(&r.path)
+                    "result": crate::convert::is_supported_input(&r.path)
                 }))?)
             }
             "set_metadata" => {

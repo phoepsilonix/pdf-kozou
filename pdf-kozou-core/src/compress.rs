@@ -267,10 +267,9 @@ fn collect_metadata_mupdf(input: &str) -> Vec<(String, String)> {
     use crate::convert::is_pdf;
     use mupdf::pdf::PdfDocument;
 
-    // 非 PDF ファイルは PdfDocument::open でフリーズするため
-    // DOCX/XLSX/PPTX (Office Open XML) は ZIP 内の core.xml から取得
+    // 非 PDF (画像・SVG) は PdfDocument::open を使わず、EXIF / XMP から取得する
     if !is_pdf(input) {
-        return collect_metadata_from_ooxml(input);
+        return crate::render::read_image_metadata(input);
     }
 
     let pdf = match PdfDocument::open(input) {
@@ -327,87 +326,6 @@ fn collect_metadata_mupdf(input: &str) -> Vec<(String, String)> {
         }
     }
     eprintln!("[metadata] collected {} keys from {input}", result.len());
-    result
-}
-
-/// Office Open XML (DOCX/XLSX/PPTX) の ZIP 内 docProps/core.xml から
-/// Dublin Core メタデータを取得する。
-/// 外部 XML パーサー不要 — タグ名の単純文字列検索で十分。
-fn collect_metadata_from_ooxml(input: &str) -> Vec<(String, String)> {
-    let ext = std::path::Path::new(input)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_lowercase())
-        .unwrap_or_default();
-
-    // 画像ファイル（JPEG/PNG/SVG）は EXIF/XMP から取得
-    if matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "svg") {
-        return crate::render::read_image_metadata(input);
-    }
-
-    // DOCX/XLSX/PPTX のみ対応（ZIP ベースの Office Open XML 形式）
-    if !matches!(ext.as_str(), "docx" | "xlsx" | "pptx") {
-        return vec![];
-    }
-
-    let file = match std::fs::File::open(input) {
-        Ok(f) => f,
-        Err(_) => return vec![],
-    };
-    let mut archive = match zip::ZipArchive::new(file) {
-        Ok(a) => a,
-        Err(_) => return vec![],
-    };
-    let mut xml = match archive.by_name("docProps/core.xml") {
-        Ok(f) => f,
-        Err(_) => return vec![],
-    };
-
-    use std::io::Read;
-    let mut content = String::new();
-    if xml.read_to_string(&mut content).is_err() {
-        return vec![];
-    }
-
-    // タグ内テキストを抽出するシンプルなヘルパー
-    // <dc:title>テキスト</dc:title> → "テキスト"
-    let extract = |tag: &str, xml: &str| -> Option<String> {
-        let open = format!("<{tag}>");
-        let close = format!("</{tag}>");
-        let start = xml.find(&open)? + open.len();
-        let end = xml[start..].find(&close)? + start;
-        let text = xml[start..end].trim().to_string();
-        if text.is_empty() { None } else { Some(text) }
-    };
-
-    // PDF /Info キーと core.xml タグのマッピング
-    // Author:   dc:creator（作成者）、なければ cp:lastModifiedBy（最終編集者）
-    // Creator:  作成アプリ名（DOCX には直接対応なし、dc:creator で代替）
-    // Producer: PDF 生成ツール（変換ツール名なので DOCX からは取得しない）
-    let mappings: &[(&str, &[&str])] = &[
-        ("Title", &["dc:title"]),
-        ("Author", &["dc:creator", "cp:lastModifiedBy"]),
-        ("Subject", &["dc:subject"]),
-        ("Keywords", &["cp:keywords"]),
-        ("Creator", &["dc:creator"]),
-        ("CreationDate", &["dcterms:created"]),
-        ("ModDate", &["dcterms:modified"]),
-    ];
-
-    let mut result = Vec::new();
-    for (pdf_key, tags) in mappings {
-        for &tag in *tags {
-            if let Some(val) = extract(tag, &content) {
-                eprintln!("[metadata] OOXML {tag} → {pdf_key} = {val}");
-                result.push((pdf_key.to_string(), val));
-                break; // 最初にマッチしたタグを使う
-            }
-        }
-    }
-    eprintln!(
-        "[metadata] OOXML collected {} keys from {input}",
-        result.len()
-    );
     result
 }
 

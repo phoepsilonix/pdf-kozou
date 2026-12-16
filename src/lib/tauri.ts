@@ -893,7 +893,7 @@ export async function convertToPdf(
 
 /** MuPDF がそのファイルを開けるか確認する */
 export async function isMupdfSupported(path: string): Promise<boolean> {
-  return invoke<boolean>("is_mupdf_supported", { path });
+  return invoke<boolean>("is_supported_input", { path });
 }
 
 /** ファイルが PDF かどうかを確認する */

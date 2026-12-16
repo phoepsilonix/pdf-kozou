@@ -322,7 +322,7 @@
     "local_page": "orig {{n}}p",
     "edit_title": "Merge & reorder PDFs",
     "drop_title": "Drop files here",
-    "drop_sub": "Add multiple PDFs, EPUBs, DOCXs, images, and more at once",
+    "drop_sub": "Add multiple PDFs and images at once",
     "delete_btn": "Delete",
     "total_pages": "Total {{pages}} pages",
     "zoom_aria": "Enlarge page {{n}}",
@@ -795,12 +795,11 @@
   "license": {
     "title": "About PDF Kozou",
     "formats_heading": "📂 Supported File Formats",
-    "formats_intro": "PDF Kozou supports file formats beyond PDF. Non-PDF files are automatically converted to PDF internally, then you can split, merge, trim, compress, or export as images.",
+    "formats_intro": "PDF Kozou opens PDF, image and SVG files. Images and SVG are converted to PDF internally, then you can split, merge, trim, compress, or export as images.",
     "formats_direct": "✅ Native support (processed as PDF)",
     "formats_convert": "🔄 Auto-converted to PDF",
     "formats_note_title": "💡 About conversion:",
-    "formats_note_body": "Conversion is handled by the MuPDF engine. Document info (title, author, date, etc.) is preserved to the extent MuPDF can read it. Font and layout fidelity depends on MuPDF's rendering quality.",
-    "formats_note_caveat": "※ DOCX / XLSX / PPTX require MuPDF 1.28 or later. Complex layouts may not be fully reproduced.",
+    "formats_note_body": "Images and SVG are converted to PDF. Metadata such as EXIF is preserved where it can be read.",
     "gs_heading": "⚡ Advanced Compression with Ghostscript (GS)",
     "gs_intro": "The \"Pro Mode\" compression calls Ghostscript, the industry-standard PDF engine.",
     "gs_feature1_title": "Complete removal of out-of-bounds data",
@@ -908,16 +907,6 @@
     "zoom": "Zoom in / out",
     "modal_save": "Save",
     "modal_close": "Close"
-  },
-  "convert_options": {
-    "panel_title": "📐 Reflow Document Layout",
-    "hint": "Page size for DOCX / EPUB / HTML",
-    "preset_label": "Preset",
-    "custom": "Custom",
-    "width_pt": "Width (pt)",
-    "height_pt": "Height (pt)",
-    "font_pt": "Font (pt)",
-    "note": "※ Does not affect PDF / images / CBZ and other fixed-layout formats"
   },
   "engine_fallback": {
     "log": "hayro could not process this, switched to MuPDF ({{op}})",

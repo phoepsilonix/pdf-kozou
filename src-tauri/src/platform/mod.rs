@@ -49,16 +49,11 @@ pub async fn open_pdf_dialog() -> Option<std::path::PathBuf> {
         .add_filter(
             "PDF・対応ファイル",
             &[
-                "pdf", "epub", "docx", "xlsx", "pptx", "xps", "oxps", "cbz", "cbr", "html", "htm",
-                "xhtml", "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
+                "pdf",
+                "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
             ],
         )
         .add_filter("PDF", &["pdf"])
-        .add_filter("EPUB", &["epub"])
-        .add_filter("Office文書", &["docx", "xlsx", "pptx"])
-        .add_filter("XPS", &["xps", "oxps"])
-        .add_filter("コミック", &["cbz", "cbr"])
-        .add_filter("HTML", &["html", "htm", "xhtml"])
         .add_filter(
             "画像",
             &["jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp"],
@@ -74,16 +69,11 @@ pub async fn open_pdfs_dialog() -> Vec<std::path::PathBuf> {
         .add_filter(
             "PDF・対応ファイル",
             &[
-                "pdf", "epub", "docx", "xlsx", "pptx", "xps", "oxps", "cbz", "cbr", "html", "htm",
-                "xhtml", "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
+                "pdf",
+                "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
             ],
         )
         .add_filter("PDF", &["pdf"])
-        .add_filter("EPUB", &["epub"])
-        .add_filter("Office文書", &["docx", "xlsx", "pptx"])
-        .add_filter("XPS", &["xps", "oxps"])
-        .add_filter("コミック", &["cbz", "cbr"])
-        .add_filter("HTML", &["html", "htm", "xhtml"])
         .add_filter(
             "画像",
             &["jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp"],
@@ -165,7 +155,7 @@ pub fn log_display_environment() {}
 ///
 /// なお、decode 前の生の URI パスをそのまま使うと、コピー先の一時ファイル名
 /// に拡張子が付かず (`%2F` や `%3A` を含んだ不正なファイル名になり)、
-/// フロントエンドの拡張子判定 (`isMupdfExtension`) に弾かれて
+/// フロントエンドの拡張子判定 (`isSupportedExtension`) に弾かれて
 /// 「ファイルを選んでも何も追加されない」という症状になるため、必ず
 /// percent-decode してから使う。
 #[cfg(mobile)]
@@ -337,7 +327,7 @@ pub(crate) async fn filepath_to_local(
         guess_name
     } else {
         // 拡張子を復元できなかった場合のみ、フロントエンドの拡張子判定
-        // (isMupdfExtension 等)に弾かれないよう ".pdf" を補う。
+        // (isSupportedExtension 等)に弾かれないよう ".pdf" を補う。
         format!("{guess_name}.pdf")
     };
 
@@ -389,7 +379,7 @@ pub(crate) async fn filepath_to_local(
 
 #[cfg(mobile)]
 const PDF_PICKER_EXTENSIONS: &[&str] = &[
-    "pdf", "epub", "docx", "xlsx", "pptx", "xps", "oxps", "cbz", "cbr", "html", "htm", "xhtml",
+    "pdf",
     "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
 ];
 

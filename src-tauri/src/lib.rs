@@ -39,7 +39,7 @@ pub fn setup_platform() {
 pub fn setup_platform() {}
 
 /// 引数(コマンドライン引数、または `tauri-plugin-single-instance` が
-/// 2回目以降の起動から転送してきた argv)のうち、実在しMuPDF対応拡張子を
+/// 2回目以降の起動から転送してきた argv)のうち、実在し対応する拡張子を
 /// 持つものだけを抜き出す。デスクトップの「PDFファイルを引数に渡されて
 /// 起動/2重起動」の両方の入口から使う共通ロジック。
 #[cfg(any(desktop, target_os = "ios"))]
@@ -54,17 +54,6 @@ fn extract_supported_paths<I: IntoIterator<Item = String>>(args: I) -> Vec<Strin
                         matches!(
                             ext.as_str(),
                             "pdf"
-                                | "epub"
-                                | "docx"
-                                | "xlsx"
-                                | "pptx"
-                                | "xps"
-                                | "oxps"
-                                | "cbz"
-                                | "cbr"
-                                | "html"
-                                | "htm"
-                                | "xhtml"
                                 | "svg"
                                 | "jpg"
                                 | "jpeg"
@@ -210,7 +199,7 @@ pub fn run() {
             core::set_pdf_metadata,
             core::get_image_metadata,
             core::set_image_metadata,
-            core::is_mupdf_supported,
+            core::is_supported_input,
             core::is_pdf_file,
             core::check_path_conflict,
             platform_cmd::get_screen_info,

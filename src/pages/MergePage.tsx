@@ -35,7 +35,7 @@ import { invokeDialog, useProcessingGuard } from "../lib/fileDialogGuard";
 import { setMergeListToolbarPosition, useMergeListToolbarPosition } from "../lib/fileListToolbar";
 import { buildName, opSuffix, stem } from "../lib/filename";
 import { type SortDirection, type SortKey, sortFileEntries } from "../lib/fileSort";
-import { type FileWithPath, hasImage, isMupdfExtension } from "../lib/fileTypes";
+import { type FileWithPath, hasImage, isSupportedExtension } from "../lib/fileTypes";
 import { formatModified } from "../lib/formatDate";
 import { useI18n } from "../lib/i18n";
 import {
@@ -399,7 +399,7 @@ const handleDrop = useCallback(
 
     // e.dataTransfer.files からパスを取り出す
     const ps = Array.from(e.dataTransfer.files)
-      .filter((f) => isMupdfExtension(f.name))
+      .filter((f) => isSupportedExtension(f.name))
       .map((f) => (f as FileWithPath).path ?? "") // Tauri環境ではこれで絶対パスが取れる
       .filter(Boolean);
 
@@ -457,7 +457,7 @@ const handleDrop = useCallback(
 useEffect(() => {
   const unlisten = listen<string[]>("tauri://drag-drop", (event) => {
     if (Array.isArray(event.payload)) {
-      const ps = event.payload.filter(p => isMupdfExtension(p.split(/[\/\\]/).pop() ?? p));
+      const ps = event.payload.filter(p => isSupportedExtension(p.split(/[\/\\]/).pop() ?? p));
       if (ps.length) loadPaths(ps);
     }
   });
@@ -1325,7 +1325,7 @@ useEffect(() => {
               setDropOver(false);
               dragCounter.current = 0;
               const ps = Array.from(e.dataTransfer.files)
-                .filter((f) => isMupdfExtension(f.name))
+                .filter((f) => isSupportedExtension(f.name))
                 .map((f) => (f as FileWithPath).path ?? "")
                 .filter(Boolean);
               if (ps.length) loadPaths(ps);
@@ -1378,7 +1378,7 @@ useEffect(() => {
                     setDropOver(false);
                     dragCounter.current = 0;
                     const ps = Array.from(e.dataTransfer.files)
-                      .filter((f) => isMupdfExtension(f.name))
+                      .filter((f) => isSupportedExtension(f.name))
                       .map((f) => (f as FileWithPath).path || f.webkitRelativePath || "")
                       .filter((p) => p !== "");
                     if (ps.length) loadPaths(ps);
