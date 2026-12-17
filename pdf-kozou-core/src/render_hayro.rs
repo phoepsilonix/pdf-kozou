@@ -414,7 +414,7 @@ fn raster_rgb_region<'a>(
     Ok(rgb)
 }
 
-fn interpreter_settings() -> InterpreterSettings {
+pub(crate) fn interpreter_settings() -> InterpreterSettings {
     InterpreterSettings {
         font_resolver: Arc::new(resolve_font),
         ..Default::default()
@@ -612,7 +612,7 @@ fn encode_jpeg_mozjpeg(
         .map_err(|e| format!("mozjpeg encode: {e}"))
 }
 
-fn load_pdf(path: &str) -> Result<Pdf, String> {
+pub(crate) fn load_pdf(path: &str) -> Result<Pdf, String> {
     let data = std::fs::read(path).map_err(|e| format!("read: {e}"))?;
     let head = &data[..data.len().min(1024)];
     if !head.windows(5).any(|w| w == b"%PDF-") {

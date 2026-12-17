@@ -36,6 +36,15 @@ impl fmt::Display for FfiResult {
 }
 
 unsafe extern "C" {
+    pub fn kozou_drop_buffer(ctx: *mut mupdf_sys::fz_context, buf: *mut mupdf_sys::fz_buffer);
+
+    /// fz_buffer の内容ポインタと長さを返す
+    pub fn kozou_buffer_get_data(
+        ctx: *mut mupdf_sys::fz_context,
+        buf: *mut mupdf_sys::fz_buffer,
+        data_out: *mut *const u8,
+    ) -> usize;
+
     pub fn kozou_fz_open_document(
         ctx: *mut fz_context,
         path: *const c_char,
@@ -165,7 +174,6 @@ unsafe extern "C" {
         result: *mut FfiResult,
     ) -> *mut mupdf_sys::fz_buffer;
 
-    pub fn kozou_drop_buffer(ctx: *mut mupdf_sys::fz_context, buf: *mut mupdf_sys::fz_buffer);
 
     /// ページ内の透明テキスト（alpha <= alpha_threshold）を検出して JSON を out に書く。
     /// alpha_threshold: 0=完全透明のみ, 25=10%未満も対象, など 0-255 で指定。
@@ -346,16 +354,6 @@ unsafe extern "C" {
         result: *mut FfiResult,
     );
 
-    pub fn kozou_collect_xobj_bboxes(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const std::os::raw::c_char,
-        page_index: std::os::raw::c_int,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
     pub fn kozou_detect_buried_text(
         ctx: *mut mupdf_sys::fz_context,
@@ -407,12 +405,6 @@ unsafe extern "C" {
         result: *mut FfiResult,
     );
 
-    /// fz_buffer の内容ポインタと長さを返す
-    pub fn kozou_buffer_get_data(
-        ctx: *mut mupdf_sys::fz_context,
-        buf: *mut mupdf_sys::fz_buffer,
-        data_out: *mut *const u8,
-    ) -> usize;
 
     /// Type3 フォントを保持しながら PDF を圧縮する。
     pub fn kozou_compress_preserving_type3(

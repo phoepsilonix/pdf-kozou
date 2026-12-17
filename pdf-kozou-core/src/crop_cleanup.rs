@@ -6,14 +6,13 @@
 // 未参照になったオブジェクトを GC で除去することでファイルサイズを削減する。
 //
 // 2段階方式:
-//   Phase 1: MuPDF C層で全 Form XObject（ネスト含む）のページ座標上 bbox を再帰収集。
-//            container_xref（Do 命令を含む XObject の xref）と
-//            xobj_name（/Name）のペアも返す。
+//   Phase 1: lopdf で内容ストリームをたどり、XObject (画像と、ネストを含む Form) の
+//            呼び出しごとに、ユーザー空間の外接矩形を求める。
+//            同じ (コンテナ, 名前) の呼び出しが、すべて CropBox の外のときだけ削除する。
 //   Phase 2: lopdf でコンテナ XObject のストリームを編集して
 //            CropBox 外の Do 命令を削除 + GC。
 
 use lopdf::{Document, Object, ObjectId};
-use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
 /// クリーンアップの統計情報
@@ -24,147 +23,242 @@ pub struct CleanupStats {
     pub objects_gc: usize,
 }
 
-/// MuPDF から取得した 1 エントリ
-#[derive(Debug, Deserialize)]
-struct XObjEntry {
-    container_xref: i32, // 0 = ページのコンテンツストリーム
-    xobj_name: String,
-    xobj_xref: i32,
-    bbox: [f32; 4], // MuPDF デバイス座標 [x0,y0,x1,y1]
-}
-
-/// MuPDF からの JSON レスポンス
-#[derive(Debug, Deserialize)]
-struct XObjBboxResponse {
-    ok: bool,
-    #[allow(dead_code)]
-    page_h: f32,
-    cropbox: [f32; 4],
-    entries: Vec<XObjEntry>,
-}
-
 /// 矩形の交差判定（完全に外側 → false で「削除可能」）
 fn intersects(a: &[f32; 4], b: &[f32; 4]) -> bool {
     a[2] > b[0] && a[0] < b[2] && a[3] > b[1] && a[1] < b[3]
+}
+
+/// 変換行列 [a b c d e f]
+type Matrix = [f64; 6];
+
+/// `m` を適用してから `n` を適用する行列
+fn concat(m: Matrix, n: Matrix) -> Matrix {
+    [
+        m[0] * n[0] + m[1] * n[2],
+        m[0] * n[1] + m[1] * n[3],
+        m[2] * n[0] + m[3] * n[2],
+        m[2] * n[1] + m[3] * n[3],
+        m[4] * n[0] + m[5] * n[2] + n[4],
+        m[4] * n[1] + m[5] * n[3] + n[5],
+    ]
+}
+
+/// 矩形を変換した結果の外接矩形
+fn transformed(r: [f64; 4], m: Matrix) -> [f32; 4] {
+    let mut out = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for (x, y) in [(r[0], r[1]), (r[2], r[1]), (r[0], r[3]), (r[2], r[3])] {
+        let px = (m[0] * x + m[2] * y + m[4]) as f32;
+        let py = (m[1] * x + m[3] * y + m[5]) as f32;
+        out = [
+            out[0].min(px),
+            out[1].min(py),
+            out[2].max(px),
+            out[3].max(py),
+        ];
+    }
+    out
+}
+
+fn numbers<const N: usize>(doc: &Document, objs: &[Object]) -> Option<[f64; N]> {
+    if objs.len() != N {
+        return None;
+    }
+    let mut out = [0.0; N];
+    for (slot, o) in out.iter_mut().zip(objs) {
+        *slot = crate::info::lp_num(doc, o)?;
+    }
+    Some(out)
+}
+
+fn entry_dict<'a>(
+    doc: &'a Document,
+    dict: &'a lopdf::Dictionary,
+    key: &[u8],
+) -> Option<&'a lopdf::Dictionary> {
+    crate::info::lp_resolve(doc, dict.get(key).ok()?)?
+        .as_dict()
+        .ok()
+}
+
+fn stream_data(stream: &lopdf::Stream) -> Result<Vec<u8>, String> {
+    if stream.dict.has(b"Filter") {
+        stream
+            .decompressed_content()
+            .map_err(|e| format!("decompress: {e}"))
+    } else {
+        Ok(stream.content.clone())
+    }
+}
+
+/// (ページ番号 (Form の中なら None), コンテナ, 名前)
+type InvocationKey = (Option<usize>, i32, String);
+
+struct Walker<'a> {
+    doc: &'a Document,
+    page: usize,
+    crop: [f32; 4],
+    /// 呼び出し → CropBox と重なる呼び出しが 1 つでもあるか
+    seen: HashMap<InvocationKey, bool>,
+    /// ページごとの呼び出し
+    per_page: Vec<HashSet<InvocationKey>>,
+    stack: Vec<ObjectId>,
+    budget: usize,
+}
+
+impl Walker<'_> {
+    /// 解釈できないストリームがあると、見落とした呼び出しの分まで削除しかねないので Err にする
+    fn walk(
+        &mut self,
+        data: &[u8],
+        resources: Option<&lopdf::Dictionary>,
+        container: i32,
+        base: Matrix,
+    ) -> Result<(), String> {
+        let doc = self.doc;
+        let content =
+            lopdf::content::Content::decode(data).map_err(|e| format!("content: {e}"))?;
+        let mut ctm = base;
+        let mut saved = Vec::new();
+        for op in content.operations {
+            match op.operator.as_str() {
+                "q" => saved.push(ctm),
+                "Q" => ctm = saved.pop().unwrap_or(ctm),
+                "cm" => {
+                    let m = numbers::<6>(doc, &op.operands).ok_or("bad cm operands")?;
+                    ctm = concat(m, ctm);
+                }
+                "Do" => {
+                    let Some(Ok(name)) = op.operands.first().map(Object::as_name) else {
+                        continue;
+                    };
+                    let Some(id) = resources
+                        .and_then(|r| entry_dict(doc, r, b"XObject"))
+                        .and_then(|x| x.get(name).ok())
+                        .and_then(|o| o.as_reference().ok())
+                    else {
+                        continue;
+                    };
+                    let Ok(stream) = doc.get_object(id).and_then(Object::as_stream) else {
+                        continue;
+                    };
+                    let array = |key: &[u8]| {
+                        stream
+                            .dict
+                            .get(key)
+                            .ok()
+                            .and_then(|o| crate::info::lp_resolve(doc, o))
+                            .and_then(|o| o.as_array().ok())
+                    };
+                    let is_form = stream
+                        .dict
+                        .get(b"Subtype")
+                        .and_then(Object::as_name)
+                        .is_ok_and(|s| s == b"Form");
+                    let matrix = if is_form {
+                        array(b"Matrix")
+                            .and_then(|a| numbers::<6>(doc, a))
+                            .map_or(ctm, |m| concat(m, ctm))
+                    } else {
+                        ctm
+                    };
+                    let rect = if is_form {
+                        array(b"BBox")
+                            .and_then(|a| numbers::<4>(doc, a))
+                            .ok_or("form without BBox")?
+                    } else {
+                        [0.0, 0.0, 1.0, 1.0]
+                    };
+                    let key = (
+                        (container == 0).then_some(self.page),
+                        container,
+                        String::from_utf8_lossy(name).into_owned(),
+                    );
+                    let visible = intersects(&transformed(rect, matrix), &self.crop);
+                    *self.seen.entry(key.clone()).or_insert(false) |= visible;
+                    self.per_page[self.page].insert(key);
+
+                    if is_form && !self.stack.contains(&id) {
+                        self.budget = self.budget.checked_sub(1).ok_or("too many forms")?;
+                        let data = stream_data(stream)?;
+                        let own = entry_dict(doc, &stream.dict, b"Resources");
+                        self.stack.push(id);
+                        self.walk(&data, own.or(resources), id.0 as i32, matrix)?;
+                        self.stack.pop();
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// ページごとに、CropBox の外にしか描かれない XObject の呼び出しを集める
+fn find_outside_crop(doc: &Document) -> Result<Vec<HashMap<i32, HashSet<String>>>, String> {
+    let page_ids: Vec<ObjectId> = doc.page_iter().collect();
+    let mut walker = Walker {
+        doc,
+        page: 0,
+        crop: [0.0; 4],
+        seen: HashMap::new(),
+        per_page: vec![HashSet::new(); page_ids.len()],
+        stack: Vec::new(),
+        budget: 100_000,
+    };
+    for (page, &page_id) in page_ids.iter().enumerate() {
+        let (x0, y0, x1, y1) = crate::trim::lp_box(doc, page_id, b"CropBox")
+            .or_else(|| crate::trim::lp_box(doc, page_id, b"MediaBox"))
+            .ok_or_else(|| format!("page {page}: no page box"))?;
+        walker.page = page;
+        walker.crop = [x0 as f32, y0 as f32, x1 as f32, y1 as f32];
+        // 内容ストリームは、つなげて 1 つとして解釈する
+        let mut data = Vec::new();
+        for id in doc.get_page_contents(page_id) {
+            let stream = doc
+                .get_object(id)
+                .and_then(Object::as_stream)
+                .map_err(|e| format!("page {page} content: {e}"))?;
+            data.extend(stream_data(stream)?);
+            data.push(b'\n');
+        }
+        let resources = crate::merge::inherited_attr(doc, page_id, b"Resources");
+        let resources = resources
+            .as_ref()
+            .and_then(|o| crate::info::lp_resolve(doc, o))
+            .and_then(|o| o.as_dict().ok());
+        walker.walk(&data, resources, 0, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])?;
+    }
+
+    let Walker { seen, per_page, .. } = walker;
+    Ok(per_page
+        .into_iter()
+        .map(|keys| {
+            let mut map: HashMap<i32, HashSet<String>> = HashMap::new();
+            for key in keys {
+                if seen.get(&key) == Some(&false) {
+                    map.entry(key.1).or_default().insert(key.2);
+                }
+            }
+            map
+        })
+        .collect())
 }
 
 /// トリミング後の PDF から CropBox 外の XObject Do 命令を削除する
 pub fn remove_out_of_crop_resources(
     input: &str,
     output: &str,
-    layout_w: f32,
-    layout_h: f32,
-    layout_em: f32,
+    _layout_w: f32,
+    _layout_h: f32,
+    _layout_em: f32,
 ) -> Result<CleanupStats, String> {
-    use crate::ffi::{
-        FfiResult, kozou_buffer_get_data, kozou_collect_xobj_bboxes, kozou_drop_buffer,
-        kozou_new_context,
-    };
-    use std::ffi::CString;
-
     let mut stats = CleanupStats::default();
 
-    let c_path = CString::new(input).map_err(|_| "invalid path".to_string())?;
-
-    let page_count = {
-        let doc = lopdf::Document::load(input).map_err(|e| format!("lopdf load: {e}"))?;
-        doc.get_pages().len()
+    // ページごとの、container_xref (0 = ページの内容) → 削除する XObject 名
+    let page_remove_maps = {
+        let doc = Document::load(input).map_err(|e| format!("lopdf load: {e}"))?;
+        find_outside_crop(&doc)?
     };
-
-    // container_xref → 削除すべき xobj_name のセット
-    // (0 = ページのコンテンツストリーム)
-    // ページごとに収集
-    let mut page_remove_maps: Vec<HashMap<i32, HashSet<String>>> = vec![HashMap::new(); page_count];
-
-    for (page_idx, remove_map) in page_remove_maps.iter_mut().enumerate() {
-        let json_str = unsafe {
-            let ctx = kozou_new_context();
-            if ctx.is_null() {
-                return Err("kozou_new_context failed".into());
-            }
-            let buf = mupdf_sys::fz_new_buffer(ctx, 4096);
-            if buf.is_null() {
-                mupdf_sys::fz_drop_context(ctx);
-                continue;
-            }
-            let out = mupdf_sys::fz_new_output_with_buffer(ctx, buf);
-            if out.is_null() {
-                mupdf_sys::fz_drop_buffer(ctx, buf);
-                mupdf_sys::fz_drop_context(ctx);
-                continue;
-            }
-            let mut res = FfiResult::default();
-
-            kozou_collect_xobj_bboxes(
-                ctx,
-                c_path.as_ptr(),
-                page_idx as i32,
-                layout_w,
-                layout_h,
-                layout_em,
-                out,
-                &mut res,
-            );
-
-            mupdf_sys::fz_close_output(ctx, out);
-            mupdf_sys::fz_drop_output(ctx, out);
-
-            let mut data_ptr: *const u8 = std::ptr::null();
-            let len = kozou_buffer_get_data(ctx, buf, &mut data_ptr);
-            let s = if len > 0 && !data_ptr.is_null() {
-                String::from_utf8_lossy(std::slice::from_raw_parts(data_ptr, len)).into_owned()
-            } else {
-                String::new()
-            };
-            kozou_drop_buffer(ctx, buf);
-            mupdf_sys::fz_drop_context(ctx);
-
-            if res.ok == 0 {
-                eprintln!("[crop_cleanup] page {page_idx}: MuPDF error, skipping");
-                continue;
-            }
-            s
-        };
-
-        if json_str.is_empty() {
-            continue;
-        }
-
-        let resp: XObjBboxResponse = match serde_json::from_str(&json_str) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("[crop_cleanup] page {page_idx}: JSON parse: {e}");
-                continue;
-            }
-        };
-
-        if !resp.ok {
-            continue;
-        }
-
-        let crop = &resp.cropbox;
-
-        for entry in &resp.entries {
-            if !intersects(&entry.bbox, crop) {
-                // CropBox と全く重ならない → 削除対象
-                remove_map
-                    .entry(entry.container_xref)
-                    .or_default()
-                    .insert(entry.xobj_name.clone());
-                eprintln!(
-                    "[crop_cleanup] page {page_idx}: remove /{} (xref={}) \
-                     in container={} bbox=[{:.0},{:.0},{:.0},{:.0}]",
-                    entry.xobj_name,
-                    entry.xobj_xref,
-                    entry.container_xref,
-                    entry.bbox[0],
-                    entry.bbox[1],
-                    entry.bbox[2],
-                    entry.bbox[3],
-                );
-            }
-        }
-    }
 
     // 全ページで削除対象がなければコピーして終了
     let has_any = page_remove_maps.iter().any(|m| !m.is_empty());
@@ -852,5 +946,41 @@ mod tests {
             &[100.0, 500.0, 200.0, 600.0],
             &[0.0, 421.0, 595.0, 842.0]
         ));
+    }
+
+    /// 外側と内側の両方で呼ばれる XObject は残し、外側だけのものを削除対象にする
+    #[test]
+    fn finds_only_invocations_entirely_outside_crop() {
+        use lopdf::dictionary;
+        let mut doc = Document::with_version("1.5");
+        let image = doc.add_object(lopdf::Stream::new(
+            dictionary! {"Subtype" => "Image"},
+            Vec::new(),
+        ));
+        let content = doc.add_object(lopdf::Stream::new(
+            dictionary! {},
+            b"q 10 0 0 10 500 500 cm /Out Do /Both Do Q q 10 0 0 10 5 5 cm /Both Do Q".to_vec(),
+        ));
+        let pages_id = doc.new_object_id();
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "Contents" => content,
+            "MediaBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+            "Resources" => dictionary! {
+                "XObject" => dictionary! { "Out" => image, "Both" => image },
+            },
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1,
+            }),
+        );
+        let catalog = doc.add_object(dictionary! {"Type" => "Catalog", "Pages" => pages_id});
+        doc.trailer.set("Root", catalog);
+
+        let maps = find_outside_crop(&doc).unwrap();
+        assert_eq!(maps[0].get(&0), Some(&HashSet::from(["Out".to_string()])));
     }
 }

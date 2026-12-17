@@ -4,11 +4,10 @@
 
 // pdf-kozou-core/src/stext.rs
 //
-// MuPDF stext (structured text) を使ったテキスト抽出・検索・リンク取得。
+// テキスト抽出・検索・リンク取得 (page_text) と、隠しテキストの検出の型と入口。
 // ViewerPage のテキスト選択・検索機能のバックエンド。
 
 use crate::error::{CoreError, Result};
-extern crate mupdf_sys;
 use serde::{Deserialize, Serialize};
 
 // ── リクエスト/レスポンス型 ───────────────────────────────────────────────────
@@ -117,176 +116,31 @@ pub struct PageLink {
 
 // ── 実装 ──────────────────────────────────────────────────────────────────────
 
-/// ページの構造化テキストを取得する
-///
-/// stext の座標は PDF ポイント単位。scale を掛けてピクセル単位に変換する。
+/// ページの構造化テキストを取得する (座標は pt に scale を掛けたもの)
 pub fn get_page_text(req: &PageTextRequest) -> Result<PageTextResponse> {
-    use mupdf::{Document, TextPageFlags};
-
-    let doc = Document::open(&req.path).map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let page = doc
-        .load_page(req.page)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let bounds = page.bounds().map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    // PRESERVE_WHITESPACE: スペースを保持
-    // ACCURATE_BBOXES: より正確な文字バウンディングボックス
-    let flags = TextPageFlags::PRESERVE_WHITESPACE | TextPageFlags::ACCURATE_BBOXES;
-    let text_page = page
-        .to_text_page(flags)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let s = req.scale;
-    let mut blocks = Vec::new();
-
-    for block in text_page.blocks() {
-        use mupdf::text_page::TextBlockType;
-        let block_bbox = block.bounds();
-        let bbox = BBox {
-            x0: block_bbox.x0 * s,
-            y0: block_bbox.y0 * s,
-            x1: block_bbox.x1 * s,
-            y1: block_bbox.y1 * s,
-        };
-
-        match block.r#type() {
-            TextBlockType::Text => {
-                let mut lines = Vec::new();
-                for line in block.lines() {
-                    let lb = line.bounds();
-                    let wmode = line.wmode() as u8;
-                    let mut chars = Vec::new();
-                    for ch in line.chars() {
-                        if let Some(c) = ch.char() {
-                            let q = ch.quad();
-                            let o = ch.origin();
-                            chars.push(TextChar {
-                                c: c.to_string(),
-                                quad: [
-                                    q.ul.x * s,
-                                    q.ul.y * s,
-                                    q.ur.x * s,
-                                    q.ur.y * s,
-                                    q.ll.x * s,
-                                    q.ll.y * s,
-                                    q.lr.x * s,
-                                    q.lr.y * s,
-                                ],
-                                size: ch.size() * s,
-                                origin: [o.x * s, o.y * s],
-                            });
-                        }
-                    }
-                    if !chars.is_empty() {
-                        lines.push(TextLine {
-                            bbox: BBox {
-                                x0: lb.x0 * s,
-                                y0: lb.y0 * s,
-                                x1: lb.x1 * s,
-                                y1: lb.y1 * s,
-                            },
-                            wmode,
-                            chars,
-                        });
-                    }
-                }
-                blocks.push(TextBlock {
-                    r#type: "text".into(),
-                    bbox,
-                    lines,
-                });
-            }
-            TextBlockType::Image => {
-                blocks.push(TextBlock {
-                    r#type: "image".into(),
-                    bbox,
-                    lines: vec![],
-                });
-            }
-            _ => {}
-        }
-    }
-
+    let (blocks, width_pt, height_pt) =
+        crate::page_text::page_blocks(&req.path, req.page, req.scale)
+            .map_err(|e| CoreError::Internal(format!("page text: {e}")))?;
     Ok(PageTextResponse {
         ok: true,
         page: req.page,
-        width_pt: (bounds.x1 - bounds.x0) * s,
-        height_pt: (bounds.y1 - bounds.y0) * s,
+        width_pt,
+        height_pt,
         blocks,
     })
 }
 
 /// ページ内を検索してヒット座標を返す
 pub fn search_page(req: &SearchRequest) -> Result<SearchResponse> {
-    use mupdf::{Document, TextPageFlags};
-
-    let doc = Document::open(&req.path).map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let page = doc
-        .load_page(req.page)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let text_page = page
-        .to_text_page(TextPageFlags::empty())
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let quads = text_page
-        .search(&req.needle)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let s = req.scale;
-    let hits = quads
-        .iter()
-        .map(|q| SearchHit {
-            page: req.page,
-            quad: [
-                q.ul.x * s,
-                q.ul.y * s,
-                q.ur.x * s,
-                q.ur.y * s,
-                q.ll.x * s,
-                q.ll.y * s,
-                q.lr.x * s,
-                q.lr.y * s,
-            ],
-        })
-        .collect();
-
+    let hits = crate::page_text::search(&req.path, req.page, &req.needle, req.scale)
+        .map_err(|e| CoreError::Internal(format!("search: {e}")))?;
     Ok(SearchResponse { ok: true, hits })
 }
 
 /// ページのリンク一覧を取得する
 pub fn get_page_links(req: &PageLinksRequest) -> Result<PageLinksResponse> {
-    use mupdf::Document;
-
-    let doc = Document::open(&req.path).map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let page = doc
-        .load_page(req.page)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let link_iter = page.links().map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let s = req.scale;
-    let mut links = Vec::new();
-
-    for link in link_iter {
-        let b = link.bounds;
-        let dest_page = link.dest.map(|d| d.loc.page_number as i32);
-        links.push(PageLink {
-            bbox: BBox {
-                x0: b.x0 * s,
-                y0: b.y0 * s,
-                x1: b.x1 * s,
-                y1: b.y1 * s,
-            },
-            uri: link.uri,
-            dest_page,
-        });
-    }
-
+    let links = crate::page_text::links(&req.path, req.page, req.scale)
+        .map_err(|e| CoreError::Internal(format!("links: {e}")))?;
     Ok(PageLinksResponse { ok: true, links })
 }
 
