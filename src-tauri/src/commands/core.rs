@@ -248,7 +248,6 @@ pub async fn render_page(
                 layout_h,
                 layout_em,
                 supersample_max: None,
-                engine: None,
                 // ビューワー等の画面表示用。トレリス量子化は使わない
                 preview: Some(true),
             };
