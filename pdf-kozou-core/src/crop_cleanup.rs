@@ -102,6 +102,8 @@ struct Walker<'a> {
     /// ページごとの呼び出し
     per_page: Vec<HashSet<InvocationKey>>,
     stack: Vec<ObjectId>,
+    /// 呼び出しを解析した Form
+    walked: HashSet<ObjectId>,
     budget: usize,
 }
 
@@ -182,6 +184,7 @@ impl Walker<'_> {
                         let data = stream_data(stream)?;
                         let own = entry_dict(doc, &stream.dict, b"Resources");
                         self.stack.push(id);
+                        self.walked.insert(id);
                         self.walk(&data, own.or(resources), id.0 as i32, matrix)?;
                         self.stack.pop();
                     }
@@ -191,6 +194,46 @@ impl Walker<'_> {
         }
         Ok(())
     }
+}
+
+/// 注釈の外観・タイリングパターン・Type3 フォントなど、位置を解析していない持ち主から
+/// (間接的にも) 使われる XObject の番号。これらの中身は書き換えない
+fn used_elsewhere(doc: &Document, walked: &HashSet<ObjectId>) -> HashSet<u32> {
+    let dict_of = |obj: &'_ Object| -> Option<lopdf::Dictionary> {
+        match obj {
+            Object::Dictionary(d) => Some(d.clone()),
+            Object::Stream(s) => Some(s.dict.clone()),
+            _ => None,
+        }
+    };
+    let xobjects = |dict: &lopdf::Dictionary| -> Vec<ObjectId> {
+        entry_dict(doc, dict, b"Resources")
+            .and_then(|r| entry_dict(doc, r, b"XObject"))
+            .map(|x| x.iter().filter_map(|(_, o)| o.as_reference().ok()).collect())
+            .unwrap_or_default()
+    };
+    let mut queue = Vec::new();
+    for (id, obj) in &doc.objects {
+        let Some(dict) = dict_of(obj) else {
+            continue;
+        };
+        let is_page_tree = dict
+            .get(b"Type")
+            .and_then(Object::as_name)
+            .is_ok_and(|t| t == b"Page" || t == b"Pages");
+        if !is_page_tree && !walked.contains(id) {
+            queue.extend(xobjects(&dict));
+        }
+    }
+    let mut out = HashSet::new();
+    while let Some(id) = queue.pop() {
+        if out.insert(id.0)
+            && let Some(dict) = doc.get_object(id).ok().and_then(dict_of)
+        {
+            queue.extend(xobjects(&dict));
+        }
+    }
+    out
 }
 
 /// ページごとに、CropBox の外にしか描かれない XObject の呼び出しを集める
@@ -203,6 +246,7 @@ fn find_outside_crop(doc: &Document) -> Result<Vec<HashMap<i32, HashSet<String>>
         seen: HashMap::new(),
         per_page: vec![HashSet::new(); page_ids.len()],
         stack: Vec::new(),
+        walked: HashSet::new(),
         budget: 100_000,
     };
     for (page, &page_id) in page_ids.iter().enumerate() {
@@ -229,13 +273,35 @@ fn find_outside_crop(doc: &Document) -> Result<Vec<HashMap<i32, HashSet<String>>
         walker.walk(&data, resources, 0, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])?;
     }
 
-    let Walker { seen, per_page, .. } = walker;
+    let Walker {
+        seen,
+        per_page,
+        walked,
+        ..
+    } = walker;
+    let protected = used_elsewhere(doc, &walked);
+    let mut content_uses: HashMap<ObjectId, usize> = HashMap::new();
+    for &page_id in &page_ids {
+        for id in doc.get_page_contents(page_id) {
+            *content_uses.entry(id).or_insert(0) += 1;
+        }
+    }
     Ok(per_page
         .into_iter()
-        .map(|keys| {
+        .zip(&page_ids)
+        .map(|(keys, &page_id)| {
+            let shared = doc
+                .get_page_contents(page_id)
+                .iter()
+                .any(|id| content_uses[id] > 1);
             let mut map: HashMap<i32, HashSet<String>> = HashMap::new();
             for key in keys {
-                if seen.get(&key) == Some(&false) {
+                let editable = if key.1 == 0 {
+                    !shared
+                } else {
+                    !protected.contains(&(key.1 as u32))
+                };
+                if editable && seen.get(&key) == Some(&false) {
                     map.entry(key.1).or_default().insert(key.2);
                 }
             }
@@ -308,6 +374,7 @@ pub fn remove_out_of_crop_resources(
 
     // GC
     let before = doc.objects.len();
+    drop_unused_resources(&mut doc);
     doc.delete_zero_length_streams();
     doc.prune_objects();
     let after = doc.objects.len();
@@ -316,6 +383,28 @@ pub fn remove_out_of_crop_resources(
     doc.save(output).map_err(|e| format!("lopdf save: {e}"))?;
 
     Ok(stats)
+}
+
+/// Do を消しただけでは /Resources から参照されたままで、画像などが残る。使われない項目を外す
+fn drop_unused_resources(doc: &mut Document) {
+    crate::resource_prune::prune_unused_resources(doc);
+    // すべてのページが自前の /Resources を持てば、ページツリーの継承元は不要
+    let all_own = doc.page_iter().all(|id| {
+        doc.get_dictionary(id)
+            .is_ok_and(|d| d.has(b"Resources"))
+    });
+    if !all_own {
+        return;
+    }
+    for obj in doc.objects.values_mut() {
+        if let Object::Dictionary(d) = obj
+            && d.get(b"Type")
+                .and_then(Object::as_name)
+                .is_ok_and(|t| t == b"Pages")
+        {
+            d.remove(b"Resources");
+        }
+    }
 }
 
 /// ページのコンテンツストリームから指定名の Do 命令を削除
@@ -343,13 +432,12 @@ fn edit_page_content(
         return Ok(0);
     }
 
-    let content_str = String::from_utf8_lossy(&all_bytes).into_owned();
-    let (new_content, removed) = remove_do_ops(&content_str, remove_names);
+    let (new_content, removed) = remove_do_ops(&all_bytes, remove_names)?;
     if removed == 0 {
         return Ok(0);
     }
 
-    update_page_contents(doc, page_id, &contents_ref, new_content.into_bytes())?;
+    update_page_contents(doc, page_id, &contents_ref, new_content)?;
     Ok(removed)
 }
 
@@ -375,8 +463,7 @@ fn edit_xobj_stream(
             .map_err(|e| format!("xobj {xref} decompress: {e}"))?
     };
 
-    let content_str = String::from_utf8_lossy(&bytes).into_owned();
-    let (new_content, removed) = remove_do_ops(&content_str, remove_names);
+    let (new_content, removed) = remove_do_ops(&bytes, remove_names)?;
     if removed == 0 {
         return Ok(0);
     }
@@ -388,7 +475,7 @@ fn edit_xobj_stream(
     let stream = obj
         .as_stream_mut()
         .map_err(|e| format!("xobj {xref} as_stream_mut: {e}"))?;
-    stream.set_plain_content(new_content.into_bytes());
+    stream.set_plain_content(new_content);
     stream
         .compress()
         .map_err(|e| format!("compress {xref}: {e}"))?;
@@ -463,71 +550,22 @@ fn update_page_contents(
     Ok(())
 }
 
-/// コンテンツストリームから指定 XObject 名の Do 命令を削除する
-fn remove_do_ops(content: &str, remove_names: &HashSet<String>) -> (String, usize) {
-    let mut result = String::with_capacity(content.len());
-    let mut removed = 0;
-    let lines: Vec<&str> = content.lines().collect();
-    let n = lines.len();
-    let mut i = 0;
-
-    while i < n {
-        let line = lines[i].trim();
-
-        if line == "Do" {
-            let prev_idx = find_prev_nonempty(&lines, i);
-            let should_remove = if let Some(pi) = prev_idx {
-                let prev = lines[pi].trim();
-                if let Some(stripped) = prev.strip_prefix('/') {
-                    remove_names.contains(stripped)
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-
-            if should_remove {
-                remove_last_nonempty_line(&mut result);
-                removed += 1;
-                i += 1;
-                continue;
-            }
-        }
-
-        result.push_str(lines[i]);
-        result.push('\n');
-        i += 1;
-    }
-
-    (result, removed)
-}
-
-fn find_prev_nonempty(lines: &[&str], i: usize) -> Option<usize> {
-    if i == 0 {
-        return None;
-    }
-    let mut j = i - 1;
-    loop {
-        if !lines[j].trim().is_empty() {
-            return Some(j);
-        }
-        if j == 0 {
-            return None;
-        }
-        j -= 1;
-    }
-}
-
-fn remove_last_nonempty_line(s: &mut String) {
-    while s.ends_with('\n') {
-        s.pop();
-    }
-    if let Some(last_nl) = s.rfind('\n') {
-        s.truncate(last_nl + 1);
-    } else {
-        s.clear();
-    }
+/// 内容ストリームから、指定した XObject 名の Do 命令を削除する (行の区切り方によらない)
+fn remove_do_ops(
+    content: &[u8],
+    remove_names: &HashSet<String>,
+) -> Result<(Vec<u8>, usize), String> {
+    let mut decoded =
+        lopdf::content::Content::decode(content).map_err(|e| format!("content: {e}"))?;
+    let before = decoded.operations.len();
+    decoded.operations.retain(|op| {
+        !(op.operator == "Do"
+            && matches!(op.operands.first(), Some(Object::Name(n))
+                if remove_names.contains(String::from_utf8_lossy(n).as_ref())))
+    });
+    let removed = before - decoded.operations.len();
+    let bytes = decoded.encode().map_err(|e| format!("encode: {e}"))?;
+    Ok((bytes, removed))
 }
 
 // ── redact_outside_cropbox(): CropBox 外を apply_redactions で物理消去 ──────
@@ -723,12 +761,14 @@ mod tests {
 
     #[test]
     fn test_remove_do_ops() {
-        let content = "/X11\nDo\n/X13\nDo\n/X14\nDo\n";
+        // 1 行にまとめて書かれた内容でも削除できる
+        let content = b"q /X11 Do Q /X13 Do /X14 Do";
         let mut names = HashSet::new();
         names.insert("X11".to_string());
         names.insert("X13".to_string());
 
-        let (result, removed) = remove_do_ops(content, &names);
+        let (result, removed) = remove_do_ops(content, &names).unwrap();
+        let result = String::from_utf8(result).unwrap();
         assert_eq!(removed, 2);
         assert!(!result.contains("X11"));
         assert!(!result.contains("X13"));
@@ -804,5 +844,64 @@ mod tests {
 
         let maps = find_outside_crop(&doc).unwrap();
         assert_eq!(maps[0].get(&0), Some(&HashSet::from(["Out".to_string()])));
+    }
+
+    /// 外側だけで描かれる画像は、Do もオブジェクトも出力から無くなる
+    #[test]
+    fn removed_image_is_garbage_collected() {
+        use lopdf::dictionary;
+        let mut doc = Document::with_version("1.5");
+        let image = |doc: &mut Document| {
+            doc.add_object(lopdf::Stream::new(
+                dictionary! {"Subtype" => "Image"},
+                vec![0; 64],
+            ))
+        };
+        let (out, keep) = (image(&mut doc), image(&mut doc));
+        let content = doc.add_object(lopdf::Stream::new(
+            dictionary! {},
+            b"q 10 0 0 10 500 500 cm /Out Do Q q 10 0 0 10 5 5 cm /Keep Do Q".to_vec(),
+        ));
+        let pages_id = doc.new_object_id();
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "Contents" => content,
+            "MediaBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1,
+                "Resources" => dictionary! {
+                    "XObject" => dictionary! { "Out" => out, "Keep" => keep },
+                },
+            }),
+        );
+        let catalog = doc.add_object(dictionary! {"Type" => "Catalog", "Pages" => pages_id});
+        doc.trailer.set("Root", catalog);
+        let dir = std::env::temp_dir();
+        let input = dir.join(format!("kozou_crop_in_{}.pdf", std::process::id()));
+        let output = dir.join(format!("kozou_crop_out_{}.pdf", std::process::id()));
+        doc.save(&input).unwrap();
+
+        let stats = remove_out_of_crop_resources(
+            &input.to_string_lossy(),
+            &output.to_string_lossy(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(stats.do_ops_removed, 1);
+        let result = Document::load(&output).unwrap();
+        let images = result
+            .objects
+            .values()
+            .filter(|o| matches!(o, Object::Stream(s) if s.dict.has(b"Subtype")))
+            .count();
+        assert_eq!(images, 1);
+        let _ = std::fs::remove_file(input);
+        let _ = std::fs::remove_file(output);
     }
 }
