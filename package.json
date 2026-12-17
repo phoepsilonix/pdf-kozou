@@ -1,7 +1,7 @@
 {
   "name": "pdf-kozou",
   "private": true,
-  "version": "1.8.38",
+  "version": "2.0.0",
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "scripts": {
