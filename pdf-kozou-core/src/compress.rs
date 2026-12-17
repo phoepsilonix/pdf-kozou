@@ -21,9 +21,6 @@
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::ffi::enable_objstms;
-use crate::ffi::kozou_new_context;
-use crate::ffi::merge_duplicate_fonts;
 
 // ── 一時ファイル配置ユーティリティ ────────────────────────────────────────────
 /// PDF小僧専用の一時ディレクトリ (`<system_temp>/pdf-kozou/`) を返す。
