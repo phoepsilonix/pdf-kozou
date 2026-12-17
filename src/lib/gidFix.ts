@@ -11,7 +11,6 @@
 //   on  : 読み込み時に補正する (既定)。ビューワーの描画・画像化・各機能の出力に反映される
 //   off : 補正しない (元のフォントのまま)
 //
-// PDF 操作エンジン (lib/pdfBackend.ts)のどのモードでも、同じ設定で動く。
 
 import { useSyncExternalStore } from "react";
 import { getGidFixInfo, setGidFixCore } from "./tauri";

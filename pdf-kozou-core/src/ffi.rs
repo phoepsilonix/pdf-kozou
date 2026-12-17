@@ -113,63 +113,11 @@ unsafe extern "C" {
         result: *mut FfiResult,
     );
 
-    /// mutool convert 相当のフローで非 PDF を PDF に変換する。
-    pub fn kozou_convert_to_pdf(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        page_w_pt: f32,
-        page_h_pt: f32,
-        auto_orient: c_int,
-        result: *mut FfiResult,
-    );
 
 
 
     pub fn kozou_drop_buffer(ctx: *mut mupdf_sys::fz_context, buf: *mut mupdf_sys::fz_buffer);
 
-    /// ページ内の透明テキスト（alpha <= alpha_threshold）を検出して JSON を out に書く。
-    /// alpha_threshold: 0=完全透明のみ, 25=10%未満も対象, など 0-255 で指定。
-    /// 文字色と背景色のコントラスト比が contrast_threshold 以下の文字を検出して JSON を out に書く。
-    /// contrast_threshold: 1.0〜21.0 (推奨: 1.5 = ほぼ同色のみ, 3.0 = かなり見えにくい)
-    /// フォントサイズが size_threshold pt 以下の文字を検出して JSON を out に書く。
-    /// size_threshold: pt 単位 (デフォルト 2.0)
-    /// 後から描画された不透明オブジェクトに覆われたテキストを検出して JSON を out に書く。
-    /// cover_ratio: 0.0〜1.0 (デフォルト 0.8 = 80%以上覆われていれば隠蔽)
-    /// 隠しテキストの文字コードをスペースに置き換え TJ カーニングで幅を補正する（試験的）。
-    /// target_origins: 対象文字の origin 座標配列 [x0,y0, x1,y1, ...] (pt)
-    /// n_origins: ペア数
-    /// tolerance: 座標照合の許容距離 pt (推奨 1.0)
-    pub fn kozou_sanitize_hidden_text(
-        ctx: *mut mupdf_sys::fz_context,
-        input_path: *const c_char,
-        output_path: *const c_char,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        target_origins: *const f32,
-        n_origins: c_int,
-        tolerance: f32,
-        target_render_class: *const c_int,
-        // 並列配列: 各ターゲットが detect_transparent_text の
-        // reason=="transparent" (ExtGState ca=0) 由来かどうか
-        // (1=書き換え時に実際の ca も確認する, 0=不要)。NULL 可。
-        target_alpha_gate: *const c_int,
-        // 0-255: ca 照合時、この値以下を「実際に透明」とみなす。
-        // 検出側の alpha_threshold と同じ値を渡すこと。
-        alpha_threshold: c_int,
-        // 並列配列: 各ターゲットが検出されたフォントの種別
-        // (1=Type3, 0=Type3以外, -1=絞り込まない)。NULL可。
-        target_font_class: *const c_int,
-        // 並列配列: 各ターゲットについて検出時に確定させた、所属XObject
-        // 自身のcontent stream内でのTj/TJコマンド通し番号(0起点)。
-        // -1=未確定(座標+identityのみでの従来照合にフォールバック)。NULL可。
-        target_xobj_tj_seq: *const c_int,
-        result: *mut FfiResult,
-    );
 
 
 
@@ -177,16 +125,6 @@ unsafe extern "C" {
 
 
 
-    pub fn kozou_detect_control_chars(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const c_char,
-        page_index: c_int,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
     pub fn kozou_collect_xobj_bboxes(
         ctx: *mut mupdf_sys::fz_context,
@@ -199,55 +137,9 @@ unsafe extern "C" {
         result: *mut FfiResult,
     );
 
-    pub fn kozou_detect_buried_text(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const c_char,
-        page_index: c_int,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        cover_ratio: f32,
-        image_alpha_threshold: f32,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
-    pub fn kozou_detect_tiny_text(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const c_char,
-        page_index: c_int,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        size_threshold: f32,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
-    pub fn kozou_detect_low_contrast_text(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const c_char,
-        page_index: c_int,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        contrast_threshold: f32,
-        ratio_threshold: f32,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
-    pub fn kozou_detect_transparent_text(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const c_char,
-        page_index: c_int,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        alpha_threshold: c_int,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
     /// fz_buffer の内容ポインタと長さを返す
     pub fn kozou_buffer_get_data(

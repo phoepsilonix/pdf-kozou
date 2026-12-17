@@ -973,16 +973,6 @@
     "trellis_on": "trellis: on",
     "trellis_off": "trellis: off"
   },
-  "pdf_backend": {
-    "title": "PDF processing engine",
-    "short": "Process",
-    "auto": "Auto (lopdf → MuPDF)",
-    "auto_desc": "Use lopdf; switch to MuPDF only for inputs lopdf cannot handle (default)",
-    "mupdf": "MuPDF only",
-    "mupdf_desc": "Use the classic MuPDF implementation only; lopdf is not used",
-    "lopdf": "lopdf only",
-    "lopdf_desc": "Use lopdf only, never fall back to MuPDF (errors are reported). For testing"
-  },
   "keeptext_mode": {
     "title": "Keep-text type",
     "hayro_vector": "Bake + glyph clip (default)",

@@ -6,7 +6,6 @@
 // Tauri sidecar / 他クレートから呼べる公開 API
 
 pub mod api;
-pub mod backend;
 mod clean_lopdf;
 pub mod compress;
 mod compress_lopdf;
@@ -19,7 +18,6 @@ pub mod engine_notice;
 pub mod error;
 pub mod ffi;
 mod font_gidfix_lopdf;
-pub mod font_subset;
 mod font_subset_lopdf;
 mod font_usage;
 pub mod gid_fix;
@@ -37,7 +35,6 @@ pub mod jpeg_optimize;
 pub mod keeptext_mode;
 pub mod merge;
 mod pattern_fix_lopdf;
-pub mod pixmap;
 pub mod render;
 #[cfg(feature = "hayro")]
 pub mod render_hayro;

@@ -1773,22 +1773,6 @@ export async function setHayroJpegCore(spec: string): Promise<void> {
   await invoke<void>("set_hayro_jpeg", { spec });
 }
 
-// ── PDF 操作エンジン (lopdf / MuPDF) ────────────────────────────────────────
-
-export interface BackendInfo {
-  available: string[];
-  current: string;
-}
-
-export async function getBackendInfo(): Promise<BackendInfo> {
-  return invoke<BackendInfo>("get_backend_info");
-}
-
-/** PDF 操作の実装エンジンを設定する ("auto" | "mupdf" | "lopdf") */
-export async function setPdfBackendCore(backend: string): Promise<void> {
-  await invoke<void>("set_pdf_backend", { backend });
-}
-
 // ── 補正 (文字コードが GID の CID キー付き CFF フォントの charset と、行列が壊れたグラデーションを直す) ──
 
 // ── MuPDF 実装のテキスト保持版の、覆い層の出力方式 ────────────────────────────

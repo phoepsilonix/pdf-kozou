@@ -973,16 +973,6 @@
     "trellis_on": "トレリス:オン",
     "trellis_off": "トレリス:オフ"
   },
-  "pdf_backend": {
-    "title": "PDF処理エンジン",
-    "short": "処理",
-    "auto": "自動（lopdf→MuPDF）",
-    "auto_desc": "lopdfで処理し、扱えない入力だけMuPDFに切り替える（既定）",
-    "mupdf": "MuPDFのみ",
-    "mupdf_desc": "従来のMuPDF実装だけを使う。lopdfは使わない",
-    "lopdf": "lopdfのみ",
-    "lopdf_desc": "lopdfだけを使う（MuPDFに切り替えず、失敗はエラーにする）。検証用"
-  },
   "keeptext_mode": {
     "title": "テキスト保持版のタイプ",
     "hayro_vector": "焼き込み＋字形クリップ（既定）",

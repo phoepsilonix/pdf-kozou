@@ -114,29 +114,6 @@ pub fn log_line(f: &EngineFallback) -> String {
     )
 }
 
-/// フォールバックしたことを記録する。stderr へ出し、フックが登録されていれば通知する。
-pub fn report_fallback(op: &'static str, file: Option<&str>, page: Option<i32>, reason: &str) {
-    emit(EngineFallback {
-        from: "hayro",
-        op,
-        file: file.map(str::to_string),
-        page,
-        reason: reason.to_string(),
-    });
-}
-
-/// PDF 操作で lopdf 実装が無い・失敗したため MuPDF で処理したことを記録する。
-/// (stderr へ出し、フックが登録されていれば GUI へ通知する)
-pub fn report_pdf_fallback(op: &'static str, file: Option<&str>, reason: &str) {
-    emit(EngineFallback {
-        from: "lopdf",
-        op,
-        file: file.map(str::to_string),
-        page: None,
-        reason: reason.to_string(),
-    });
-}
-
 /// 画像の最適化 (DPI 指定・クロップ) を、すべて、または一部の画像に適用できなかったことを記録する。
 /// この処理は lopdf だけで行っていて MuPDF の代替実装は無いため、MuPDF に切り替えるわけではない。
 /// (stderr へ出し、フックが登録されていれば GUI へ通知する)
@@ -214,12 +191,5 @@ mod tests {
         );
         assert!(!line.contains("mupdf"));
         assert!(is_image_opt(OP_IMAGE_OPT_FAILED) && !is_image_opt("compress"));
-    }
-
-    #[test]
-    fn report_without_hook_does_not_panic() {
-        report_fallback("keep-text", Some("a.pdf"), None, "test");
-        report_pdf_fallback("compress", Some("a.pdf"), "test");
-        report_image_opt(OP_IMAGE_OPT_FAILED, Some("a.pdf"), "test");
     }
 }

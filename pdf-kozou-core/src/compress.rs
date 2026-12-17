@@ -789,9 +789,7 @@ pub fn compress(req: &CompressRequest) -> Result<CompressResponse> {
     //    current_input = temp_purge_path.clone();
     //}
 
-    // サブセット化は、まず lopdf で試す (TrueType の CID フォントだけの PDF のとき)。
-    // 使えないときは、理由を通知して MuPDF 実装へフォールバックする。
-    let lopdf_subset = if do_subset {
+    let response = if do_subset {
         let params = crate::compress_lopdf::Params {
             compress_images,
             compress_fonts,
@@ -801,90 +799,11 @@ pub fn compress(req: &CompressRequest) -> Result<CompressResponse> {
             merge_fonts,
             object_stream,
             font_subset: true,
-            lenient: crate::backend::no_fallback(),
+            lenient: true,
         };
-        try_lopdf_compress("compress_subset", &current_input, &req.output, params)?
+        try_lopdf_compress("compress_subset", &current_input, &req.output, params)
     } else {
-        None
-    };
-    let result_res: Result<CompressResponse> = if let Some(mut r) = lopdf_subset {
-        r.params_used.redact_outside_crop = redact_applied;
-        r.params_used.redact_margin_top = redact_margins.top;
-        r.params_used.redact_margin_bottom = redact_margins.bottom;
-        r.params_used.redact_margin_left = redact_margins.left;
-        r.params_used.redact_margin_right = redact_margins.right;
-        r.params_used.images_recompressed = if images_recompressed > 0 {
-            Some(images_recompressed)
-        } else {
-            None
-        };
-        Ok(r)
-    } else if do_subset {
-        // フォントサブセット化パス (MuPDF): font_subset::subset_and_write を呼ぶ。
-        // lopdf で処理できなかった理由は、上の try_lopdf_compress が通知済み
-        let result = crate::font_subset::subset_and_write(
-            &current_input,
-            &req.output,
-            garbage_level,
-            clean,
-            sanitize,
-            compress_images,
-            compress_fonts,
-        )?;
-
-        let ratio = safe_ratio(result.input_bytes, result.output_bytes);
-
-        let mut warnings: Vec<String> = Vec::new();
-        if result.fell_back {
-            warnings.push(format!(
-                "Type3フォントのため gc={} に制限しました (指定値={garbage_level})。",
-                result.effective_gc
-            ));
-        }
-        if !result.subset_applied {
-            warnings.push("Type3フォントのためサブセット化をスキップしました。".into());
-        }
-        // サイズ増加警告は、current_input が redact/image_dpi 前処理の一時
-        // ファイルに差し替わっている可能性があり、ここで result.input_bytes を
-        // 使うと本来の入力ファイルではなく一時ファイル基準の誤った判定に
-        // なりうる。関数末尾で真の req.input サイズを使って一括判定する。
-
-        Ok(CompressResponse {
-            ok: true,
-            input_bytes: result.input_bytes,
-            output_bytes: result.output_bytes,
-            ratio,
-            params_used: CompressParamsUsed {
-                compress_images,
-                compress_fonts,
-                garbage_level: result.effective_gc,
-                clean: result.effective_clean,
-                sanitize: result.effective_sanitize,
-                font_subset: result.subset_applied,
-                merge_fonts,
-                object_stream,
-                redact_outside_crop: redact_applied,
-                redact_margin_top: redact_margins.top,
-                redact_margin_bottom: redact_margins.bottom,
-                redact_margin_left: redact_margins.left,
-                redact_margin_right: redact_margins.right,
-                subset_skipped: false,
-                //subset_skipped: result.fell_back || !result.subset_applied,
-                images_recompressed: if images_recompressed > 0 {
-                    Some(images_recompressed)
-                } else {
-                    None
-                },
-            },
-            warning: if warnings.is_empty() {
-                None
-            } else {
-                Some(warnings.join(" "))
-            },
-        })
-    } else {
-        // サブセット化なし: PdfWriteOptions のみで圧縮
-        let mut resp = safe_compress_only(
+        safe_compress_only(
             &current_input,
             &req.output,
             compress_images,
@@ -894,21 +813,17 @@ pub fn compress(req: &CompressRequest) -> Result<CompressResponse> {
             sanitize,
             merge_fonts,
             object_stream,
-        );
-        if let Ok(ref mut r) = resp {
-            r.params_used.redact_outside_crop = redact_applied;
-            r.params_used.redact_margin_top = redact_margins.top;
-            r.params_used.redact_margin_bottom = redact_margins.bottom;
-            r.params_used.redact_margin_left = redact_margins.left;
-            r.params_used.redact_margin_right = redact_margins.right;
-            r.params_used.images_recompressed = if images_recompressed > 0 {
-                Some(images_recompressed)
-            } else {
-                None
-            };
-        }
-        resp
+        )
     };
+    let result_res: Result<CompressResponse> = response.map(|mut r| {
+        r.params_used.redact_outside_crop = redact_applied;
+        r.params_used.redact_margin_top = redact_margins.top;
+        r.params_used.redact_margin_bottom = redact_margins.bottom;
+        r.params_used.redact_margin_left = redact_margins.left;
+        r.params_used.redact_margin_right = redact_margins.right;
+        r.params_used.images_recompressed = (images_recompressed > 0).then_some(images_recompressed);
+        r
+    });
 
     //if do_purge && std::path::Path::new(&temp_purge_path).exists() {
     // let _ = std::fs::remove_file(&temp_purge_path);
@@ -939,135 +854,10 @@ pub fn compress(req: &CompressRequest) -> Result<CompressResponse> {
 
 // compress.rs
 /*
-fn execute_font_purge_pass(input: &str, output: &str) -> Result<()> {
-    unsafe {
-        // もし kozou_new_context で落ちるなら、ここで NULL ではなく
-        // 適切なアロケータを渡しているか再確認が必要です。
-        // 一旦、既存のコンテキスト作成関数を信じますが、
-        // 戻り値が NULL でないことを厳格にチェックしてください。
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::Internal("MuPDF context creation failed".into()));
-        }
-
-        let mut res = FfiResult::default();
-        let c_input = CString::new(input).unwrap();
-        let c_output = CString::new(output).unwrap();
-
-        // 1. PDFドキュメントを読み込む (重要)
-        // 引数: ctx, 入力パスのCポインタ
-        let pdf = ffi::pdf_open_document(ctx, c_input.as_ptr());
-        if pdf.is_null() {
-            ffi::fz_drop_context(ctx);
-            return Err(CoreError::Internal("Failed to open PDF for purging".into()));
-        }
-
-        purge_unused_fonts(ctx, pdf);
-
-        // 2. 書き出しオプションの設定
-        // パージした結果を temp_purge_path (c_output) に書き出す
-        // ffi::pdf_write_options::default() が使えないため、
-        let mut opts: ffi::pdf_write_options = std::mem::zeroed();
-        opts.do_garbage = 2; // これでパージしたフォントを物理削除
-        opts.do_compress = 0;
-        opts.do_clean = 0; // 重要: 0
-        opts.do_sanitize = 0; // 重要: 0
-
-        // ここで物理ファイルが作成されます
-        kozou_pdf_save_document(ctx, pdf, c_output.as_ptr(), &opts, &mut res);
-
-        // 3. 後始末
-        ffi::pdf_drop_document(ctx, pdf);
-        ffi::fz_drop_context(ctx);
-
-        if res.ok == 0 {
-            return Err(CoreError::MuPdf(res.to_string()));
-        }
-    }
-    Ok(())
-}
 */
 /*
-fn execute_font_purge_pass(input: &str, output: &str) -> Result<()> {
-    unsafe {
-        // コンテキストの作成 (これは try/catch の外でOK)
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("Failed to create context".into()));
-        }
-
-        let mut res = FfiResult::default();
-        let c_input = CString::new(input).map_err(|e| CoreError::Internal(e.to_string()))?;
-        let c_output = CString::new(output).map_err(|e| CoreError::Internal(e.to_string()))?;
-
-        // C 側の「全部入り」関数を呼ぶ
-//        kozou_pdf_purge_and_save(ctx, c_input.as_ptr(), c_output.as_ptr(), &mut res);
-        ffi::kozou_pdf_render_scan_and_purge(ctx, pdf, c_output.as_ptr(), &mut res);
-        // コンテキストの破棄
-        ffi::fz_drop_context(ctx);
-
-        // 結果の判定
-        if res.ok == 0 {
-            // ここで "cannot open..." というメッセージが返ってくるはず
-            return Err(CoreError::MuPdf(res.to_string()));
-        }
-    }
-    Ok(())
-}
 */
 /*
-fn execute_font_purge_pass(input: &str, output: &str) -> Result<()> {
-    unsafe {
-        // コンテキスト作成時に NULL ではなく空文字を渡してみる（MuPDFのバージョンチェック対策）
-        let ctx = kozou_new_context();
-
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("Failed to create context".into()));
-        }
-        ffi::fz_register_document_handlers(ctx);
-
-        let c_input = CString::new(input).map_err(|e| CoreError::Internal(e.to_string()))?;
-        let c_output = CString::new(output).map_err(|e| CoreError::Internal(e.to_string()))?;
-
-        // ゼロ初期化ではなく、Default値を持った構造体を用意する（FfiResultなど）
-        let mut res = FfiResult::default();
-
-        let doc = ffi::fz_open_document(ctx, c_input.as_ptr());
-        if doc.is_null() {
-            ffi::fz_drop_context(ctx);
-            return Err(CoreError::MuPdf("Failed to open document".into()));
-        }
-
-        let pdf = ffi::pdf_document_from_fz_document(ctx, doc);
-        if pdf.is_null() {
-            ffi::fz_drop_document(ctx, doc);
-            ffi::fz_drop_context(ctx);
-            return Err(CoreError::MuPdf("Not a PDF".into()));
-        }
-
-        // パージ実行
-        kozou_pdf_purge_unused_fonts(ctx, pdf, &mut res);
-
-        // pdf_write_options の初期化をより確実に
-        // zeroed() の後に必ず default 設定関数を呼ぶ
-        let mut opts: ffi::pdf_write_options = std::mem::zeroed();
-        kozou_pdf_default_write_options(&mut opts);
-
-        opts.do_garbage = 2;
-
-        if res.ok != 0 {
-             kozou_pdf_save_document(ctx, pdf, c_output.as_ptr(), &opts, &mut res);
-        }
-
-        ffi::fz_drop_document(ctx, doc);
-        ffi::fz_drop_context(ctx);
-
-        if res.ok == 0 {
-            return Err(CoreError::MuPdf(res.to_string()));
-        }
-    }
-    Ok(())
-}
 */
 
 /// サブセット化なしの通常圧縮 (Light プリセット or font_subset=false 時)
@@ -1096,22 +886,9 @@ fn safe_compress_only(
         merge_fonts,
         object_stream,
         font_subset: false,
-        lenient: crate::backend::no_fallback(),
+        lenient: true,
     };
-    if let Some(resp) = try_lopdf_compress("compress", input, output, params)? {
-        return Ok(resp);
-    }
-    safe_compress_only_mupdf(
-        input,
-        output,
-        compress_images,
-        compress_fonts,
-        gc,
-        clean,
-        sanitize,
-        merge_fonts,
-        object_stream,
-    )
+    try_lopdf_compress("compress", input, output, params)
 }
 
 /// lopdf 実装で圧縮する (`params.font_subset` ならサブセット化も行う)。
@@ -1123,10 +900,7 @@ fn try_lopdf_compress(
     input: &str,
     output: &str,
     params: crate::compress_lopdf::Params,
-) -> Result<Option<CompressResponse>> {
-    if !crate::backend::try_lopdf(op) {
-        return Ok(None);
-    }
+) -> Result<CompressResponse> {
     match crate::compress_lopdf::compress_with_lopdf(input, output, &params) {
         Ok(stats) => {
             eprintln!(
@@ -1149,7 +923,7 @@ fn try_lopdf_compress(
             );
             let ib = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
             let ob = std::fs::metadata(output).map(|m| m.len()).unwrap_or(0);
-            Ok(Some(CompressResponse {
+            Ok(CompressResponse {
                 ok: true,
                 input_bytes: ib,
                 output_bytes: ob,
@@ -1172,124 +946,13 @@ fn try_lopdf_compress(
                     images_recompressed: None,
                 },
                 warning: None, // サイズ増加警告は compress() 末尾で真の入力サイズを使って一括判定する
-            }))
+            })
         }
         Err(e) => {
-            // clean / sanitize / サブセット化が原因のときは、通知にそう分かる処理名を使う
-            // (理由にも "lopdf clean:" などが付く)
-            let op = crate::compress_lopdf::content_rewrite_op(&e).unwrap_or(op);
-            if crate::backend::abort_or_notify_fallback(op, input, &e) {
-                return Err(e);
-            }
-            Ok(None)
+            eprintln!("[{op}] failed: {e}");
+            Err(e)
         }
     }
-}
-
-/// 従来の MuPDF 実装（lopdf 実装が使えないときのフォールバック）。
-#[allow(clippy::too_many_arguments)]
-fn safe_compress_only_mupdf(
-    input: &str,
-    output: &str,
-    compress_images: bool,
-    compress_fonts: bool,
-    gc: i32,
-    clean: bool,
-    sanitize: bool,
-    merge_fonts: bool,
-    object_stream: bool,
-) -> Result<CompressResponse> {
-    use mupdf::pdf::PdfDocument;
-
-    // メタデータを事前に収集（圧縮処理で /Info が失われる場合に備える）
-    let metadata = collect_metadata(input);
-
-    let doc = PdfDocument::open(input).map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let mut opts = mupdf::pdf::PdfWriteOptions::default();
-    // MuPDF 1.28: set_compress_fonts は廃止 (compress=true で自動的にフォントも圧縮)
-    opts.set_compress(true)
-        .set_decompress(false)
-        .set_compress_images(compress_images)
-        .set_garbage_level(gc)
-        .set_clean(clean)
-        .set_sanitize(sanitize);
-
-    /*
-        unsafe {
-            let raw_ptr = &mut opts as *mut PdfWriteOptions as *mut mupdf_sys::pdf_write_options;
-            enable_objstms(raw_ptr);
-        }
-    */
-    unsafe {
-        // 1. PdfDocument は *mut pdf_document へキャスト可能なはずです
-        // (NonNull<pdf_document> が唯一のフィールドであれば、構造体そのもののアドレスがそれです)
-        let doc_ptr: *mut mupdf_sys::pdf_document =
-            *(&doc as *const _ as *const *mut mupdf_sys::pdf_document);
-
-        // 2. 最も重要な「コンテキスト」の取得
-        // mupdf_sys ではなく、mupdf クレートが提供している context() 関数などを探してください。
-        // もし見当たらない場合は、PdfDocument が開かれた際のコンテキストを共有する必要があります。
-        // 多くの MuPDF ラッパーでは、fz_context はスレッドローカルかグローバルに保持されています。
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::Internal("MuPDF context creation failed".into()));
-        }
-
-        if merge_fonts && !doc_ptr.is_null() && !ctx.is_null() {
-            merge_duplicate_fonts(ctx, doc_ptr);
-        }
-
-        // 3. 保存オプション (Garbage 5 で重複フォントを物理削除)
-        //let mut opts = PdfWriteOptions::default();
-        //opts.set_garbage_level(5);
-        //opts.set_compress(true);
-
-        // Object Streams 有効化
-        if object_stream {
-            let raw_opts_ptr = &mut opts as *mut _ as *mut mupdf_sys::pdf_write_options;
-            enable_objstms(raw_opts_ptr);
-        }
-
-        //   doc.save_with_options(output_path, opts)?;
-    }
-
-    // let mut raw_options = unsafe { std::mem::transmute::<PdfWriteOptions, mupdf_sys::pdf_write_options>(options) };
-    //raw_options.do_use_objstms = 1; // これが GS の Metadata Stream: yes に相当する
-    //
-    doc.save_with_options(output, opts)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    // メタデータを書き戻す（gc 処理で /Info が消えた場合に復元）
-    copy_metadata_after_write(output, &metadata);
-
-    let ib = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
-    let ob = std::fs::metadata(output).map(|m| m.len()).unwrap_or(0);
-
-    Ok(CompressResponse {
-        ok: true,
-        input_bytes: ib,
-        output_bytes: ob,
-        ratio: safe_ratio(ib, ob),
-        params_used: CompressParamsUsed {
-            compress_images,
-            compress_fonts,
-            garbage_level: gc,
-            clean,
-            sanitize,
-            merge_fonts,
-            object_stream,
-            redact_outside_crop: false,
-            redact_margin_top: crate::crop_cleanup::DEFAULT_REDACT_MARGIN_PT,
-            redact_margin_bottom: crate::crop_cleanup::DEFAULT_REDACT_MARGIN_PT,
-            redact_margin_left: crate::crop_cleanup::DEFAULT_REDACT_MARGIN_PT,
-            redact_margin_right: crate::crop_cleanup::DEFAULT_REDACT_MARGIN_PT,
-            font_subset: false,
-            subset_skipped: false,
-            images_recompressed: None,
-        },
-        warning: None, // サイズ増加警告は compress() 末尾で真の入力サイズを使って一括判定する
-    })
 }
 
 // ── rasterize(): ラスタライズ (最終手段) ────────────────────────────────────
@@ -1441,56 +1104,13 @@ const FULLY_HIDDEN_RATIO: f32 = 0.999;
 /// 低い閾値 (0.002) でも "buried" と判定されるものが残っていれば、部分的な重なりがある。
 /// 戻り値: Some(該当ページ。無ければ空)、判定できなければ None。
 fn partially_covered_pages(path: &str, pages: Option<&[i32]>) -> Option<Vec<i32>> {
-    use crate::stext::{DetectBuriedRequest, detect_buried_text_mupdf};
-    // まず lopdf で調べる (MuPDF を使わない)。解析できないページは、隠れた文字があるかもしれない
-    // ページとして含める。読めない入力だけ MuPDF 実装へフォールバックする。
-    if crate::backend::try_lopdf("keep-text-probe") {
-        match crate::hidden_text_lopdf::partially_covered_pages_file(path, pages, 0.002) {
-            Ok(v) => return Some(v),
-            Err(e) => {
-                if crate::backend::abort_or_notify_fallback("keep-text-probe", path, &e) {
-                    return None;
-                }
-            }
+    match crate::hidden_text_lopdf::partially_covered_pages_file(path, pages, 0.002) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            eprintln!("[keep-text-probe] failed ({path}): {e}");
+            None
         }
     }
-    let count = mupdf::pdf::PdfDocument::open(path)
-        .ok()?
-        .page_count()
-        .ok()?;
-    if count <= 0 {
-        return None;
-    }
-    let list: Vec<i32> = match pages {
-        Some(p) if !p.is_empty() => p.iter().map(|&x| x - 1).collect(),
-        _ => (0..count).collect(),
-    };
-    let mut found = Vec::new();
-    for page in list {
-        let req = DetectBuriedRequest {
-            path: path.to_string(),
-            page,
-            // 探索用の小さな値 (C 側 KOZOU_BURIED_PROBE_RATIO 未満)。吊り紐のような細い線は
-            // 文字 bbox との重なりが 2% に満たないので、ここでは取りこぼさない。実際に
-            // 見た目が違うかどうかは画素差分 (cover_patch) が判断する。
-            cover_ratio: Some(0.002),
-            // 薄い影 (SMask 付き半透明画像) も覆いとして拾う。既定 (0.5) だと拾えず、
-            // 隠し直しパッチを作るページとして選ばれない。
-            image_alpha_threshold: Some(0.02),
-            layout_w: None,
-            layout_h: None,
-            layout_em: None,
-        };
-        match detect_buried_text_mupdf(&req) {
-            Ok(r) => {
-                if r.hits.iter().any(|h| h.reason == "buried") {
-                    found.push(page + 1);
-                }
-            }
-            Err(_) => return None,
-        }
-    }
-    Some(found)
 }
 
 /// 画像PDF化(フォント保持版) Stage 2。
@@ -1556,107 +1176,8 @@ pub(crate) fn strip_fully_buried_text_for_keep_text(
 pub(crate) fn strip_buried_for_keep_text(
     input: &str,
     tmp_dir: &std::path::Path,
-    cover_ratio: Option<f32>,
+    _cover_ratio: Option<f32>,
 ) -> (Option<std::path::PathBuf>, bool) {
-    if crate::backend::try_lopdf("keep-text-strip") {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let tmp_path = tmp_dir.join(format!(
-            "kozou_keeptext_buried_stripped_{}_{unique:x}.pdf",
-            std::process::id()
-        ));
-        match crate::hidden_text_lopdf::strip_buried_text_file(
-            input,
-            &tmp_path.to_string_lossy(),
-            f64::from(FULLY_HIDDEN_RATIO),
-        ) {
-            Ok(Some(n)) => {
-                eprintln!("[keep-text] lopdf: removed {n} hidden glyph(s)");
-                return (Some(tmp_path), true);
-            }
-            Ok(None) => return (None, true),
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp_path);
-                if crate::backend::abort_or_notify_fallback("keep-text-strip", input, &e) {
-                    return (None, true);
-                }
-            }
-        }
-    }
-    (strip_buried_text_mupdf(input, tmp_dir, cover_ratio), false)
-}
-
-/// 従来の MuPDF 実装 (C の検出 + 無害化)。
-fn strip_buried_text_mupdf(
-    input: &str,
-    tmp_dir: &std::path::Path,
-    cover_ratio: Option<f32>,
-) -> Option<std::path::PathBuf> {
-    use crate::stext::{
-        DetectBuriedRequest, SanitizeOrigin, SanitizeRequest, detect_buried_text_mupdf,
-        sanitize_hidden_text_mupdf,
-    };
-
-    let page_count = mupdf::pdf::PdfDocument::open(input)
-        .ok()
-        .and_then(|d| d.page_count().ok())
-        .unwrap_or(0);
-    if page_count <= 0 {
-        return None;
-    }
-
-    let mut targets: Vec<SanitizeOrigin> = Vec::new();
-    for page in 0..page_count {
-        let req = DetectBuriedRequest {
-            path: input.to_string(),
-            page,
-            // 既定 0.8: 隠しテキストレビュー機能 (HiddenTextPage) が
-            // 「buried」として表示するのと同じ基準に揃える。
-            cover_ratio,
-            image_alpha_threshold: None,
-            layout_w: None,
-            layout_h: None,
-            layout_em: None,
-        };
-        let resp = match detect_buried_text_mupdf(&req) {
-            Ok(r) => r,
-            // 検出失敗時は安全側 (前処理なし=従来動作) にフォールバック。
-            Err(_) => continue,
-        };
-        for hit in resp.hits {
-            // "clipped" (クリップによる隠蔽) と "whitespace_only" は
-            // このバグの対象外 (前者は覆う図形が無い別の隠蔽経路、
-            // 後者はそもそも空白なので前面化しても実害がない)。
-            if hit.reason != "buried" {
-                continue;
-            }
-            let codepoint = hit.char.chars().next().map(|c| c as i32).unwrap_or(-1);
-            targets.push(SanitizeOrigin {
-                x: hit.origin[0],
-                y: hit.origin[1],
-                page,
-                xobj_xref: hit.xobj_xref,
-                internal_x: hit.internal_origin[0],
-                internal_y: hit.internal_origin[1],
-                ox: hit.origin[0],
-                oy: hit.origin[1],
-                is_buried: 1,
-                render_invisible: -1,
-                codepoint,
-                size: hit.size,
-                alpha_gate: 0,
-                font_class: if hit.is_type3 { 1 } else { -1 },
-                xobj_tj_seq: hit.xobj_tj_seq,
-            });
-        }
-    }
-
-    if targets.is_empty() {
-        return None;
-    }
-
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -1665,19 +1186,21 @@ fn strip_buried_text_mupdf(
         "kozou_keeptext_buried_stripped_{}_{unique:x}.pdf",
         std::process::id()
     ));
-    let sreq = SanitizeRequest {
-        input: input.to_string(),
-        output: tmp_path.to_string_lossy().into_owned(),
-        targets,
-        tolerance: None,
-        layout_w: None,
-        layout_h: None,
-        layout_em: None,
-        alpha_threshold: None,
-    };
-    match sanitize_hidden_text_mupdf(&sreq) {
-        Ok(r) if r.ok && r.replaced > 0 => Some(tmp_path),
-        _ => None,
+    match crate::hidden_text_lopdf::strip_buried_text_file(
+        input,
+        &tmp_path.to_string_lossy(),
+        f64::from(FULLY_HIDDEN_RATIO),
+    ) {
+        Ok(Some(n)) => {
+            eprintln!("[keep-text] lopdf: removed {n} hidden glyph(s)");
+            (Some(tmp_path), true)
+        }
+        Ok(None) => (None, true),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_path);
+            eprintln!("[keep-text] could not strip hidden text ({input}): {e}");
+            (None, true)
+        }
     }
 }
 
@@ -1950,128 +1473,6 @@ fn size_increased_warning(ib: u64, ob: u64) -> Option<String> {
         ))
     } else {
         None
-    }
-}
-
-/// ページ単位で Type3 フォントを含むかどうかを返す（ページ番号のセット）
-/// ページ単位で Type3 フォントを含むかどうかを返す（将来の最適化用）
-#[allow(dead_code)]
-fn detect_type3_pages(input: &str) -> Vec<bool> {
-    use mupdf::pdf::PdfDocument;
-    let pdf = match PdfDocument::open(input) {
-        Ok(p) => p,
-        Err(_) => return vec![],
-    };
-    let page_count = pdf.page_count().unwrap_or(0);
-    let mut result = vec![false; page_count as usize];
-    for page_no in 0..page_count {
-        let page_obj = match pdf.find_page(page_no) {
-            Ok(p) => p,
-            Err(_) => continue,
-        };
-        let resources = page_obj
-            .get_dict_inheritable("Resources")
-            .or_else(|_| page_obj.get_dict("Resources"))
-            .ok()
-            .flatten();
-        let resources = match resources {
-            Some(r) => r.resolve().ok().flatten().unwrap_or(r),
-            None => continue,
-        };
-        let mut types = Vec::new();
-        collect_unsafe_font_types(&resources, &mut types);
-        if types.iter().any(|t| t.contains("Type3")) {
-            result[page_no as usize] = true;
-        }
-    }
-    result
-}
-
-fn collect_unsafe_font_types(resources: &mupdf::pdf::PdfObject, found: &mut Vec<String>) {
-    if let Ok(Some(fd_raw)) = resources.get_dict("Font") {
-        let fd = fd_raw.resolve().ok().flatten().unwrap_or(fd_raw);
-        let len = fd.dict_len().unwrap_or(0);
-        for i in 0..len as i32 {
-            if let Some(fo) = fd
-                .get_dict_val(i)
-                .ok()
-                .flatten()
-                .and_then(|o| o.resolve().ok().flatten().or(Some(o)))
-            {
-                let sub = fo
-                    .get_dict("Subtype")
-                    .ok()
-                    .flatten()
-                    .and_then(|o| o.resolve().ok().flatten().or(Some(o)))
-                    .and_then(|o| {
-                        o.as_name()
-                            .ok()
-                            .as_ref()
-                            .map(|b| String::from_utf8_lossy(b).to_string())
-                    });
-                match sub.as_deref() {
-                    Some("TrueType") => {}
-                    Some(t) => {
-                        found.push(t.to_string());
-                        if t == "Type0"
-                            && let Ok(Some(da)) = fo.get_dict("DescendantFonts")
-                            && let Some(d) = da
-                                .get_dict_val(0)
-                                .ok()
-                                .flatten()
-                                .and_then(|o| o.resolve().ok().flatten().or(Some(o)))
-                        {
-                            let ds = d
-                                .get_dict("Subtype")
-                                .ok()
-                                .flatten()
-                                .and_then(|o| o.resolve().ok().flatten().or(Some(o)))
-                                .and_then(|o| {
-                                    o.as_name()
-                                        .ok()
-                                        .as_ref()
-                                        .map(|b| String::from_utf8_lossy(b).to_string())
-                                });
-                            if let Some(dt) = ds {
-                                found.push(dt);
-                            }
-                        }
-                    }
-                    None => {}
-                }
-            }
-        }
-    }
-    // Form XObject 内も再帰チェック
-    if let Ok(Some(xd_raw)) = resources.get_dict("XObject") {
-        let xd = xd_raw.resolve().ok().flatten().unwrap_or(xd_raw);
-        let len = xd.dict_len().unwrap_or(0);
-        for i in 0..len as i32 {
-            if let Some(xo) = xd
-                .get_dict_val(i)
-                .ok()
-                .flatten()
-                .and_then(|o| o.resolve().ok().flatten().or(Some(o)))
-            {
-                let st = xo
-                    .get_dict("Subtype")
-                    .ok()
-                    .flatten()
-                    .and_then(|o| o.resolve().ok().flatten().or(Some(o)))
-                    .and_then(|o| {
-                        o.as_name()
-                            .ok()
-                            .as_ref()
-                            .map(|b| String::from_utf8_lossy(b).to_string())
-                    });
-                if st.as_deref() == Some("Form")
-                    && let Ok(Some(ir_raw)) = xo.get_dict("Resources")
-                {
-                    let ir = ir_raw.resolve().ok().flatten().unwrap_or(ir_raw);
-                    collect_unsafe_font_types(&ir, found);
-                }
-            }
-        }
     }
 }
 

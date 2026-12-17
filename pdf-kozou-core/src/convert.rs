@@ -71,16 +71,12 @@ pub struct ConvertResponse {
 /// - それ以外: C FFI (kozou_convert_to_pdf) で MuPDF 変換（フォントスキャン回避のため
 ///   Rust バインディング mupdf::Document::open は使わない）。
 pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
-    use crate::ffi::{FfiResult, kozou_convert_to_pdf as ffi_convert, kozou_new_context};
-    use std::ffi::CString;
 
     eprintln!("[convert] start: {}", req.input);
 
     // 画像 (JPEG・PNG・BMP・GIF・TIFF・WebP) は、MuPDF を使わず lopdf (image_pdf) で 1 ページの PDF にする。
     // backend=mupdf のときは従来どおり MuPDF。lopdf で変換できない画像 (CMYK の JPEG など) は、
     // auto なら MuPDF へフォールバックし (通知あり)、backend=lopdf ならエラーにする。
-    let lopdf_image_done = !is_svg(&req.input) && convert_image_lopdf(req)?;
-
     if is_svg(&req.input) {
         // SVG は svg2pdf の生 PDF をそのまま出力に書き出す。
         //
@@ -113,68 +109,8 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
         } else {
             svg_to_pdf(&req.input, &req.output)?;
         }
-    } else if !lopdf_image_done {
-        // 上記以外: 従来どおり C FFI (MuPDF) で変換。
-        let c_input = CString::new(req.input.as_str())
-            .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-        let c_output = CString::new(req.output.as_str())
-            .map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
-
-        let lw = req.layout_w.unwrap_or(450.0);
-        let lh = req.layout_h.unwrap_or(600.0);
-        let lem = req.layout_em.unwrap_or(12.0);
-        let mut pw = req.page_w_pt.unwrap_or(0.0);
-        let mut ph = req.page_h_pt.unwrap_or(0.0);
-        let mut auto_orient = if req.auto_orient.unwrap_or(false) {
-            1
-        } else {
-            0
-        };
-        // ページサイズの指定が無い画像は、MuPDF に任せると、解像度メタデータでページ寸法が決まり、
-        // 同じ画素数でも寸法が食い違う (lopdf / hayro や SVG と合わない)。画素数から決めた寸法
-        // (1 画素 = 1pt) を、ページサイズ固定として渡して、そろえる。
-        // 複数ページの TIFF・GIF や、画像でないもの (natural_size_pt が None) は、従来どおり。
-        if !(pw > 0.0 && ph > 0.0)
-            && let Some((nw, nh)) = crate::image_pdf::natural_size_pt_file(&req.input)
-        {
-            pw = nw;
-            ph = nh;
-            auto_orient = 0;
-            eprintln!(
-                "[convert] image page size from pixels: {nw}x{nh}pt (ignoring resolution metadata)"
-            );
-        }
-
-        eprintln!(
-            "[convert] calling C FFI: layout={lw}x{lh} em={lem} page={pw}x{ph} auto_orient={auto_orient}"
-        );
-
-        unsafe {
-            let ctx = kozou_new_context();
-            if ctx.is_null() {
-                return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-            }
-            let mut res = FfiResult::default();
-            ffi_convert(
-                ctx,
-                c_input.as_ptr(),
-                c_output.as_ptr(),
-                lw,
-                lh,
-                lem,
-                pw,
-                ph,
-                auto_orient,
-                &mut res,
-            );
-            mupdf_sys::fz_drop_context(ctx);
-            if res.ok == 0 {
-                eprintln!("[convert] C FFI failed: {res}");
-                return Err(CoreError::MuPdf(format!("{res}")));
-            }
-        }
-
-        eprintln!("[convert] C FFI succeeded");
+    } else {
+        convert_image_lopdf(req)?;
     }
 
     // メタデータを引き継ぐ（タグ / 画像 EXIF など）。
@@ -194,13 +130,9 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
     let output_bytes = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
 
     eprintln!("[convert] getting page_count from output PDF...");
-    let page_count = if lopdf_image_done {
-        1 // 画像 1 枚 = 1 ページ (MuPDF で開き直さない)
-    } else {
-        mupdf::pdf::PdfDocument::open(&req.output)
-            .and_then(|d| d.page_count())
-            .unwrap_or(0)
-    };
+    let page_count = lopdf::Document::load(&req.output)
+        .map(|d| d.get_pages().len() as i32)
+        .unwrap_or(0);
 
     eprintln!("[convert] done: {page_count} pages, {input_bytes}→{output_bytes} bytes");
 
@@ -212,32 +144,23 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
     })
 }
 
-/// 画像 (JPEG・PNG・BMP・GIF・TIFF・WebP) を lopdf だけで PDF にする。変換したら Ok(true)、MuPDF に任せるなら Ok(false)。
-/// Err は、backend=lopdf で lopdf の変換に失敗したとき (MuPDF にはフォールバックしない)。
-fn convert_image_lopdf(req: &ConvertRequest) -> Result<bool> {
+/// 画像 1 枚を 1 ページの PDF にする
+fn convert_image_lopdf(req: &ConvertRequest) -> Result<()> {
     use crate::image_pdf::{PageFit, convert_file, is_supported_ext};
 
-    if !is_supported_ext(&req.input) || !crate::backend::try_lopdf("convert") {
-        return Ok(false);
+    if !is_supported_ext(&req.input) {
+        return Err(CoreError::InvalidArg(format!(
+            "unsupported input format: {}",
+            req.input
+        )));
     }
     let fit = PageFit::new(
         req.page_w_pt,
         req.page_h_pt,
         req.auto_orient.unwrap_or(false),
     );
-    match convert_file(&req.input, &req.output, fit) {
-        Ok(()) => {
-            eprintln!("[convert] image → PDF by lopdf (no MuPDF)");
-            Ok(true)
-        }
-        Err(e) => {
-            if crate::backend::abort_or_notify_fallback("convert", &req.input, &e) {
-                Err(CoreError::Internal(format!("image to PDF (lopdf): {e}")))
-            } else {
-                Ok(false)
-            }
-        }
-    }
+    convert_file(&req.input, &req.output, fit)
+        .map_err(|e| CoreError::Internal(format!("image to PDF: {e}")))
 }
 
 /// 拡張子が svg かどうか（大文字小文字を無視）。

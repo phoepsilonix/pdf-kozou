@@ -105,22 +105,6 @@ pub async fn get_pdf_info(
     .await
 }
 
-/// PDF 操作 (結合・分割・回転・トリミング・情報・メタデータ・面付け) の実装エンジンの状態。
-/// auto = lopdf を試し失敗時 MuPDF へ / mupdf = MuPDF のみ / lopdf = lopdf のみ (フォールバックなし)
-#[tauri::command]
-pub fn get_backend_info() -> Value {
-    serde_json::json!({
-        "available": ["auto", "mupdf", "lopdf"],
-        "current": pdf_kozou_core::backend::current_name(),
-    })
-}
-
-/// PDF 操作の実装エンジンを設定する ("auto" | "mupdf" | "lopdf")。
-#[tauri::command]
-pub fn set_pdf_backend(backend: String) -> Result<()> {
-    pdf_kozou_core::backend::set_backend(&backend).map_err(Error::Core)
-}
-
 /// 補正 (文字コードが GID の CID キー付き CFF フォント — Canva の PDF の ◀ ★ など — の charset を
 /// 直し、MuPDF・Firefox・モバイルのブラウザなど、charset で CID を引くビューワでも表示できるようにする。
 /// 行列が壊れたグラデーション — Canva の影など — も直し、Windows の Edge でも文字が出るようにする)
