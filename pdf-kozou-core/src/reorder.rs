@@ -40,6 +40,7 @@ pub struct ReorderResponse {
 /// まず lopdf 実装を試し、読み込み不能・暗号化など lopdf が扱えない入力のときだけ
 /// 従来の MuPDF 実装へフォールバックする（rotate / split / merge と同じ方針）。
 pub fn reorder(req: &ReorderRequest) -> Result<ReorderResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
     reorder_with_lopdf(req)
 }
 

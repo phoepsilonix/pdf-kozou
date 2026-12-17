@@ -37,6 +37,7 @@ pub struct SplitResponse {
 /// まず lopdf 実装を試し、読み込み不能・暗号化など lopdf が扱えない入力のときだけ
 /// 従来の MuPDF 実装へフォールバックする（移行期間中の安全策）。
 pub fn split(req: &SplitRequest) -> Result<SplitResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
     split_with_lopdf(req)
 }
 

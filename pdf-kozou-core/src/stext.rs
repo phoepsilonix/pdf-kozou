@@ -1219,6 +1219,7 @@ pub struct SanitizeRequest {
 /// ⚠ この機能は試験的です。全ての隠しテキスト手法を網羅できる保証はなく、
 ///   本機能の使用による損害について開発者は責任を負いません。
 pub fn sanitize_hidden_text(req: &SanitizeRequest) -> Result<SanitizeResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
     if req.targets.is_empty() {
         return Ok(SanitizeResponse {
             ok: true,
@@ -1634,6 +1635,7 @@ pub struct RasterizeImpositionResponse {
 pub fn rasterize_imposition(
     req: &RasterizeImpositionRequest,
 ) -> Result<RasterizeImpositionResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
 
     let cells_per_sheet = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * cells_per_sheet) as usize;
@@ -1713,6 +1715,7 @@ pub struct SplitImpositionPdfResponse {
 /// 各セルを1ページ（A4相当）として、cells で指定された順に並べた画像PDFを作る。
 /// 例: A3×2(booklet)を A4×4(読み順)に戻す。
 pub fn split_imposition_pdf(req: &SplitImpositionPdfRequest) -> Result<SplitImpositionPdfResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
 
     if let Some(parent) = std::path::Path::new(&req.output).parent()
         && !parent.as_os_str().is_empty()
@@ -1788,6 +1791,7 @@ pub struct ComposeImpositionPdfKeepTextResponse {
 pub fn compose_imposition_pdf_keep_text(
     req: &ComposeImpositionPdfKeepTextRequest,
 ) -> Result<ComposeImpositionPdfKeepTextResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
 
     let per = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * per) as usize;
@@ -1859,6 +1863,7 @@ pub struct ComposeImpositionPdfResponse {
 pub fn compose_imposition_pdf(
     req: &ComposeImpositionPdfRequest,
 ) -> Result<ComposeImpositionPdfResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
 
     let per = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * per) as usize;

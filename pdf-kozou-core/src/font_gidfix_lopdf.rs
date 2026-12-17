@@ -67,7 +67,7 @@ pub(crate) fn fixed_copy_file(input: &str, tmp_dir: &std::path::Path) -> Option<
         return None;
     }
     let (mut doc, _bytes) = crate::safe_load::load_checked(input).ok()?;
-    if doc.is_encrypted() || doc.was_encrypted() {
+    if doc.is_encrypted() {
         return None;
     }
     let n = fix_gid_coded_cid_fonts(&mut doc);
@@ -348,7 +348,7 @@ pub(crate) fn fixable_font_count(input: &str) -> usize {
     let n = if looks_like_pdf(input) && quick_may_need_fix(input) {
         crate::safe_load::load_checked(input)
             .ok()
-            .filter(|(d, _)| !d.is_encrypted() && !d.was_encrypted())
+            .filter(|(d, _)| !d.is_encrypted())
             .map(|(mut d, _)| fix_gid_coded_cid_fonts_always(&mut d).total())
             .unwrap_or(0)
     } else {

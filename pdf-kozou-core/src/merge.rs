@@ -72,6 +72,9 @@ pub struct MergeResponse {
 /// まず lopdf 実装を試し、読み込み不能・暗号化など lopdf が扱えない入力のときだけ
 /// 従来の MuPDF 実装へフォールバックする（移行期間中の安全策）。
 pub fn merge(req: &MergeRequest) -> Result<MergeResponse> {
+    for input in &req.inputs {
+        crate::engine_notice::notify_if_decrypted(input);
+    }
     if req.inputs.is_empty() {
         return Err(CoreError::InvalidArg("inputs is empty".into()));
     }

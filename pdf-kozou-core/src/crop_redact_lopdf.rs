@@ -1115,7 +1115,7 @@ pub(crate) fn redact_with_lopdf(
     margins: Option<RedactMargins>,
 ) -> Result<RedactStats> {
     let (mut doc, _bytes) = crate::safe_load::load_checked(input)?;
-    if doc.is_encrypted() || doc.was_encrypted() {
+    if doc.is_encrypted() {
         return Err(CoreError::Unsupported(
             "lopdf crop redaction does not support encrypted PDFs".into(),
         ));

@@ -55,8 +55,36 @@ pub const OP_IMAGE_OPT_PARTIAL: &str = "image_opt_partial";
 /// 画像の最適化を、PDF を処理できず適用できなかった
 pub const OP_IMAGE_OPT_FAILED: &str = "image_opt_failed";
 
+/// 暗号化・権限の制限を外して処理する
+pub const OP_DECRYPTED: &str = "decrypted";
+
+/// 暗号化された (空パスワードで開ける) PDF なら、出力で暗号化と権限の制限が外れることを通知する。
+/// PDF を書き出す操作の入口で呼ぶ。
+pub fn notify_if_decrypted(path: &str) {
+    // 暗号化されていない大多数のファイルは、解析せずに済ませる
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    if !bytes.windows(8).any(|w| w == b"/Encrypt") {
+        return;
+    }
+    if lopdf::Document::load_mem(&bytes).is_ok_and(|d| d.was_encrypted() && !d.is_encrypted()) {
+        emit(EngineFallback {
+            from: "lopdf",
+            op: OP_DECRYPTED,
+            file: Some(path.to_string()),
+            page: None,
+            reason: "encryption and permission restrictions are removed from the output".into(),
+        });
+    }
+}
+
 /// stderr に出すログ行 (従来の書式を維持する)
 pub fn log_line(f: &EngineFallback) -> String {
+    if f.op == OP_DECRYPTED {
+        let file = f.file.as_deref().unwrap_or("");
+        return format!("[decrypt] {}: {file}", f.reason);
+    }
     if is_image_opt(f.op) {
         let file = f
             .file

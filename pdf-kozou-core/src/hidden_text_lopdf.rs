@@ -1726,7 +1726,7 @@ fn scan_page(
 /// `doc` は、ページの /Contents を 1 本にまとめる形に書き換わる (内容は変わらない)。
 /// 暗号化・解析できないページは Err。
 pub(crate) fn scan_glyphs(doc: &mut Document, page: i32) -> Result<Vec<GlyphRec>, String> {
-    if doc.is_encrypted() || doc.was_encrypted() {
+    if doc.is_encrypted() {
         return Err("encrypted".into());
     }
     let pages: Vec<(u32, ObjectId)> = doc.get_pages().into_iter().collect();
@@ -1760,7 +1760,7 @@ pub(crate) fn analyze(
     strip_ratio: f64,
     probe_ratio: f64,
 ) -> Result<Analysis, String> {
-    if doc.is_encrypted() || doc.was_encrypted() {
+    if doc.is_encrypted() {
         return Err("encrypted".into());
     }
     let mut skipped: Vec<String> = Vec::new();

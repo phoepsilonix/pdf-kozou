@@ -17,6 +17,7 @@ export function opLabelKey(op: string): string {
  * 画像の最適化 (op が "image_opt" で始まる) は MuPDF への切り替えではないので、別の本文にする。
  */
 export function logKey(from: string, op?: string): string {
+  if (op === "decrypted") return "engine_fallback.log_decrypted";
   if (op?.startsWith("image_opt")) return "engine_fallback.log_image_opt";
   return from === "lopdf" ? "engine_fallback.log_lopdf" : "engine_fallback.log";
 }
@@ -53,9 +54,11 @@ export function EngineFallbackNotes({ fallbacks }: { fallbacks?: BatchFallback[]
               ? ` (${t("engine_fallback.pages", { pages: formatPages(f.pages) })})`
               : ""}
           </span>{" "}
-          <span style={{ color: "var(--c-textSub)" }}>
-            {t("engine_fallback.reason", { reason: f.reason })}
-          </span>
+          {f.op !== "decrypted" && (
+            <span style={{ color: "var(--c-textSub)" }}>
+              {t("engine_fallback.reason", { reason: f.reason })}
+            </span>
+          )}
         </div>
       ))}
     </div>

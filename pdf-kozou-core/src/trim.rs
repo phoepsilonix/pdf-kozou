@@ -259,6 +259,7 @@ fn resolve_selection(sel: &PageSelection, page_count: i32) -> Vec<i32> {
 /// まず lopdf 実装を試し、読み込み不能・パスワード付き暗号化など lopdf が扱えない入力
 /// のときだけ従来の MuPDF 実装へフォールバックする（移行期間中の安全策）。
 pub fn trim(req: &TrimRequest) -> Result<TrimResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
     trim_with_lopdf(req)
 }
 
@@ -444,18 +445,30 @@ fn trim_with_lopdf(req: &TrimRequest) -> Result<TrimResponse> {
     } else if edits.is_empty() {
         std::fs::copy(&req.input, &req.output).map_err(CoreError::Io)?;
     } else {
-        // ページ数が変わらない: 増分保存で、変更したページ辞書だけを追記する
-        // （/Info・しおり・注釈などは元のバイト列のまま残る）
-        let mut inc = IncrementalDocument::create_from(bytes, doc);
-        for (pid, media, crop) in &edits {
-            inc.opt_clone_object_to_new_document(*pid)
-                .map_err(|e| CoreError::Parse(e.to_string()))?;
-            if let Ok(Object::Dictionary(d)) = inc.new_document.get_object_mut(*pid) {
-                set_page_boxes(d, &[("CropBox", *crop), ("MediaBox", *media)], *crop);
+        // 暗号化 (空パスワード) を解除して読んだ文書は、平文を追記すると壊れるので全体を保存する
+        if doc.was_encrypted() {
+            let mut doc = doc;
+            for (pid, media, crop) in &edits {
+                if let Ok(Object::Dictionary(d)) = doc.get_object_mut(*pid) {
+                    set_page_boxes(d, &[("CropBox", *crop), ("MediaBox", *media)], *crop);
+                }
             }
+            doc.save(&req.output)
+                .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
+        } else {
+            // ページ数が変わらない: 増分保存で、変更したページ辞書だけを追記する
+            // （/Info・しおり・注釈などは元のバイト列のまま残る）
+            let mut inc = IncrementalDocument::create_from(bytes, doc);
+            for (pid, media, crop) in &edits {
+                inc.opt_clone_object_to_new_document(*pid)
+                    .map_err(|e| CoreError::Parse(e.to_string()))?;
+                if let Ok(Object::Dictionary(d)) = inc.new_document.get_object_mut(*pid) {
+                    set_page_boxes(d, &[("CropBox", *crop), ("MediaBox", *media)], *crop);
+                }
+            }
+            inc.save(&req.output)
+                .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
         }
-        inc.save(&req.output)
-            .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
     }
 
     // CropBox 外リソース削除（試験的・オプション）
@@ -513,6 +526,7 @@ pub struct CropToPageResponse {
 /// ページサイズ化のエントリポイント。lopdf 実装を先に試し、失敗したら MuPDF 実装へ
 /// フォールバックする（移行期間中の安全策）。
 pub fn crop_to_page(req: &CropToPageRequest) -> Result<CropToPageResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
     crop_to_page_with_lopdf(req)
 }
 
@@ -557,17 +571,29 @@ fn crop_to_page_with_lopdf(req: &CropToPageRequest) -> Result<CropToPageResponse
     if edits.is_empty() {
         std::fs::copy(&req.input, &req.output).map_err(CoreError::Io)?;
     } else {
-        // 増分保存（/Info 等のメタデータ・PDF バージョン・オブジェクトストリームを保持）
-        let mut inc = IncrementalDocument::create_from(bytes, doc);
-        for (pid, r) in &edits {
-            inc.opt_clone_object_to_new_document(*pid)
-                .map_err(|e| CoreError::Parse(e.to_string()))?;
-            if let Ok(Object::Dictionary(d)) = inc.new_document.get_object_mut(*pid) {
-                set_page_boxes(d, &[("MediaBox", *r), ("CropBox", *r)], *r);
+        // 暗号化 (空パスワード) を解除して読んだ文書は、平文を追記すると壊れるので全体を保存する
+        if doc.was_encrypted() {
+            let mut doc = doc;
+            for (pid, r) in &edits {
+                if let Ok(Object::Dictionary(d)) = doc.get_object_mut(*pid) {
+                    set_page_boxes(d, &[("MediaBox", *r), ("CropBox", *r)], *r);
+                }
             }
+            doc.save(&req.output)
+                .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
+        } else {
+            // 増分保存（/Info 等のメタデータ・PDF バージョン・オブジェクトストリームを保持）
+            let mut inc = IncrementalDocument::create_from(bytes, doc);
+            for (pid, r) in &edits {
+                inc.opt_clone_object_to_new_document(*pid)
+                    .map_err(|e| CoreError::Parse(e.to_string()))?;
+                if let Ok(Object::Dictionary(d)) = inc.new_document.get_object_mut(*pid) {
+                    set_page_boxes(d, &[("MediaBox", *r), ("CropBox", *r)], *r);
+                }
+            }
+            inc.save(&req.output)
+                .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
         }
-        inc.save(&req.output)
-            .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
     }
 
     let input_bytes = std::fs::metadata(&req.input).map(|m| m.len()).unwrap_or(0);

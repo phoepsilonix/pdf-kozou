@@ -909,6 +909,7 @@
     "modal_close": "閉じる"
   },
   "engine_fallback": {
+    "log_decrypted": "暗号化と権限の制限は、出力では外れます",
     "log": "hayroで処理できなかったため、MuPDFに切り替えました（{{op}}）",
     "log_lopdf": "lopdfで処理できないため、MuPDFで処理しました（{{op}}）",
     "log_image_opt": "画像の最適化（DPI指定・クロップ）を完全には適用できませんでした（{{op}}）",
@@ -916,6 +917,7 @@
     "reason": "理由: {{reason}}",
     "close": "閉じる",
     "op": {
+      "decrypted": "暗号化の解除",
       "render": "ページ描画",
       "rasterize": "画像化PDF",
       "rasterize_no_text": "画像化PDF（テキストなし）",
