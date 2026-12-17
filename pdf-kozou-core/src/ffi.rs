@@ -127,20 +127,6 @@ unsafe extern "C" {
         result: *mut FfiResult,
     );
 
-    /// ドキュメントを開いてページ数・各ページの bounds を取得する。
-    /// Rust バインディング（mupdf::Document::open）を使わないため
-    /// Windows での font_kit フリーズが発生しない。
-    pub fn kozou_get_doc_info(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const c_char,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        page_rects: *mut f32,
-        out_page_count: *mut c_int,
-        max_pages: c_int,
-        result: *mut FfiResult,
-    );
 
 
     pub fn kozou_drop_buffer(ctx: *mut mupdf_sys::fz_context, buf: *mut mupdf_sys::fz_buffer);
@@ -188,27 +174,6 @@ unsafe extern "C" {
 
 
 
-    /// ベクター保持の面付け結合（n-up / 見開き製本 / ページサイズ変更）。
-    /// 各元ページを出力ページ上に再生するためテキスト/ベクターが保持される。
-    /// sheet_pages: n_sheets*(cols*rows) 個（出力順, 1始まりページ番号, 0=空白）。
-    pub fn kozou_compose_imposition_pdf(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        target_w: f32,
-        target_h: f32,
-        cols: c_int,
-        rows: c_int,
-        sheet_pages: *const c_int,
-        n_sheets: c_int,
-        gutter: f32,
-        margin: f32,
-        auto_orient: c_int,
-        result: *mut FfiResult,
-    );
 
 
 

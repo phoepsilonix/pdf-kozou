@@ -56,22 +56,19 @@ fn kozou_tmp_unique_path(prefix: &str, ext: &str) -> std::path::PathBuf {
 pub fn collect_metadata(input: &str) -> Vec<(String, String)> {
     use crate::convert::is_pdf;
 
-    // PDF はまず lopdf で読み、読めない入力(破損・パスワード付き暗号化等)だけ
-    // 従来の MuPDF 実装へフォールバックする（移行期間中の安全策）。
-    if is_pdf(input) && crate::backend::try_lopdf("metadata") {
-        match collect_metadata_lopdf(input) {
-            Ok(result) => {
-                eprintln!("[metadata] collected {} keys from {input}", result.len());
-                return result;
-            }
-            Err(e) => {
-                if crate::backend::abort_on_lopdf_failure("metadata", &e) {
-                    return Vec::new();
-                }
-            }
+    if !is_pdf(input) {
+        return crate::render::read_image_metadata(input);
+    }
+    match collect_metadata_lopdf(input) {
+        Ok(result) => {
+            eprintln!("[metadata] collected {} keys from {input}", result.len());
+            result
+        }
+        Err(e) => {
+            eprintln!("[metadata] could not read {input}: {e}");
+            Vec::new()
         }
     }
-    collect_metadata_mupdf(input)
 }
 
 const INFO_KEYS: [&str; 8] = [
@@ -262,73 +259,6 @@ fn write_info_lopdf(
     Ok(())
 }
 
-/// 従来の MuPDF 実装（lopdf 実装が失敗したときのフォールバック）。
-fn collect_metadata_mupdf(input: &str) -> Vec<(String, String)> {
-    use crate::convert::is_pdf;
-    use mupdf::pdf::PdfDocument;
-
-    // 非 PDF (画像・SVG) は PdfDocument::open を使わず、EXIF / XMP から取得する
-    if !is_pdf(input) {
-        return crate::render::read_image_metadata(input);
-    }
-
-    let pdf = match PdfDocument::open(input) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("[metadata] collect: open failed for {input}: {e}");
-            return vec![];
-        }
-    };
-
-    let trailer = match pdf.trailer() {
-        Ok(t) => t,
-        Err(_) => return vec![],
-    };
-    let info_ref = match trailer.get_dict("Info").ok().flatten() {
-        Some(r) => r,
-        None => return vec![],
-    };
-    let info_obj = match info_ref.resolve().ok().flatten() {
-        Some(o) => o,
-        None => return vec![],
-    };
-
-    let keys = &[
-        "Title",
-        "Author",
-        "Subject",
-        "Keywords",
-        "Creator",
-        "Producer",
-        "CreationDate",
-        "ModDate",
-    ];
-
-    let mut result = Vec::new();
-    for &key in keys {
-        let val = info_obj
-            .get_dict(key)
-            .ok()
-            .flatten()
-            .and_then(|o| o.resolve().ok().flatten().or(Some(o)));
-        if let Some(v) = val {
-            let s = if let Ok(s) = v.as_string() {
-                s.trim().to_string()
-            } else if let Ok(b) = v.as_name() {
-                String::from_utf8_lossy(&b).trim().to_string()
-            } else {
-                continue;
-            };
-            if !s.is_empty() {
-                eprintln!("[metadata] {key} = {s}");
-                result.push((key.to_string(), s));
-            }
-        }
-    }
-    eprintln!("[metadata] collected {} keys from {input}", result.len());
-    result
-}
-
 /// 出力 PDF ファイルの /Info 辞書にメタデータを書き戻す
 ///
 /// Rust の `PdfDocument` API を使って直接 `/Info` 辞書を操作する。
@@ -346,159 +276,10 @@ pub fn copy_metadata_after_write(output: &str, metadata: &[(String, String)]) {
         .iter()
         .map(|(k, v)| (k.clone(), Some(v.clone())))
         .collect();
-    if crate::backend::try_lopdf("metadata") {
-        match write_info_lopdf(output, &updates) {
-            Ok(()) => {
-                eprintln!("[metadata] wrote {} keys to {output}", metadata.len());
-                return;
-            }
-            Err(e) => {
-                if crate::backend::abort_on_lopdf_failure("metadata", &e) {
-                    return;
-                }
-            }
-        }
+    match write_info_lopdf(output, &updates) {
+        Ok(()) => eprintln!("[metadata] wrote {} keys to {output}", metadata.len()),
+        Err(e) => eprintln!("[metadata] could not write {output}: {e}"),
     }
-    copy_metadata_after_write_mupdf(output, metadata);
-}
-
-/// 従来の MuPDF 実装（lopdf 実装が失敗したときのフォールバック）。
-fn copy_metadata_after_write_mupdf(output: &str, metadata: &[(String, String)]) {
-    // まず /Info が存在するか確認
-    let has_info = {
-        use mupdf::pdf::PdfDocument;
-        PdfDocument::open(output)
-            .ok()
-            .and_then(|doc| doc.trailer().ok())
-            .and_then(|trailer| trailer.get_dict("Info").ok())
-            .map(|opt| opt.is_some())
-            .unwrap_or(false)
-    };
-
-    let result = if has_info {
-        write_pdf_info(output, metadata)
-    } else {
-        write_pdf_info_new(output, metadata)
-    };
-
-    if let Err(e) = result {
-        eprintln!("[metadata] write_pdf_info failed for {output}: {e}");
-    }
-}
-
-/// PDF の /Info 辞書にメタデータを書き込んで保存する（Rust 実装）
-///
-/// incremental=true で差分追記するため、Windows でもファイルハンドル競合しない。
-fn write_pdf_info(path: &str, metadata: &[(String, String)]) -> std::result::Result<(), String> {
-    use mupdf::pdf::{PdfDocument, PdfObject, PdfWriteOptions};
-
-    let doc = PdfDocument::open(path).map_err(|e| format!("open failed: {e}"))?;
-
-    let trailer = doc.trailer().map_err(|e| format!("trailer failed: {e}"))?;
-
-    let info_obj = trailer
-        .get_dict("Info")
-        .map_err(|e| format!("get Info failed: {e}"))?;
-
-    let mut info = match info_obj {
-        Some(obj) => obj
-            .resolve()
-            .map_err(|e| format!("resolve Info failed: {e}"))?
-            .unwrap_or(obj),
-        None => {
-            eprintln!("[metadata] /Info dict not found in {path}, skipping");
-            return Ok(());
-        }
-    };
-
-    for (key, value) in metadata {
-        let val_obj =
-            PdfObject::new_string(value).map_err(|e| format!("new_string({key}) failed: {e}"))?;
-        info.dict_put(key.as_str(), val_obj)
-            .map_err(|e| format!("dict_put({key}) failed: {e}"))?;
-    }
-
-    // incremental=true: 差分追記なので既存ファイルを削除しない
-    // → Windows でも PdfDocument がハンドルを保持したまま保存できる
-    let mut opts = PdfWriteOptions::default();
-    opts.set_incremental(true)
-        .set_compress(true)
-        .set_garbage_level(0)
-        .set_clean(false);
-
-    doc.save_with_options(path, opts)
-        .map_err(|e| format!("save failed: {e}"))?;
-
-    eprintln!("[metadata] wrote {} keys to {path}", metadata.len());
-    Ok(())
-}
-
-/// /Info がない新規 PDF にメタデータを書き込む
-///
-/// 新規 /Info は incremental 保存で追加できないため通常保存を使う。
-/// Windows でのファイルハンドル競合を避けるため、一時ファイルに保存後リネームする。
-fn write_pdf_info_new(
-    path: &str,
-    metadata: &[(String, String)],
-) -> std::result::Result<(), String> {
-    use mupdf::pdf::{PdfDocument, PdfObject, PdfWriteOptions};
-
-    // 一時ファイルのパスを決定（同ディレクトリに作成）
-    let tmp_path = format!("{path}.kozou_tmp");
-
-    let mut doc = PdfDocument::open(path).map_err(|e| format!("open failed: {e}"))?;
-
-    let new_dict = doc
-        .new_dict()
-        .map_err(|e| format!("new_dict failed: {e}"))?;
-    let info_ref = doc
-        .add_object(&new_dict)
-        .map_err(|e| format!("add_object failed: {e}"))?;
-
-    {
-        let mut trailer = doc.trailer().map_err(|e| format!("trailer failed: {e}"))?;
-        trailer
-            .dict_put("Info", info_ref.clone())
-            .map_err(|e| format!("dict_put Info to trailer failed: {e}"))?;
-    }
-
-    let mut info = info_ref
-        .resolve()
-        .map_err(|e| format!("resolve failed: {e}"))?
-        .ok_or_else(|| "resolved Info is null".to_string())?;
-
-    for (key, value) in metadata {
-        let val_obj =
-            PdfObject::new_string(value).map_err(|e| format!("new_string({key}) failed: {e}"))?;
-        info.dict_put(key.as_str(), val_obj)
-            .map_err(|e| format!("dict_put({key}) failed: {e}"))?;
-    }
-
-    let mut opts = PdfWriteOptions::default();
-    opts.set_incremental(false)
-        .set_compress(true)
-        .set_garbage_level(0)
-        .set_clean(false);
-
-    // 一時ファイルに保存（path ではなく tmp_path）
-    doc.save_with_options(&tmp_path, opts)
-        .map_err(|e| format!("save to tmp failed: {e}"))?;
-
-    // doc を drop してファイルハンドルを解放してからリネーム
-    drop(doc);
-
-    // 一時ファイルを元のパスに移動（Windows でも上書き可能）
-    std::fs::rename(&tmp_path, path).map_err(|e| {
-        // rename が失敗した場合は一時ファイルを削除してエラーを返す
-        let _ = std::fs::remove_file(&tmp_path);
-        format!("rename tmp to {path} failed: {e}")
-    })?;
-
-    eprintln!(
-        "[metadata] wrote {} keys to {path} (new Info)",
-        metadata.len()
-    );
-    Ok(())
 }
 
 // ── 圧縮プリセット ────────────────────────────────────────────────────────────
@@ -2360,104 +2141,7 @@ pub fn set_metadata(path: &str, metadata: &[(String, String)]) -> std::result::R
         .iter()
         .map(|(k, v)| (k.clone(), (!v.trim().is_empty()).then(|| v.clone())))
         .collect();
-    if crate::backend::try_lopdf("metadata") {
-        match write_info_lopdf(path, &updates) {
-            Ok(()) => {
-                eprintln!(
-                    "[metadata] set_metadata wrote {} keys to {path}",
-                    metadata.len()
-                );
-                return Ok(());
-            }
-            Err(e) => {
-                if crate::backend::abort_on_lopdf_failure("metadata", &e) {
-                    return Err(e.to_string());
-                }
-            }
-        }
-    }
-    set_metadata_mupdf(path, metadata)
-}
-
-/// 従来の MuPDF 実装（lopdf 実装が失敗したときのフォールバック）。
-fn set_metadata_mupdf(
-    path: &str,
-    metadata: &[(String, String)],
-) -> std::result::Result<(), String> {
-    // 空でない項目だけ書き込む、空は削除扱い（削除は write_pdf_info_clear で対応）
-    let to_write: Vec<(String, String)> = metadata
-        .iter()
-        .filter(|(_, v)| !v.trim().is_empty())
-        .cloned()
-        .collect();
-
-    // /Info dict があるか確認して分岐
-    let has_info = {
-        use mupdf::pdf::PdfDocument;
-        match PdfDocument::open(path) {
-            Ok(doc) => doc
-                .trailer()
-                .ok()
-                .and_then(|t| t.get_dict("Info").ok().flatten())
-                .is_some(),
-            Err(_) => false,
-        }
-    };
-
-    if has_info {
-        // 既存 /Info を incremental 更新
-        write_pdf_info_with_delete(path, metadata)
-    } else {
-        // /Info なし → 新規作成（to_write のみ書く）
-        if to_write.is_empty() {
-            return Ok(());
-        }
-        write_pdf_info_new(path, &to_write)
-    }
-}
-
-/// /Info dict を incremental 更新。空文字列フィールドはキー削除。
-fn write_pdf_info_with_delete(
-    path: &str,
-    metadata: &[(String, String)],
-) -> std::result::Result<(), String> {
-    use mupdf::pdf::{PdfDocument, PdfObject, PdfWriteOptions};
-
-    let doc = PdfDocument::open(path).map_err(|e| format!("open failed: {e}"))?;
-    let trailer = doc.trailer().map_err(|e| format!("trailer failed: {e}"))?;
-    let info_obj = trailer
-        .get_dict("Info")
-        .map_err(|e| format!("get Info failed: {e}"))?;
-
-    let mut info = match info_obj {
-        Some(obj) => obj
-            .resolve()
-            .map_err(|e| format!("resolve Info failed: {e}"))?
-            .unwrap_or(obj),
-        None => return Ok(()),
-    };
-
-    for (key, value) in metadata {
-        if value.trim().is_empty() {
-            // 空文字列 → キーを削除
-            let _ = info.dict_delete(key.as_str());
-        } else {
-            let val_obj = PdfObject::new_string(value)
-                .map_err(|e| format!("new_string({key}) failed: {e}"))?;
-            info.dict_put(key.as_str(), val_obj)
-                .map_err(|e| format!("dict_put({key}) failed: {e}"))?;
-        }
-    }
-
-    let mut opts = PdfWriteOptions::default();
-    opts.set_incremental(true)
-        .set_compress(true)
-        .set_garbage_level(0)
-        .set_clean(false);
-
-    doc.save_with_options(path, opts)
-        .map_err(|e| format!("save failed: {e}"))?;
-
+    write_info_lopdf(path, &updates).map_err(|e| e.to_string())?;
     eprintln!(
         "[metadata] set_metadata wrote {} keys to {path}",
         metadata.len()

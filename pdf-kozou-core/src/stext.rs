@@ -1859,8 +1859,6 @@ pub struct ComposeImpositionPdfResponse {
 pub fn compose_imposition_pdf(
     req: &ComposeImpositionPdfRequest,
 ) -> Result<ComposeImpositionPdfResponse> {
-    use crate::ffi::{FfiResult, kozou_compose_imposition_pdf, kozou_new_context};
-    use std::ffi::CString;
 
     let per = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * per) as usize;
@@ -1881,75 +1879,7 @@ pub fn compose_imposition_pdf(
         let _ = std::fs::create_dir_all(parent);
     }
 
-    // まず lopdf で面付けし、読めない入力(破損・暗号化等)だけ従来の MuPDF 実装へ
-    // フォールバックする（移行期間中の安全策）。メタデータは lopdf 経路では保存前に
-    // 設定済み。
-    if crate::backend::try_lopdf("compose") {
-        match crate::imposition::compose_with_lopdf(req) {
-            Ok(()) => {
-                let ob = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
-                return Ok(ComposeImpositionPdfResponse {
-                    ok: true,
-                    output_bytes: ob,
-                });
-            }
-            Err(e @ CoreError::InvalidArg(_)) => return Err(e),
-            Err(e) => {
-                if crate::backend::abort_on_lopdf_failure("compose", &e) {
-                    return Err(e);
-                }
-            }
-        }
-    }
-
-    // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
-    // 一時コピーを渡す (直すものが無ければ元のまま)。
-    let mu_input = crate::font_gidfix_lopdf::mupdf_input(req.input.as_str());
-    let c_input = CString::new(mu_input.path())
-        .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-    let c_output = CString::new(req.output.as_str())
-        .map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
-
-    unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-        }
-        let mut res = FfiResult::default();
-        kozou_compose_imposition_pdf(
-            ctx,
-            c_input.as_ptr(),
-            c_output.as_ptr(),
-            req.layout_w.unwrap_or(0.0),
-            req.layout_h.unwrap_or(0.0),
-            req.layout_em.unwrap_or(0.0),
-            req.target_w,
-            req.target_h,
-            req.cols,
-            req.rows,
-            req.sheet_pages.as_ptr(),
-            req.n_sheets,
-            req.gutter.unwrap_or(0.0),
-            req.margin.unwrap_or(0.0),
-            if req.auto_orient.unwrap_or(false) {
-                1
-            } else {
-                0
-            },
-            &mut res,
-        );
-        mupdf_sys::fz_drop_context(ctx);
-        if res.ok == 0 {
-            return Err(CoreError::MuPdf(format!("{res}")));
-        }
-    }
-
-    // 入力PDFのメタデータ(/Info)を出力に継承する
-    let metadata = crate::compress::collect_metadata(&req.input);
-    if !metadata.is_empty() {
-        crate::compress::copy_metadata_after_write(&req.output, &metadata);
-    }
-
+    crate::imposition::compose_with_lopdf(req)?;
     let ob = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
     Ok(ComposeImpositionPdfResponse {
         ok: true,

@@ -15,8 +15,6 @@
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 
-const MAX_PAGES: usize = 65536;
-
 #[derive(Serialize, Deserialize)]
 pub struct PageBounds {
     pub w: f32,
@@ -75,9 +73,6 @@ pub fn info_with_fonts(path: &str) -> Result<InfoResponse> {
 
 fn info_impl(path: &str, include_fonts: bool) -> Result<InfoResponse> {
     use crate::convert::is_pdf;
-    use crate::ffi::{FfiResult, kozou_get_doc_info, kozou_new_context};
-    use std::ffi::CString;
-    use std::os::raw::c_int;
 
     let file_size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
 
@@ -125,104 +120,8 @@ fn info_impl(path: &str, include_fonts: bool) -> Result<InfoResponse> {
         });
     }
 
-    // PDF はまず lopdf で読み、読めない入力(破損・パスワード付き暗号化等)だけ
-    // 従来の MuPDF 実装へフォールバックする（移行期間中の安全策）。
-    if crate::backend::try_lopdf("info") {
-        match info_pdf_lopdf(path, include_fonts, file_size) {
-            Ok(res) => return Ok(res),
-            Err(e) => {
-                if crate::backend::abort_on_lopdf_failure("info", &e) {
-                    return Err(CoreError::Internal(format!("info (lopdf): {e}")));
-                }
-            }
-        }
-    }
-
-    let c_path = CString::new(path).map_err(|_| CoreError::InvalidArg("invalid path".into()))?;
-
-    // C FFI でページ数・サイズを取得
-    // Rust バインディング (mupdf::Document::open) は使わない
-    let mut page_rects = vec![0.0f32; MAX_PAGES * 4];
-    let mut page_count: c_int = 0;
-    let mut ffi_result = FfiResult::default();
-
-    unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-        }
-        kozou_get_doc_info(
-            ctx,
-            c_path.as_ptr(),
-            0.0,
-            0.0,
-            0.0, // デフォルトレイアウト (450x600 em=12)
-            page_rects.as_mut_ptr(),
-            &mut page_count,
-            MAX_PAGES as c_int,
-            &mut ffi_result,
-        );
-        mupdf_sys::fz_drop_context(ctx);
-    }
-
-    if ffi_result.ok == 0 {
-        return Err(CoreError::MuPdf(format!("{ffi_result}")));
-    }
-
-    let n = page_count as usize;
-
-    // PDF の場合のみ Rotate 値を PdfDocument から取得
-    // PdfDocument::open は pdf_open_document を使いフォントスキャンしない
-    let pdf_opt = mupdf::pdf::PdfDocument::open(path).ok();
-
-    let mut pages = Vec::with_capacity(n);
-    for i in 0..n {
-        let x0 = page_rects[i * 4];
-        let y0 = page_rects[i * 4 + 1];
-        let x1 = page_rects[i * 4 + 2];
-        let y1 = page_rects[i * 4 + 3];
-        let w = (x1 - x0).abs();
-        let h = (y1 - y0).abs();
-
-        let rotate = pdf_opt
-            .as_ref()
-            .and_then(|pdf| pdf.find_page(i as i32).ok())
-            .and_then(|pg| {
-                pg.get_dict("Rotate")
-                    .ok()?
-                    .and_then(|o| o.resolve().ok()?.and_then(|r| r.as_int().ok()))
-            })
-            .map(|r: i32| r.rem_euclid(360))
-            .unwrap_or(0);
-
-        // Rotate=90/270 の場合、kozou_get_doc_info の bounds はすでに回転済みなので
-        // rotate 値だけ記録する（w/h はそのまま）
-        pages.push(PageBounds { w, h, rotate });
-    }
-
-    let file_size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-
-    // メタデータ（collect_metadata は PdfDocument 経由）
-    let meta_pairs = crate::compress::collect_metadata(path);
-    let metadata = pdf_metadata_from_pairs(meta_pairs);
-
-    let fonts = if include_fonts {
-        pdf_opt
-            .as_ref()
-            .map(|pdf| collect_fonts(pdf, page_count))
-            .transpose()?
-    } else {
-        None
-    };
-
-    Ok(InfoResponse {
-        ok: true,
-        page_count,
-        file_size,
-        pages,
-        metadata,
-        fonts,
-    })
+    info_pdf_lopdf(path, include_fonts, file_size)
+        .map_err(|e| CoreError::Internal(format!("info: {e}")))
 }
 
 fn pdf_metadata_from_pairs(pairs: Vec<(String, String)>) -> PdfMetadata {
@@ -587,33 +486,6 @@ fn lp_add_font(
 }
 
 // ── フォント情報収集（--fonts オプション時のみ）────────────────────────────
-
-fn collect_fonts(pdf: &mupdf::pdf::PdfDocument, page_count: i32) -> Result<Vec<FontInfo>> {
-    use std::collections::HashMap;
-    let mut font_map: HashMap<i32, FontInfo> = HashMap::new();
-    for page_no in 0..page_count {
-        let page_obj = match pdf.find_page(page_no) {
-            Ok(p) => p,
-            Err(_) => continue,
-        };
-        let resources_raw = page_obj
-            .get_dict_inheritable("Resources")
-            .or_else(|_| page_obj.get_dict("Resources"));
-        let resources_raw = match resources_raw {
-            Ok(Some(r)) => r,
-            _ => continue,
-        };
-        let resources = resources_raw
-            .resolve()
-            .ok()
-            .flatten()
-            .unwrap_or(resources_raw);
-        collect_fonts_from_resources(&resources, page_no + 1, &mut font_map);
-    }
-    let mut fonts: Vec<FontInfo> = font_map.into_values().collect();
-    fonts.sort_by_key(|f| f.object_id);
-    Ok(fonts)
-}
 
 fn collect_fonts_from_resources(
     resources: &mupdf::pdf::PdfObject,

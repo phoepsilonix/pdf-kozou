@@ -75,18 +75,7 @@ pub fn merge(req: &MergeRequest) -> Result<MergeResponse> {
     if req.inputs.is_empty() {
         return Err(CoreError::InvalidArg("inputs is empty".into()));
     }
-    if crate::backend::try_lopdf("merge") {
-        match merge_with_lopdf(req) {
-            Ok(res) => return Ok(res),
-            Err(e @ CoreError::InvalidArg(_)) => return Err(e),
-            Err(e) => {
-                if crate::backend::abort_on_lopdf_failure("merge", &e) {
-                    return Err(e);
-                }
-            }
-        }
-    }
-    merge_with_mupdf(req)
+    merge_with_lopdf(req)
 }
 
 /// ページツリーの親をたどって継承属性 (Resources / MediaBox / CropBox / Rotate) を探す。
@@ -239,85 +228,6 @@ fn merge_with_lopdf(req: &MergeRequest) -> Result<MergeResponse> {
     dst.compress();
     dst.save(&req.output)
         .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
-
-    let output_bytes = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
-    Ok(MergeResponse {
-        ok: true,
-        page_count: total_pages,
-        output_bytes,
-    })
-}
-
-/// 従来の MuPDF 実装（lopdf 実装が失敗したときのフォールバック）。
-fn merge_with_mupdf(req: &MergeRequest) -> Result<MergeResponse> {
-    use mupdf::pdf::PdfDocument;
-
-    if req.inputs.is_empty() {
-        return Err(CoreError::InvalidArg("inputs is empty".into()));
-    }
-
-    // 最初の入力ファイルのメタデータを出力に引き継ぐ（主ファイル優先）
-    let metadata = crate::compress::collect_metadata(&req.inputs[0]);
-
-    let mut dst = PdfDocument::new();
-
-    // 全入力を開き、取り込むページを (入力の位置, ページの位置) の列にする
-    let mut srcs = Vec::with_capacity(req.inputs.len());
-    for input_path in &req.inputs {
-        let src = PdfDocument::open(input_path)
-            .map_err(|e| CoreError::MuPdf(format!("{}: {}", input_path, e)))?;
-        srcs.push(src);
-    }
-    let mut counts = Vec::with_capacity(srcs.len());
-    for src in &srcs {
-        let n = src
-            .page_count()
-            .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-        counts.push(n.max(0) as usize);
-    }
-    let order: Vec<(usize, usize)> = match &req.pages {
-        None => counts
-            .iter()
-            .enumerate()
-            .flat_map(|(i, &n)| (0..n).map(move |p| (i, p)))
-            .collect(),
-        Some(refs) => resolve_pages(refs, &counts)?,
-    };
-    let total_pages = order.len() as i32;
-
-    // 同じ入力が続く範囲ごとに GraftMap でリソースを dst にコピーしながらページを移植する
-    let mut k = 0;
-    while k < order.len() {
-        let input = order[k].0;
-        let mut graft = dst
-            .new_graft_map()
-            .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-        while k < order.len() && order[k].0 == input {
-            let src_page = srcs[input]
-                .find_page(order[k].1 as i32)
-                .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-            // ページオブジェクトを graft して dst に追加
-            let dst_page = graft
-                .graft_object(&src_page)
-                .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-            // mupdf 0.6: -1 は無効。現在のページ数 = 末尾に追加
-            let at = dst
-                .page_count()
-                .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-            dst.insert_page(at, &dst_page)
-                .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-            k += 1;
-        }
-    }
-
-    let mut opts = mupdf::pdf::PdfWriteOptions::default();
-    // gc=1: 未参照オブジェクト除去のみ。サイズ削減は連携圧縮機能で。
-    opts.set_compress(true).set_garbage_level(1);
-    dst.save_with_options(&req.output, opts)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    // 最初の入力ファイルのメタデータを出力に引き継ぐ
-    crate::compress::copy_metadata_after_write(&req.output, &metadata);
 
     let output_bytes = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
     Ok(MergeResponse {

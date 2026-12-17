@@ -52,18 +52,7 @@ fn validate_angle(deg: i32) -> Result<i32> {
 /// まず lopdf 実装を試し、読み込み不能など lopdf が扱えない入力のときだけ
 /// 従来の MuPDF 実装へフォールバックする（移行期間中の安全策）。
 pub fn rotate(req: &RotateRequest) -> Result<RotateResponse> {
-    if crate::backend::try_lopdf("rotate") {
-        match rotate_with_lopdf(req) {
-            Ok(res) => return Ok(res),
-            Err(e @ CoreError::InvalidArg(_)) => return Err(e),
-            Err(e) => {
-                if crate::backend::abort_on_lopdf_failure("rotate", &e) {
-                    return Err(e);
-                }
-            }
-        }
-    }
-    rotate_with_mupdf(req)
+    rotate_with_lopdf(req)
 }
 
 /// ページ(0始まり) -> 加える角度 の対応表を作る。
@@ -152,73 +141,5 @@ fn rotate_with_lopdf(req: &RotateRequest) -> Result<RotateResponse> {
         // 変更なし: そのままコピー（空の更新セクションを足さない）
         std::fs::copy(&req.input, &req.output)?;
     }
-    Ok(RotateResponse { ok: true })
-}
-
-/// 従来の MuPDF 実装（lopdf 実装が失敗したときのフォールバック）。
-fn rotate_with_mupdf(req: &RotateRequest) -> Result<RotateResponse> {
-    use mupdf::pdf::{PdfDocument, PdfWriteOptions};
-    use std::collections::HashMap;
-
-    let doc = PdfDocument::open(&req.input).map_err(|e| CoreError::MuPdf(e.to_string()))?;
-    let page_count = doc
-        .page_count()
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    let mut angle_map: HashMap<i32, i32> = HashMap::new();
-
-    if let Some(deg) = req.angle {
-        let deg = validate_angle(deg)?;
-        let targets: Vec<i32> = match &req.pages {
-            None => (0..page_count).collect(),
-            Some(pages) => pages.iter().map(|&p| p - 1).collect(),
-        };
-        for idx in targets {
-            angle_map.insert(idx, deg);
-        }
-    }
-    if let Some(rotations) = &req.rotations {
-        for pr in rotations {
-            let deg = validate_angle(pr.angle)?;
-            angle_map.insert(pr.page - 1, deg);
-        }
-    }
-
-    for (idx, add_deg) in &angle_map {
-        let idx = *idx;
-        if idx < 0 || idx >= page_count {
-            continue;
-        }
-        let mut page_obj = doc
-            .find_page(idx)
-            .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-
-        let current = page_obj
-            .get_dict("Rotate")
-            .ok()
-            .flatten()
-            .and_then(|obj| obj.resolve().ok().flatten())
-            .and_then(|obj| obj.as_int().ok())
-            .unwrap_or(0);
-
-        let new_angle = (current + add_deg).rem_euclid(360);
-        let angle_obj = doc
-            .new_object_from_str(&new_angle.to_string())
-            .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-        page_obj
-            .dict_put("Rotate", angle_obj)
-            .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-    }
-
-    // インクリメンタル保存: Rotate 変更のみ追記、/Info 保持
-    let mut opts = PdfWriteOptions::default();
-    opts.set_incremental(true)
-        .set_garbage_level(0) // gc 不要（構造変更なし）
-        .set_compress(true)
-        .set_clean(false);
-
-    doc.save_with_options(&req.output, opts)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
     Ok(RotateResponse { ok: true })
 }

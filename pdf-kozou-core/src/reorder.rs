@@ -40,18 +40,7 @@ pub struct ReorderResponse {
 /// まず lopdf 実装を試し、読み込み不能・暗号化など lopdf が扱えない入力のときだけ
 /// 従来の MuPDF 実装へフォールバックする（rotate / split / merge と同じ方針）。
 pub fn reorder(req: &ReorderRequest) -> Result<ReorderResponse> {
-    if crate::backend::try_lopdf("reorder") {
-        match reorder_with_lopdf(req) {
-            Ok(res) => return Ok(res),
-            Err(e @ CoreError::InvalidArg(_)) => return Err(e),
-            Err(e) => {
-                if crate::backend::abort_on_lopdf_failure("reorder", &e) {
-                    return Err(e);
-                }
-            }
-        }
-    }
-    reorder_with_mupdf(req)
+    reorder_with_lopdf(req)
 }
 
 /// `order` (1始まり) を検証して 0始まりの位置の列にする。
@@ -158,56 +147,6 @@ fn reorder_with_lopdf(req: &ReorderRequest) -> Result<ReorderResponse> {
         doc.save(&req.output)
             .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
     }
-
-    let output_bytes = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
-    Ok(ReorderResponse {
-        ok: true,
-        page_count,
-        output_bytes,
-    })
-}
-
-/// 従来の MuPDF 実装（lopdf 実装が失敗したときのフォールバック）。
-/// GraftMap で新しい文書へ、指定の順にページを移植する（しおり等は引き継がない）。
-fn reorder_with_mupdf(req: &ReorderRequest) -> Result<ReorderResponse> {
-    use mupdf::pdf::PdfDocument;
-
-    let src = PdfDocument::open(&req.input).map_err(|e| CoreError::MuPdf(e.to_string()))?;
-    let page_count = src
-        .page_count()
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-    let indices = validate_order(&req.order, page_count)?;
-
-    // 入力ファイルのメタデータを出力に引き継ぐ
-    let metadata = crate::compress::collect_metadata(&req.input);
-
-    let mut dst = PdfDocument::new();
-    let mut graft = dst
-        .new_graft_map()
-        .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-
-    for &i in &indices {
-        let src_page = src
-            .find_page(i)
-            .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-        let dst_page = graft
-            .graft_object(&src_page)
-            .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-        // mupdf 0.6: -1 は無効。現在のページ数 = 末尾に追加
-        let at = dst
-            .page_count()
-            .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-        dst.insert_page(at, &dst_page)
-            .map_err(|e: mupdf::Error| CoreError::MuPdf(e.to_string()))?;
-    }
-
-    let mut opts = mupdf::pdf::PdfWriteOptions::default();
-    // gc=1: 未参照オブジェクト除去のみ。サイズ削減は連携圧縮機能で。
-    opts.set_compress(true).set_garbage_level(1);
-    dst.save_with_options(&req.output, opts)
-        .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-    crate::compress::copy_metadata_after_write(&req.output, &metadata);
 
     let output_bytes = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
     Ok(ReorderResponse {
