@@ -263,42 +263,63 @@ fn is_cjk(c: char) -> bool {
 /// 検索対象の 1 文字と、その元の位置 (行, 行内の番号)。補った空白は位置なし
 type Hay = Vec<(char, Option<(usize, usize)>)>;
 
+/// 全角の英数字・記号は半角にそろえる
+fn fold_width(c: char) -> char {
+    match c {
+        '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        _ => c,
+    }
+}
+
 fn push_hay(hay: &mut Hay, c: char, at: Option<(usize, usize)>) {
     if c.is_whitespace() {
         if hay.last().is_some_and(|(p, _)| *p != ' ') {
             hay.push((' ', at));
         }
     } else {
-        hay.extend(c.to_lowercase().map(|l| (l, at)));
+        hay.extend(fold_width(c).to_lowercase().map(|l| (l, at)));
     }
 }
 
-/// 大文字・小文字を区別せず、行の折り返しをまたいで探す。戻り値は一致ごとの (行, 行内の番号)
+/// 日本語などの文字に挟まれた空白は、行の折り返しや字間のためのものなので取り除く。
+/// 末尾の空白も取り除く。
+fn drop_cjk_spaces(hay: Hay) -> Hay {
+    let mut out = Hay::with_capacity(hay.len());
+    for (i, &(c, at)) in hay.iter().enumerate() {
+        if c == ' ' {
+            let next = hay.get(i + 1).map(|&(n, _)| n);
+            let prev = out.last().map(|&(p, _)| p);
+            match (prev, next) {
+                (Some(p), Some(n)) if !(is_cjk(p) && is_cjk(n)) => {}
+                _ => continue,
+            }
+        }
+        out.push((c, at));
+    }
+    out
+}
+
+/// 大文字・小文字と全角・半角を区別せず、行の折り返しをまたいで探す。
+/// 戻り値は一致ごとの (行, 行内の番号)
 fn find_matches(lines: &[Vec<String>], needle: &str) -> Vec<Vec<(usize, usize)>> {
-    let needle: Vec<char> = needle
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .flat_map(char::to_lowercase)
-        .collect();
+    let mut pattern = Hay::new();
+    for c in needle.chars() {
+        push_hay(&mut pattern, c, None);
+    }
+    let needle: Vec<char> = drop_cjk_spaces(pattern).iter().map(|&(c, _)| c).collect();
     if needle.is_empty() {
         return Vec::new();
     }
     let mut hay = Hay::new();
     for (li, line) in lines.iter().enumerate() {
-        let first = line.first().and_then(|s| s.chars().next());
-        if let (Some((last, _)), Some(first)) = (hay.last(), first)
-            && !(is_cjk(*last) && is_cjk(first))
-        {
-            push_hay(&mut hay, ' ', None);
-        }
+        push_hay(&mut hay, ' ', None);
         for (ci, s) in line.iter().enumerate() {
             for c in s.chars() {
                 push_hay(&mut hay, c, Some((li, ci)));
             }
         }
     }
+    let hay = drop_cjk_spaces(hay);
     let mut found = Vec::new();
     let mut i = 0;
     while i + needle.len() <= hay.len() {
@@ -534,5 +555,11 @@ mod tests {
     fn search_joins_cjk_lines_without_space() {
         let found = find_matches(&lines(&["日本", "語"]), "本語");
         assert_eq!(found, vec![vec![(0, 1), (1, 0)]]);
+    }
+
+    #[test]
+    fn search_ignores_spaces_between_cjk_and_width() {
+        let found = find_matches(&lines(&["東 京 ＡＢＣ"]), "東京 abc");
+        assert_eq!(found, vec![vec![(0, 0), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6)]]);
     }
 }
