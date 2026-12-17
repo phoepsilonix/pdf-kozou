@@ -9,7 +9,6 @@
 //   off    : 太らせない (両方 0)
 //   custom : パス・文字それぞれの最小線幅を数値で指定 (0 なら太らせない)
 //
-// 描画エンジン (lib/renderEngine.ts) が hayro / auto のときだけ意味を持つ。
 
 import { useSyncExternalStore } from "react";
 import { getHayroStrokeInfo, setHayroStrokeCore } from "./tauri";

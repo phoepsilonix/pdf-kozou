@@ -28,7 +28,6 @@ import { useHayroStroke } from "../lib/hayroStroke";
 import { useI18n } from "../lib/i18n";
 import { describeOriginalUri } from "../lib/originalUri";
 import { pageFitFor } from "../lib/pageSize";
-import { useRenderEngine } from "../lib/renderEngine";
 import {
   getOriginalUri,
   getPageLinks,
@@ -1401,15 +1400,13 @@ export function ViewerPage({ filePath, pdfInfo, fileList = [] }: Props) {
     lastInfoKey.current = "";
   }, [convertLayoutW, convertLayoutH, convertLayoutEm, fitKey, imgCache]);
 
-  // 描画エンジン切替時は、旧エンジンで描画済みの画像を破棄して再描画させる
-  // hayro の太らせ補正 (オン/オフ/数値) の変更時も同様
-  const { engine: baseEngine } = useRenderEngine();
+  // hayro の太らせ補正 (オン/オフ/数値) などの変更時は、描画済みの画像を破棄して再描画させる
   const { mode: strokeMode, customPath, customText } = useHayroStroke();
   // JPEG の色差サブサンプリングは表示画像の画素に効く (トレリスは表示用には使わないので含めない)
   const { subsampling: jpegSubsampling } = useHayroJpeg();
   // GID 補正のオン・オフも表示画像 (◀ など) に効く
   const { mode: gidFixMode } = useGidFix();
-  const renderEngine = `${baseEngine}:${strokeMode}:${strokeMode === "custom" ? `${customPath},${customText}` : ""}:${jpegSubsampling}:${gidFixMode}`;
+  const renderEngine = `${strokeMode}:${strokeMode === "custom" ? `${customPath},${customText}` : ""}:${jpegSubsampling}:${gidFixMode}`;
   const lastRenderEngine = useRef(renderEngine);
   useEffect(() => {
     if (renderEngine === lastRenderEngine.current) return;

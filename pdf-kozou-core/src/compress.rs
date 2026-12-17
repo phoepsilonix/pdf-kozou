@@ -1503,121 +1503,19 @@ pub fn rasterize_with_quality(
     pages: Option<&[i32]>,
     supersample_max: i32,
 ) -> Result<CompressResponse> {
-    use crate::ffi::{FfiResult, kozou_new_context, kozou_rasterize as ffi_rasterize};
-    use std::ffi::CString;
-    use std::os::raw::c_int;
 
     let metadata = collect_metadata(input);
 
-    let c_output =
-        CString::new(output).map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
-
-    // 一時ファイルを pdf-kozou 専用 temp ディレクトリに置く
-    let tmp_dir = {
-        let base = std::env::temp_dir().join("pdf-kozou");
-        let _ = std::fs::create_dir_all(&base);
-        base
-    };
-    let c_tmp_dir = CString::new(tmp_dir.to_string_lossy().as_ref())
-        .map_err(|_| CoreError::InvalidArg("invalid tmp_dir path".into()))?;
-
-    // 1ベース → 0ベースに変換
-    let page_indices_0based: Vec<c_int> = pages
-        .map(|ps| ps.iter().map(|&p| (p - 1) as c_int).collect())
-        .unwrap_or_default();
-    let (indices_ptr, indices_len) = if page_indices_0based.is_empty() {
-        (std::ptr::null(), 0)
-    } else {
-        (
-            page_indices_0based.as_ptr(),
-            page_indices_0based.len() as c_int,
-        )
-    };
-
-    // hayro (描画) + lopdf (PDF 組み立て) での画像化。"auto" は失敗時に MuPDF 実装へフォールバック。
-    #[allow(unused_mut)]
-    let mut done = false;
-    {
-        let engine = crate::render::Engine::resolve_default();
-        if engine != crate::render::Engine::MuPdf {
-            #[cfg(feature = "hayro")]
-            {
-                let t0 = std::time::Instant::now();
-                match crate::render_hayro::rasterize_pdf(
-                    input,
-                    output,
-                    dpi,
-                    use_png,
-                    quality.clamp(1, 100) as u8,
-                    pages,
-                    supersample_max,
-                ) {
-                    Ok(()) => {
-                        eprintln!(
-                            "[render] engine=hayro (requested={}) rasterize {:?}",
-                            engine.name(),
-                            t0.elapsed()
-                        );
-                        done = true;
-                    }
-                    Err(e) if engine == crate::render::Engine::Hayro => {
-                        eprintln!("[render] engine=hayro rasterize failed (no fallback): {e}");
-                        return Err(CoreError::Internal(format!("hayro rasterize: {e}")));
-                    }
-                    Err(e) => crate::engine_notice::report_fallback(
-                        "rasterize",
-                        Some(input),
-                        None,
-                        &e.to_string(),
-                    ),
-                }
-            }
-            #[cfg(not(feature = "hayro"))]
-            eprintln!(
-                "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-                engine.name()
-            );
-        }
-    }
-
-    // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
-    // 一時コピーを渡す (直すものが無ければ元のまま。hayro で済んだときは何もしない)。
-    let mu_input = crate::font_gidfix_lopdf::mupdf_input_if(!done, input);
-    let c_input = CString::new(mu_input.path())
-        .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-    if !done {
-        unsafe {
-            let ctx = kozou_new_context();
-            if ctx.is_null() {
-                return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-            }
-            let mut res = FfiResult::default();
-            ffi_rasterize(
-                ctx,
-                c_input.as_ptr(),
-                c_output.as_ptr(),
-                dpi,
-                quality,
-                if use_png { 1 } else { 0 },
-                c_tmp_dir.as_ptr(),
-                indices_ptr,
-                indices_len,
-                supersample_max as c_int,
-                &mut res,
-            );
-            mupdf_sys::fz_drop_context(ctx);
-            if res.ok == 0 {
-                return Err(CoreError::MuPdf(format!("{res}")));
-            }
-        }
-    }
-
-    // MuPDF が埋め込んだ JPEG を、jpegtran 方式で可逆最適化する (hayro 経路は生成時に済み)
-    if !done {
-        crate::render::optimize_output_pdf_jpegs(output);
-    }
-
-    // DocumentWriter は /Info を引き継がないため書き戻す
+    crate::render_hayro::rasterize_pdf(
+        input,
+        output,
+        dpi,
+        use_png,
+        quality.clamp(1, 100) as u8,
+        pages,
+        supersample_max,
+    )
+    .map_err(|e| CoreError::Internal(format!("hayro rasterize: {e}")))?;
     copy_metadata_after_write(output, &metadata);
 
     let ib = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
@@ -1671,119 +1569,19 @@ pub fn rasterize_no_text_with_quality(
     use_png: bool,
     pages: Option<&[i32]>,
 ) -> Result<CompressResponse> {
-    use crate::ffi::{FfiResult, kozou_new_context, kozou_rasterize_no_text as ffi_rasterize};
-    use std::ffi::CString;
-    use std::os::raw::c_int;
 
     let metadata = collect_metadata(input);
 
-    let c_output =
-        CString::new(output).map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
-
-    let tmp_dir = {
-        let base = std::env::temp_dir().join("pdf-kozou");
-        let _ = std::fs::create_dir_all(&base);
-        base
-    };
-    let c_tmp_dir = CString::new(tmp_dir.to_string_lossy().as_ref())
-        .map_err(|_| CoreError::InvalidArg("invalid tmp_dir path".into()))?;
-
-    let page_indices_0based: Vec<c_int> = pages
-        .map(|ps| ps.iter().map(|&p| (p - 1) as c_int).collect())
-        .unwrap_or_default();
-    let (indices_ptr, indices_len) = if page_indices_0based.is_empty() {
-        (std::ptr::null(), 0)
-    } else {
-        (
-            page_indices_0based.as_ptr(),
-            page_indices_0based.len() as c_int,
-        )
-    };
-
-    // hayro (描画) + lopdf (テキスト除去・PDF 組み立て) での生成。
-    // "auto" は失敗時に MuPDF 実装へフォールバックする。
-    #[allow(unused_mut)]
-    let mut done = false;
-    {
-        let engine = crate::render::Engine::resolve_default();
-        if engine != crate::render::Engine::MuPdf {
-            #[cfg(feature = "hayro")]
-            {
-                let t0 = std::time::Instant::now();
-                match crate::render_hayro::rasterize_pdf_no_text(
-                    input,
-                    output,
-                    dpi,
-                    use_png,
-                    quality.clamp(1, 100) as u8,
-                    pages,
-                    1,
-                ) {
-                    Ok(()) => {
-                        eprintln!(
-                            "[render] engine=hayro (requested={}) rasterize_no_text {:?}",
-                            engine.name(),
-                            t0.elapsed()
-                        );
-                        done = true;
-                    }
-                    Err(e) if engine == crate::render::Engine::Hayro => {
-                        eprintln!(
-                            "[render] engine=hayro rasterize_no_text failed (no fallback): {e}"
-                        );
-                        return Err(CoreError::Internal(format!("hayro rasterize_no_text: {e}")));
-                    }
-                    Err(e) => crate::engine_notice::report_fallback(
-                        "rasterize_no_text",
-                        Some(input),
-                        None,
-                        &e.to_string(),
-                    ),
-                }
-            }
-            #[cfg(not(feature = "hayro"))]
-            eprintln!(
-                "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-                engine.name()
-            );
-        }
-    }
-
-    // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
-    // 一時コピーを渡す (直すものが無ければ元のまま。hayro で済んだときは何もしない)。
-    let mu_input = crate::font_gidfix_lopdf::mupdf_input_if(!done, input);
-    let c_input = CString::new(mu_input.path())
-        .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-    if !done {
-        unsafe {
-            let ctx = kozou_new_context();
-            if ctx.is_null() {
-                return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-            }
-            let mut res = FfiResult::default();
-            ffi_rasterize(
-                ctx,
-                c_input.as_ptr(),
-                c_output.as_ptr(),
-                dpi,
-                quality,
-                if use_png { 1 } else { 0 },
-                c_tmp_dir.as_ptr(),
-                indices_ptr,
-                indices_len,
-                &mut res,
-            );
-            mupdf_sys::fz_drop_context(ctx);
-            if res.ok == 0 {
-                return Err(CoreError::MuPdf(format!("{res}")));
-            }
-        }
-    }
-
-    // 背景ラスタ (JPEG) を jpegtran 方式で可逆最適化する (hayro 経路は生成時に済み)
-    if !done {
-        crate::render::optimize_output_pdf_jpegs(output);
-    }
+    crate::render_hayro::rasterize_pdf_no_text(
+        input,
+        output,
+        dpi,
+        use_png,
+        quality.clamp(1, 100) as u8,
+        pages,
+        1,
+    )
+    .map_err(|e| CoreError::Internal(format!("hayro rasterize_no_text: {e}")))?;
     copy_metadata_after_write(output, &metadata);
 
     let ib = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
@@ -1828,7 +1626,6 @@ const FULLY_HIDDEN_RATIO: f32 = 0.999;
 /// 完全に隠れたテキスト (覆われ率 FULLY_HIDDEN_RATIO 以上) は前処理で除去済みの入力を渡す想定なので、
 /// 低い閾値 (0.002) でも "buried" と判定されるものが残っていれば、部分的な重なりがある。
 /// 戻り値: Some(該当ページ。無ければ空)、判定できなければ None。
-#[cfg(feature = "hayro")]
 fn partially_covered_pages(path: &str, pages: Option<&[i32]>) -> Option<Vec<i32>> {
     use crate::stext::{DetectBuriedRequest, detect_buried_text_mupdf};
     // まず lopdf で調べる (MuPDF を使わない)。解析できないページは、隠れた文字があるかもしれない
@@ -2080,7 +1877,6 @@ fn strip_buried_text_mupdf(
 ///
 /// 部分的に隠れたテキストは、元のページ単位で調べ、そのページを含むシートだけ隠し直しを試す。
 /// 描けない・変換できない入力は Err (呼び出し側が MuPDF 実装へフォールバックする)。
-#[cfg(feature = "hayro")]
 pub(crate) fn compose_imposition_keep_text_hayro(
     req: &crate::stext::ComposeImpositionPdfKeepTextRequest,
 ) -> std::result::Result<(), String> {
@@ -2157,16 +1953,6 @@ pub(crate) fn compose_imposition_keep_text_hayro(
     result
 }
 
-/// 前処理の除去しきい値。hayro 版は完全に隠れた文字だけ、MuPDF 版は既定 (None = 0.8)。
-fn keep_text_strip_ratio(hayro_first: bool) -> Option<f32> {
-    #[cfg(feature = "hayro")]
-    if hayro_first {
-        return Some(FULLY_HIDDEN_RATIO);
-    }
-    let _ = hayro_first;
-    None
-}
-
 /// supersample_max: kozou_rasterize_with_quality と同じ意味(1以下=無効・既定)。
 /// 背景画像(非テキスト要素)のレンダリングと、/Rotate!=0 ページの全面
 /// ラスタライズ・フォールバックの両方に適用される。
@@ -2179,11 +1965,6 @@ pub fn compose_image_pdf_keep_text_with_quality(
     pages: Option<&[i32]>,
     supersample_max: i32,
 ) -> Result<CompressResponse> {
-    use crate::ffi::{
-        FfiResult, kozou_compose_image_pdf_keep_text as ffi_compose, kozou_new_context,
-    };
-    use std::ffi::CString;
-    use std::os::raw::c_int;
 
     let metadata = collect_metadata(input);
 
@@ -2193,215 +1974,51 @@ pub fn compose_image_pdf_keep_text_with_quality(
         base
     };
 
-    // オブジェクト裏に完全に隠れているテキストが前面レイヤーに誤って
-    // 現れる問題への対処 (詳細は strip_fully_buried_text_for_keep_text の
-    // コメント参照)。前処理済みの一時ファイルがあればそちらを compose の
-    // 実際の入力として使う。前処理は失敗しても None を返すだけなので、
-    // 対象なし/検出失敗時は常に元の input にフォールバックする。
-    //
-    // 一部でも見えている文字は残して重ね合わせで再現できるので、lopdf 実装の前処理は
-    // 完全に隠れた文字だけを除去する (MuPDF の 0.8 には合わせない)。MuPDF 実装の前処理は、
-    // hayro 版なら完全に隠れた文字だけ、MuPDF 版 (既定) は 80% 以上で除去する。
-    let engine = crate::render::Engine::resolve_default();
-    #[cfg(feature = "hayro")]
-    let hayro_first = engine != crate::render::Engine::MuPdf;
-    #[cfg(not(feature = "hayro"))]
-    let hayro_first = false;
-    // lopdf 実装の前処理は、エンジンに関わらず、完全に隠れた文字だけを除去する
-    // (部分的に隠れた文字は重ね合わせで再現する)。
-    #[allow(unused_variables)]
-    let (first_strip, stripped_by_lopdf) =
-        strip_buried_for_keep_text(input, &tmp_dir, keep_text_strip_ratio(hayro_first));
-    #[allow(unused_mut)]
-    let mut buried_stripped = first_strip;
-    #[allow(unused_mut)]
-    let mut compose_input: String = buried_stripped
+    let (buried_stripped, _) =
+        strip_buried_for_keep_text(input, &tmp_dir, Some(FULLY_HIDDEN_RATIO));
+    let compose_input: String = buried_stripped
         .as_deref()
         .and_then(|p| p.to_str())
         .unwrap_or(input)
         .to_string();
 
-    #[allow(unused_mut)]
-    let mut c_input = CString::new(compose_input.as_str())
-        .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-
-    // compose の直接の出力先はまず一時ファイルにする。この後、GUIの
-    // 「圧縮」ボタンと全く同じ compress()(preset=Standard,
-    // object_stream=true) を通してから最終的な output へ保存する。
-    //
-    // 背景: kozou_compose_image_pdf_keep_text 自身の保存
-    // (pdf_create_document 由来の、一度もディスクへ保存されたことの
-    // 無いドキュメント)に対して opts.do_use_objstms=1 を設定しても、
-    // 実際にはオブジェクトストリームが1つも生成されないことを実機で
-    // 確認した。C側で別の保存経路(kozou_compress_preserving_type3)を
-    // 経由するラウンドトリップも試したが、そちらも同様に効果が無かった。
-    // 一方、GUIの「圧縮」ボタンは compress() -> safe_compress_only() ->
-    // enable_objstms() という経路を通っており、これは
-    // mupdf::pdf::PdfDocument::open() で一度実ファイルとして保存された
-    // ドキュメントを開き直してから保存するため、オブジェクトストリームが
-    // 正しく効くことを実機で確認済み。ここでC側を新たに調整するのでは
-    // なく、既に動作確認済みのこの Rust 側の compress() をそのまま
-    // 再利用する(処理コストはGUIで「圧縮」を別途押すのと変わらない)。
     let precompress_path = tmp_dir.join(format!(
         "kozou_keeptext_precompress_{}.pdf",
         std::process::id()
     ));
     let precompress_str = precompress_path.to_string_lossy().to_string();
-    let c_output = CString::new(precompress_str.as_str())
-        .map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
 
-    let c_tmp_dir = CString::new(tmp_dir.to_string_lossy().as_ref())
-        .map_err(|_| CoreError::InvalidArg("invalid tmp_dir path".into()))?;
-
-    let page_indices_0based: Vec<c_int> = pages
-        .map(|ps| ps.iter().map(|&p| (p - 1) as c_int).collect())
-        .unwrap_or_default();
-    let (indices_ptr, indices_len) = if page_indices_0based.is_empty() {
-        (std::ptr::null(), 0)
+    // KOZOU_KEEPTEXT_COVER: "all" = 覆いの判定を省く / "0" = 部分的に覆われた文字があれば中止
+    let cover_env = std::env::var("KOZOU_KEEPTEXT_COVER").unwrap_or_default();
+    let covered: Option<Vec<i32>> = if cover_env == "all" {
+        Some(Vec::new())
     } else {
-        (
-            page_indices_0based.as_ptr(),
-            page_indices_0based.len() as c_int,
-        )
+        partially_covered_pages(&compose_input, pages)
+    };
+    let attempt: std::result::Result<(), String> = match covered {
+        Some(cov) if cover_env == "0" && !cov.is_empty() => {
+            Err("partially covered text (cover patches disabled)".into())
+        }
+        Some(cov) => crate::render_hayro::keep_text_pdf(
+            &compose_input,
+            &precompress_str,
+            dpi,
+            use_png,
+            quality.clamp(1, 100) as u8,
+            pages,
+            supersample_max,
+            if cover_env == "all" { None } else { Some(&cov) },
+        ),
+        None => Err("could not check for covered text".into()),
     };
 
-    // hayro (描画) + lopdf (テキスト層・PDF 組み立て) での生成。
-    // "auto" は、失敗したとき・部分的に隠れたテキストがあるときに MuPDF 実装へフォールバックする。
-    #[allow(unused_mut)]
-    let mut done = false;
-    {
-        if engine != crate::render::Engine::MuPdf {
-            #[cfg(feature = "hayro")]
-            {
-                let t0 = std::time::Instant::now();
-                // 部分的に隠れたテキストのあるページだけ、hayro 側で隠し直す。
-                // KOZOU_KEEPTEXT_COVER: "0" = 隠し直しを使わず従来どおり MuPDF へ、
-                // "all" = 検出に頼らず全ページで元の描画と比べる (検証用)。
-                let cover_env = std::env::var("KOZOU_KEEPTEXT_COVER").unwrap_or_default();
-                let covered: Option<Vec<i32>> = if cover_env == "all" {
-                    Some(Vec::new())
-                } else {
-                    partially_covered_pages(&compose_input, pages)
-                };
-                let attempt: std::result::Result<(), String> = match covered {
-                    Some(cov) if cover_env == "0" && !cov.is_empty() => {
-                        Err("partially covered text (cover patches disabled)".into())
-                    }
-                    Some(cov) => crate::render_hayro::keep_text_pdf(
-                        &compose_input,
-                        &precompress_str,
-                        dpi,
-                        use_png,
-                        quality.clamp(1, 100) as u8,
-                        pages,
-                        supersample_max,
-                        if cover_env == "all" { None } else { Some(&cov) },
-                    ),
-                    None => Err("could not check for covered text".into()),
-                };
-                match attempt {
-                    Ok(()) => {
-                        eprintln!(
-                            "[render] engine=hayro (requested={}) keep-text {:?}",
-                            engine.name(),
-                            t0.elapsed()
-                        );
-                        done = true;
-                    }
-                    Err(e) if engine == crate::render::Engine::Hayro => {
-                        eprintln!("[render] engine=hayro keep-text failed (no fallback): {e}");
-                        if let Some(p) = &buried_stripped {
-                            let _ = std::fs::remove_file(p);
-                        }
-                        let _ = std::fs::remove_file(&precompress_path);
-                        return Err(CoreError::Internal(format!("hayro keep-text: {e}")));
-                    }
-                    Err(e) => {
-                        crate::engine_notice::report_fallback(
-                            "keep-text",
-                            Some(input),
-                            None,
-                            &e.to_string(),
-                        );
-                        // MuPDF 実装の前処理は 80% 以上隠れた文字を除去する前提なので、MuPDF の
-                        // 前処理 (hayro 用に緩めたもの) の結果は捨て、既定のしきい値でやり直す。
-                        // lopdf 実装の前処理 (完全に隠れた文字のみ) は、そのまま使う。
-                        if !stripped_by_lopdf {
-                            if let Some(p) = buried_stripped.take() {
-                                let _ = std::fs::remove_file(p);
-                            }
-                            buried_stripped =
-                                strip_fully_buried_text_for_keep_text(input, &tmp_dir, None);
-                        }
-                        compose_input = buried_stripped
-                            .as_deref()
-                            .and_then(|p| p.to_str())
-                            .unwrap_or(input)
-                            .to_string();
-                        c_input = CString::new(compose_input.as_str())
-                            .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-                    }
-                }
-            }
-            #[cfg(not(feature = "hayro"))]
-            eprintln!(
-                "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-                engine.name()
-            );
-        }
-    }
-
-    let mut compose_err: Option<CoreError> = None;
-    // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
-    // 一時コピーを渡す (描画も、出力のテキスト層のフォントも直ったものになる)。直すものが無ければ
-    // 元のまま。hayro / lopdf の実装は、自分で同じ修正をするので対象外。
-    let gid_fixed_input = if done {
-        None
-    } else {
-        crate::font_gidfix_lopdf::fixed_copy_file(&compose_input, &tmp_dir)
-    };
-    if let Some(copy) = &gid_fixed_input {
-        c_input = CString::new(copy.path().to_string_lossy().as_ref())
-            .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-    }
-    if !done {
-        unsafe {
-            let ctx = kozou_new_context();
-            if ctx.is_null() {
-                return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-            }
-            let mut res = FfiResult::default();
-            ffi_compose(
-                ctx,
-                c_input.as_ptr(),
-                c_output.as_ptr(),
-                dpi,
-                quality,
-                if use_png { 1 } else { 0 },
-                c_tmp_dir.as_ptr(),
-                indices_ptr,
-                indices_len,
-                supersample_max as c_int,
-                &mut res,
-            );
-            mupdf_sys::fz_drop_context(ctx);
-            if res.ok == 0 {
-                compose_err = Some(CoreError::MuPdf(format!("{res}")));
-            }
-        }
-    }
-
-    // 前処理で作った一時ファイルは compose の成否に関わらず必ず削除する。
     if let Some(p) = &buried_stripped {
         let _ = std::fs::remove_file(p);
     }
-
-    if let Some(e) = compose_err {
+    if let Err(e) = attempt {
         let _ = std::fs::remove_file(&precompress_path);
-        return Err(e);
+        return Err(CoreError::Internal(format!("hayro keep-text: {e}")));
     }
-
-    //　圧縮前にメタデータを書き込んでおく。
     copy_metadata_after_write(&precompress_str, &metadata);
 
     // GUIの標準プリセット相当(compress_images=true, gc=2, object_stream=true)

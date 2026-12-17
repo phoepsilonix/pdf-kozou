@@ -582,7 +582,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                         layout_h,
                         layout_em,
                         supersample_max: None,
-                        engine: None,
                         preview: None,
                     };
                     let resp = pdf_kozou_core::render::render(&req)?;
@@ -1159,7 +1158,6 @@ fn render_to_json(
             layout_h,
             layout_em,
             supersample_max: None,
-            engine: None,
             preview: None,
         };
         let resp = pdf_kozou_core::render::render(&req)?;

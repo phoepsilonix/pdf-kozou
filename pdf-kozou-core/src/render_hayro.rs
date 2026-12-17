@@ -2938,11 +2938,16 @@ const MAX_DEPTH: usize = 16;
 /// ページ (と、そこから辿れる Form XObject / SMask グループ) が未対応機能を使っていれば、
 /// その名前を返す。
 fn unsupported_feature(page: &Page<'_>) -> Option<&'static str> {
+    // フォールバック先が無いので、エラーにはせず、警告して描画を続ける。
     if is_knockout_group(page.raw()) {
-        return Some("knockout group");
+        eprintln!("[render] hayro: knockout group is not supported; output may differ");
+    } else {
+        let mut seen = std::collections::HashSet::new();
+        if let Some(f) = scan_resources(page.resources(), 0, &mut seen) {
+            eprintln!("[render] hayro: {f} is not supported; output may differ");
+        }
     }
-    let mut seen = std::collections::HashSet::new();
-    scan_resources(page.resources(), 0, &mut seen)
+    None
 }
 
 fn is_knockout_group(dict: &Dict<'_>) -> bool {

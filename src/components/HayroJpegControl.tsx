@@ -13,7 +13,6 @@
 // (ビューワーの下部には出さない)
 import { changeHayroJpeg, type JpegSubsampling, useHayroJpeg } from "../lib/hayroJpeg";
 import { useI18n } from "../lib/i18n";
-import { useRenderEngine } from "../lib/renderEngine";
 import { FS } from "../lib/typography";
 import { EngineDropdown } from "./EngineDropdown";
 
@@ -21,9 +20,7 @@ const SUBSAMPLING: JpegSubsampling[] = [444, 420];
 
 export function HayroJpegControl() {
   const { t } = useI18n();
-  const { engine, available } = useRenderEngine();
   const { subsampling, trellis } = useHayroJpeg();
-  if (available.length < 2 || engine === "mupdf") return null;
   // 選択中の項目 (= ボタンに出る名前) には、トレリスの状態も付ける
   const label = (id: JpegSubsampling) => {
     const base = t(`hayro_jpeg.s${id}`);

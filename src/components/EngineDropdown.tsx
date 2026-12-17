@@ -4,7 +4,7 @@
 
 // src/components/EngineDropdown.tsx
 // エンジン選択用のドロップダウン (ThemeSwitcher と同じ方式)。
-// 描画エンジン (RenderEngineControl) と PDF 操作エンジン (PdfBackendControl) で共用する。
+// PDF 操作エンジン (PdfBackendControl) などで使う。
 import { type ReactNode, useRef, useState } from "react";
 import { FS } from "../lib/typography";
 import { FloatingMenu } from "./FloatingMenu";

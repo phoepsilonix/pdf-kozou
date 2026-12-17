@@ -936,16 +936,6 @@
       "redact_crop": "removal outside CropBox"
     }
   },
-  "render_engine": {
-    "title": "Rendering engine",
-    "short": "Render",
-    "mupdf": "MuPDF",
-    "mupdf_desc": "Classic renderer, best compatibility",
-    "auto": "hayro (auto)",
-    "auto_desc": "Render with hayro; fall back to MuPDF on failure or unsupported features (default)",
-    "hayro": "hayro only",
-    "hayro_desc": "Render with hayro only (errors on failure). For comparison and testing"
-  },
   "hayro_stroke": {
     "title": "Thin line / text thickening",
     "short": "Stroke",
@@ -993,10 +983,6 @@
   },
   "keeptext_mode": {
     "title": "Keep-text type",
-    "mupdf_vector": "Vector (default)",
-    "mupdf_vector_desc": "Bake every cover into the single background image, and overlay the cover above the text as the original parts (images, shapes) clipped to the glyph shapes. Stays sharp when zoomed in, and nothing (e.g. faces) is left in the background if the cover is removed. Falls back to classic for what cannot be reproduced",
-    "mupdf_classic": "Classic (cover as image)",
-    "mupdf_classic_desc": "The original method: overlay the cover layer as an image above the text",
     "hayro_vector": "Bake + glyph clip (default)",
     "hayro_vector_desc": "Bake every cover that hides text into the single background image, and also overlay the same cover in the text layer as the original parts clipped to the glyph shapes. Nothing (e.g. faces) is left in the background if the cover is removed. Covers that cannot be clipped to glyphs use the classic method",
     "hayro_classic": "Separate text layer (classic)",

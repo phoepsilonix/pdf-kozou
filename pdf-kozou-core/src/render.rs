@@ -7,7 +7,6 @@
 
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RenderRequest {
@@ -32,138 +31,17 @@ pub struct RenderRequest {
     /// 細い罫線/ヘアラインの消失・フェードを緩和する(生成時間はやや増える)。
     #[serde(default)]
     pub supersample_max: Option<i32>,
-    /// 描画エンジン: "mupdf" / "auto" (hayro を試し、失敗時は MuPDF) /
-    /// "hayro" (hayro のみ。失敗はエラー)。
-    /// 省略時の優先順位: `set_default_engine` (GUI の設定) → 環境変数
-    /// PDF_KOZOU_RENDER_ENGINE → "auto"。
-    /// hayro は feature "hayro" を付けてビルドした場合のみ有効 (無効時 "auto" は MuPDF)。
-    #[serde(default)]
-    pub engine: Option<String>,
     /// 画面表示用の描画 (ビューワー)。true のとき、JPEG のトレリス量子化は設定にかかわらず
     /// 使わない (ページ送りを遅くしないため)。省略 = false
     #[serde(default)]
     pub preview: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Engine {
-    MuPdf,
-    Auto,
-    Hayro,
-}
-
-impl Engine {
-    fn parse(v: &str) -> Option<Self> {
-        match v.trim().to_ascii_lowercase().as_str() {
-            "mupdf" => Some(Engine::MuPdf),
-            "auto" => Some(Engine::Auto),
-            "hayro" => Some(Engine::Hayro),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Engine::MuPdf => "mupdf",
-            Engine::Auto => "auto",
-            Engine::Hayro => "hayro",
-        }
-    }
-
-    /// 優先順位: リクエスト → set_default_engine → 環境変数 → auto
-    fn resolve(req: &RenderRequest) -> Self {
-        Self::resolve_with(req.engine.as_deref())
-    }
-
-    /// リクエストに engine 指定が無い処理 (面付け等) 用
-    pub(crate) fn resolve_default() -> Self {
-        Self::resolve_with(None)
-    }
-
-    fn resolve_with(requested: Option<&str>) -> Self {
-        if let Some(v) = requested
-            && let Some(e) = Self::parse(v)
-        {
-            return e;
-        }
-        if let Some(e) = Self::from_code(DEFAULT_ENGINE.load(Ordering::Relaxed)) {
-            return e;
-        }
-        if let Ok(v) = std::env::var("PDF_KOZOU_RENDER_ENGINE")
-            && !v.trim().is_empty()
-        {
-            match Self::parse(&v) {
-                Some(e) => return e,
-                None => eprintln!(
-                    "[render] unknown PDF_KOZOU_RENDER_ENGINE={v:?} (use mupdf|auto|hayro); using auto"
-                ),
-            }
-        }
-        Engine::Auto
-    }
-
-    fn code(self) -> u8 {
-        match self {
-            Engine::MuPdf => 1,
-            Engine::Auto => 2,
-            Engine::Hayro => 3,
-        }
-    }
-
-    fn from_code(c: u8) -> Option<Self> {
-        match c {
-            1 => Some(Engine::MuPdf),
-            2 => Some(Engine::Auto),
-            3 => Some(Engine::Hayro),
-            _ => None,
-        }
-    }
-}
-
-/// GUI 等から設定するプロセス全体の既定エンジン (0 = 未設定)
-static DEFAULT_ENGINE: AtomicU8 = AtomicU8::new(0);
-
-/// プロセス全体の既定の描画エンジンを設定する。
-/// "mupdf" | "auto" | "hayro"。空文字 / "default" で未設定に戻す (環境変数に従う)。
-/// 不正な値は Err。feature "hayro" 無しのビルドでも設定自体は受け付ける
-/// (描画時は MuPDF になる。`hayro_available` で確認できる)。
-pub fn set_default_engine(name: &str) -> std::result::Result<(), String> {
-    let n = name.trim();
-    if n.is_empty() || n.eq_ignore_ascii_case("default") {
-        DEFAULT_ENGINE.store(0, Ordering::Relaxed);
-        return Ok(());
-    }
-    let e = Engine::parse(n).ok_or_else(|| format!("unknown render engine: {name:?}"))?;
-    DEFAULT_ENGINE.store(e.code(), Ordering::Relaxed);
-    Ok(())
-}
-
-/// 現在、リクエストで指定が無い場合に使われるエンジン名
-pub fn default_engine_name() -> &'static str {
-    Engine::from_code(DEFAULT_ENGINE.load(Ordering::Relaxed))
-        .or_else(|| {
-            std::env::var("PDF_KOZOU_RENDER_ENGINE")
-                .ok()
-                .and_then(|v| Engine::parse(&v))
-        })
-        .unwrap_or(Engine::Auto)
-        .name()
-}
-
 /// hayro の細線・文字の太らせ補正を設定する (プロセス全体)。
 /// "on" (推奨値: パス 0.3 / テキスト 0.25) | "off" (太らせない) | "<パス>,<テキスト>" (画素幅)。
 /// 空文字 / "default" で未設定に戻す (環境変数 PDF_KOZOU_HAYRO_MIN_STROKE → on)。
-/// feature "hayro" 無しのビルドでは何もしない (MuPDF の描画には影響しない)。
 pub fn set_hayro_min_stroke(spec: &str) -> std::result::Result<(), String> {
-    #[cfg(feature = "hayro")]
-    {
-        crate::render_hayro::set_min_stroke(spec)
-    }
-    #[cfg(not(feature = "hayro"))]
-    {
-        let _ = spec;
-        Ok(())
-    }
+    crate::render_hayro::set_min_stroke(spec)
 }
 
 /// 現在の太らせ補正の状態 (GUI 表示用)
@@ -182,34 +60,21 @@ pub struct HayroStrokeState {
 }
 
 pub fn hayro_min_stroke_state() -> HayroStrokeState {
-    #[cfg(feature = "hayro")]
-    {
-        use crate::render_hayro::{MinStroke, current_min_stroke, recommended_min_stroke};
-        let m = current_min_stroke();
-        let mode = match m {
-            MinStroke::On => "on",
-            MinStroke::Off => "off",
-            MinStroke::Custom { .. } => "custom",
-        };
-        let (path, text) = m.widths();
-        let (recommended_path, recommended_text) = recommended_min_stroke();
-        HayroStrokeState {
-            mode,
-            path,
-            text,
-            recommended_path,
-            recommended_text,
-        }
-    }
-    #[cfg(not(feature = "hayro"))]
-    {
-        HayroStrokeState {
-            mode: "on",
-            path: 0.3,
-            text: 0.25,
-            recommended_path: 0.3,
-            recommended_text: 0.25,
-        }
+    use crate::render_hayro::{MinStroke, current_min_stroke, recommended_min_stroke};
+    let m = current_min_stroke();
+    let mode = match m {
+        MinStroke::On => "on",
+        MinStroke::Off => "off",
+        MinStroke::Custom { .. } => "custom",
+    };
+    let (path, text) = m.widths();
+    let (recommended_path, recommended_text) = recommended_min_stroke();
+    HayroStrokeState {
+        mode,
+        path,
+        text,
+        recommended_path,
+        recommended_text,
     }
 }
 
@@ -217,17 +82,8 @@ pub fn hayro_min_stroke_state() -> HayroStrokeState {
 /// "<サブサンプリング>[,trellis]" (例: "444" / "420" / "420,trellis")。
 /// 空文字 / "default" で未設定に戻す (環境変数 PDF_KOZOU_JPEG_SUBSAMPLING /
 /// PDF_KOZOU_JPEG_TRELLIS → 4:4:4・トレリスあり)。
-/// feature "hayro" 無しのビルドでは何もしない (MuPDF の描画には影響しない)。
 pub fn set_hayro_jpeg_options(spec: &str) -> std::result::Result<(), String> {
-    #[cfg(feature = "hayro")]
-    {
-        crate::render_hayro::set_jpeg_options(spec)
-    }
-    #[cfg(not(feature = "hayro"))]
-    {
-        let _ = spec;
-        Ok(())
-    }
+    crate::render_hayro::set_jpeg_options(spec)
 }
 
 /// 現在の JPEG エンコード設定 (GUI 表示用)
@@ -240,26 +96,11 @@ pub struct HayroJpegState {
 }
 
 pub fn hayro_jpeg_options_state() -> HayroJpegState {
-    #[cfg(feature = "hayro")]
-    {
-        let o = crate::render_hayro::current_jpeg_options();
-        HayroJpegState {
-            subsampling: o.subsampling,
-            trellis: o.trellis,
-        }
+    let o = crate::render_hayro::current_jpeg_options();
+    HayroJpegState {
+        subsampling: o.subsampling,
+        trellis: o.trellis,
     }
-    #[cfg(not(feature = "hayro"))]
-    {
-        HayroJpegState {
-            subsampling: 444,
-            trellis: true,
-        }
-    }
-}
-
-/// このビルドが hayro 描画を含むか (feature "hayro")
-pub fn hayro_available() -> bool {
-    cfg!(feature = "hayro")
 }
 
 #[derive(Serialize)]
@@ -277,214 +118,35 @@ pub struct RenderResponse {
 }
 
 pub fn render(req: &RenderRequest) -> Result<RenderResponse> {
-    use crate::ffi::{
-        FfiResult, kozou_drop_buffer, kozou_new_context, kozou_render_page as ffi_render,
-    };
-    use std::ffi::CString;
-    use std::os::raw::c_int;
 
     let format = req.format.as_deref().unwrap_or("jpeg");
 
-    // SVG 出力。hayro-svg (純 Rust) で出す。"auto" は失敗時に MuPDF (DocumentWriter) へフォールバックする。
+    // SVG 出力 (hayro-svg)
     if format == "svg" {
-        let engine = Engine::resolve(req);
-        #[cfg(feature = "hayro")]
-        if engine != Engine::MuPdf {
-            let t0 = std::time::Instant::now();
-            match crate::render_hayro::render_svg_page(&req.path, req.page_index) {
-                Ok(s) => {
-                    eprintln!(
-                        "[render] engine=hayro-svg (requested={}) page={} {:?}",
-                        engine.name(),
-                        req.page_index,
-                        t0.elapsed()
-                    );
-                    let metadata = crate::compress::collect_metadata(&req.path);
-                    return finish_svg_string(req, s.svg, s.page_w_pt, s.page_h_pt, &metadata);
-                }
-                Err(e) if engine == Engine::Hayro => {
-                    eprintln!("[render] engine=hayro svg failed (no fallback): {e}");
-                    return Err(CoreError::Internal(format!("hayro svg: {e}")));
-                }
-                Err(e) => crate::engine_notice::report_fallback(
-                    "render_svg",
-                    Some(req.path.as_str()),
-                    Some(req.page_index),
-                    &e,
-                ),
-            }
-        }
-        #[cfg(not(feature = "hayro"))]
-        if engine == Engine::Hayro {
-            return Err(CoreError::InvalidArg(
-                "built without the \"hayro\" feature".into(),
-            ));
-        }
-        // MuPDF (従来の DocumentWriter 方式。Windows では動作しない場合あり)
-        // TODO: SVG も C FFI 化する
-        let mut doc =
-            mupdf::Document::open(&req.path).map_err(|e| CoreError::MuPdf(e.to_string()))?;
-        if doc.is_reflowable().unwrap_or(false) {
-            let w = req.layout_w.unwrap_or(450.0);
-            let h = req.layout_h.unwrap_or(600.0);
-            let em = req.layout_em.unwrap_or(12.0);
-            doc.layout(w, h, em)
-                .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-        }
-        let page = doc
-            .load_page(req.page_index)
-            .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-        let bounds = page.bounds().map_err(|e| CoreError::MuPdf(e.to_string()))?;
+        let s = crate::render_hayro::render_svg_page(&req.path, req.page_index)
+            .map_err(|e| CoreError::Internal(format!("hayro svg: {e}")))?;
         let metadata = crate::compress::collect_metadata(&req.path);
-        return render_svg(req, &page, &bounds, &metadata);
+        return finish_svg_string(req, s.svg, s.page_w_pt, s.page_h_pt, &metadata);
     }
 
-    // hayro (純 Rust) での描画。"auto" は失敗時に下の MuPDF 描画へフォールバックする。
-    // 注: release プロファイルは panic=abort のため、hayro 内部の panic はフォールバック
-    // できない。既定を MuPDF にしているのはそのため (自己検証の導入後に見直す)。
-    // 診断ログは他の描画ログと同様に stderr (eprintln!) へ出す。
-    let engine = Engine::resolve(req);
-    #[cfg(feature = "hayro")]
-    if engine != Engine::MuPdf {
-        let t0 = std::time::Instant::now();
-        match crate::render_hayro::render_page(
-            &req.path,
-            req.page_index,
-            req.dpi,
-            format == "png",
-            req.quality.unwrap_or(85),
-            req.supersample_max.unwrap_or(1),
-            req.preview.unwrap_or(false),
-        ) {
-            Ok(img) => {
-                eprintln!(
-                    "[render] engine=hayro (requested={}) page={} dpi={} {}x{}px {:?}",
-                    engine.name(),
-                    req.page_index,
-                    req.dpi,
-                    img.width_px,
-                    img.height_px,
-                    t0.elapsed()
-                );
-                return finish_render(
-                    req,
-                    format,
-                    img.bytes,
-                    img.width_px,
-                    img.height_px,
-                    img.page_w_pt,
-                    img.page_h_pt,
-                );
-            }
-            Err(e) if engine == Engine::Hayro => {
-                eprintln!("[render] engine=hayro failed (no fallback): {e}");
-                return Err(CoreError::Internal(format!("hayro render: {e}")));
-            }
-            Err(e) => crate::engine_notice::report_fallback(
-                "render",
-                Some(req.path.as_str()),
-                Some(req.page_index),
-                &e.to_string(),
-            ),
-        }
-    }
-    #[cfg(not(feature = "hayro"))]
-    if engine != Engine::MuPdf {
-        eprintln!(
-            "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-            engine.name()
-        );
-        if engine == Engine::Hayro {
-            return Err(CoreError::InvalidArg(
-                "built without the \"hayro\" feature".into(),
-            ));
-        }
-    }
-
-    // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
-    // 一時コピーを渡す (直すものが無ければ元のまま。結果はファイルごとにキャッシュする)。
-    // 画像 (JPEG・PNG など) は、MuPDF に直接開かせると、解像度メタデータでページ寸法が決まって、
-    // hayro・変換と寸法が食い違う。1 画素 = 1pt の 1 ページ PDF にして渡す (作れなければ元のまま)。
-    let img_pdf = crate::image_pdf::pdf_copy_for_render(req.path.as_str());
-    let mu_input = match &img_pdf {
-        Some(t) => crate::font_gidfix_lopdf::mupdf_input_if(false, &t.path()),
-        None => crate::font_gidfix_lopdf::mupdf_input(req.path.as_str()),
-    };
-    let c_path =
-        CString::new(mu_input.path()).map_err(|_| CoreError::InvalidArg("invalid path".into()))?;
-
-    let fmt_code: c_int = if format == "png" { 1 } else { 0 };
-    let quality = req.quality.unwrap_or(85) as c_int;
-    let dpi = req.dpi as f32;
-    let lw = req.layout_w.unwrap_or(0.0);
-    let lh = req.layout_h.unwrap_or(0.0);
-    let lem = req.layout_em.unwrap_or(0.0);
-
-    let mut width: c_int = 0;
-    let mut height: c_int = 0;
-    let mut page_w_pt: f32 = 0.0;
-    let mut page_h_pt: f32 = 0.0;
-    let mut ffi_result = FfiResult::default();
-
-    let buf_ptr = unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-        }
-        let buf = ffi_render(
-            ctx,
-            c_path.as_ptr(),
-            req.page_index,
-            dpi,
-            lw,
-            lh,
-            lem,
-            fmt_code,
-            quality,
-            req.supersample_max.unwrap_or(1) as c_int,
-            &mut width,
-            &mut height,
-            &mut page_w_pt,
-            &mut page_h_pt,
-            &mut ffi_result,
-        );
-        mupdf_sys::fz_drop_context(ctx);
-        buf
-    };
-
-    if ffi_result.ok == 0 {
-        return Err(CoreError::MuPdf(format!("{ffi_result}")));
-    }
-    if buf_ptr.is_null() {
-        return Err(CoreError::MuPdf("render returned null buffer".into()));
-    }
-
-    // fz_buffer からバイト列を取得
-    let raw_bytes: Vec<u8> = unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed (drop)".into()));
-        }
-        let mut data_ptr: *const u8 = std::ptr::null();
-        let len = crate::ffi::kozou_buffer_get_data(ctx, buf_ptr, &mut data_ptr);
-        let bytes = if !data_ptr.is_null() && len > 0 {
-            std::slice::from_raw_parts(data_ptr, len).to_vec()
-        } else {
-            vec![]
-        };
-        kozou_drop_buffer(ctx, buf_ptr);
-        mupdf_sys::fz_drop_context(ctx);
-        bytes
-    };
-
+    let img = crate::render_hayro::render_page(
+        &req.path,
+        req.page_index,
+        req.dpi,
+        format == "png",
+        req.quality.unwrap_or(85),
+        req.supersample_max.unwrap_or(1),
+        req.preview.unwrap_or(false),
+    )
+    .map_err(|e| CoreError::Internal(format!("hayro render: {e}")))?;
     finish_render(
         req,
         format,
-        raw_bytes,
-        width as u32,
-        height as u32,
-        page_w_pt,
-        page_h_pt,
+        img.bytes,
+        img.width_px,
+        img.height_px,
+        img.page_w_pt,
+        img.page_h_pt,
     )
 }
 
@@ -1186,136 +848,6 @@ fn finish_svg_string(
         format: "svg".into(),
         width_px,
         height_px,
-        page_w_pt: page_w,
-        page_h_pt: page_h,
-        dpi: req.dpi,
-        output: None,
-    })
-}
-
-// ── SVG メタデータ埋め込み ──────────────────────────────────────────────────
-//
-// SVG の <metadata> 要素に Dublin Core (dc:) 形式で埋め込む。
-// MuPDF が生成した SVG の <svg ...> タグの直後に挿入する。
-fn render_svg(
-    req: &RenderRequest,
-    page: &mupdf::Page,
-    bounds: &mupdf::Rect,
-    metadata: &[(String, String)],
-) -> Result<RenderResponse> {
-    use mupdf::DocumentWriter;
-    let page_w = bounds.x1 - bounds.x0;
-    let page_h = bounds.y1 - bounds.y0;
-
-    // ── MuPDFには一時ファイルに書き出させる（名前を任せる） ─────
-    let tmp_dir = std::env::temp_dir();
-    //let uuid = uuid::Uuid::new_v4().simple();
-    let mut temp_path = tmp_dir.join(format!("kozou_svg_temp_{}.svg", req.page_index));
-    // MuPDF writerが末尾に１を勝手につけることがほとんどなので後でリネームするため。
-    let temp_path_ = tmp_dir.join(format!("kozou_svg_temp_{}1.svg", req.page_index));
-    let mut temp_str = temp_path.to_string_lossy().into_owned();
-    let temp_str_ = temp_path_.to_string_lossy().into_owned();
-
-    eprintln!("DEBUG: MuPDF will write to temporary file: {}", temp_str);
-
-    // MuPDFに書き出させる
-    {
-        let mut writer = DocumentWriter::new(&temp_str, "svg", "text=path")
-            .map_err(|e| CoreError::MuPdf(format!("svg writer: {e}")))?;
-
-        let dev = writer
-            .begin_page(*bounds)
-            .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-        page.run(&dev, &mupdf::Matrix::IDENTITY)
-            .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-
-        writer
-            .end_page(dev)
-            .map_err(|e| CoreError::MuPdf(e.to_string()))?;
-    }
-
-    // 少し待ってからファイルが存在するか確認
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    if !temp_path.exists() && !temp_path_.exists() {
-        return Err(CoreError::Io(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!("MuPDF failed to create temporary SVG: {}", temp_str),
-        )));
-    }
-
-    if !temp_path.exists() && temp_path_.exists() {
-        temp_path = temp_path_.clone();
-        temp_str = temp_str_.clone();
-    }
-
-    // ── 最終的な出力パスを決定 ───────────────────────────────────
-    let final_path = if let Some(ref p) = req.output {
-        eprintln!("DEBUG: Renaming to requested output: {}", p);
-        p.clone()
-    } else {
-        temp_str.clone()
-    };
-
-    // リネーム実行
-    if final_path != temp_str {
-        if let Err(e) = std::fs::copy(&temp_path, &final_path) {
-            eprintln!("Failed to copy {} -> {}: {}", temp_str, final_path, e);
-            // リネーム失敗しても一時ファイルは残す
-            return Err(CoreError::Io(e));
-        }
-        if let Err(e) = std::fs::remove_file(&temp_path) {
-            eprintln!("Failed to remove {} -> {}", temp_str, e);
-            // リネーム失敗しても一時ファイルは残す
-            return Err(CoreError::Io(e));
-        }
-        eprintln!("DEBUG: Successfully renamed to: {}", final_path);
-    }
-
-    // ── メタデータ埋め込み ───────────────────────────────────────
-    if !metadata.is_empty() {
-        match std::fs::read_to_string(&final_path) {
-            Ok(svg_str) => {
-                let patched = embed_metadata_svg(svg_str, metadata);
-                if let Err(e) = std::fs::write(&final_path, patched.as_bytes()) {
-                    eprintln!("Metadata embed failed: {}", e);
-                } else {
-                    eprintln!("Metadata embedded successfully into {}", final_path);
-                }
-            }
-            Err(e) => {
-                eprintln!("Failed to read SVG for metadata: {}", e);
-            }
-        }
-    }
-
-    if req.output.is_some() {
-        return Ok(RenderResponse {
-            ok: true,
-            image_b64: String::new(),
-            format: "svg".to_string(),
-            width_px: (page_w * req.dpi as f32 / 72.0) as u32,
-            height_px: (page_h * req.dpi as f32 / 72.0) as u32,
-            page_w_pt: page_w,
-            page_h_pt: page_h,
-            dpi: req.dpi,
-            output: Some(final_path.clone()),
-        });
-    }
-
-    // JSONモード時はbase64化して一時ファイルを削除
-    let svg_bytes = std::fs::read(&final_path).map_err(CoreError::Io)?;
-    let _ = std::fs::remove_file(&final_path);
-
-    use base64::Engine as _;
-    let image_b64 = base64::engine::general_purpose::STANDARD.encode(&svg_bytes);
-    Ok(RenderResponse {
-        ok: true,
-        image_b64,
-        format: "svg".into(),
-        width_px: (page_w * req.dpi as f32 / 72.0) as u32,
-        height_px: (page_h * req.dpi as f32 / 72.0) as u32,
         page_w_pt: page_w,
         page_h_pt: page_h,
         dpi: req.dpi,
@@ -2249,41 +1781,4 @@ pub(crate) fn optimize_output_pdf_jpegs(path: &str) {
     }
     #[cfg(not(feature = "jpeg-optimize"))]
     let _ = path;
-}
-
-#[cfg(test)]
-mod engine_tests {
-    use super::*;
-
-    #[test]
-    fn engine_parse_and_default_override() {
-        assert_eq!(Engine::parse(" Auto "), Some(Engine::Auto));
-        assert_eq!(Engine::parse("HAYRO"), Some(Engine::Hayro));
-        assert_eq!(Engine::parse("mupdf"), Some(Engine::MuPdf));
-        assert_eq!(Engine::parse("x"), None);
-
-        // プロセス全体の既定は他テストと競合しうるため、このテスト内で完結させる
-        assert!(set_default_engine("bogus").is_err());
-        set_default_engine("hayro").unwrap();
-        assert_eq!(default_engine_name(), "hayro");
-        // リクエストの指定が最優先
-        let mut req = RenderRequest {
-            path: String::new(),
-            page_index: 0,
-            dpi: 72,
-            format: None,
-            quality: None,
-            output: None,
-            layout_w: None,
-            layout_h: None,
-            layout_em: None,
-            supersample_max: None,
-            engine: Some("mupdf".into()),
-            preview: None,
-        };
-        assert_eq!(Engine::resolve(&req), Engine::MuPdf);
-        req.engine = None;
-        assert_eq!(Engine::resolve(&req), Engine::Hayro);
-        set_default_engine("default").unwrap();
-    }
 }

@@ -7,7 +7,6 @@ import { useI18n } from "../lib/i18n";
 // テキスト保持版のタイプ (覆いの扱い方) の選択。画像変換のオプション (テキスト保持版) の中に置く。
 // 描画エンジンごとに、選択肢の名前と説明を変える (MuPDF: ベクター / 従来、hayro: 焼き込み / 文字層に分離)。
 import { changeKeepTextMode, type KeepTextMode, useKeepTextMode } from "../lib/keepTextMode";
-import { useRenderEngine } from "../lib/renderEngine";
 import { FS } from "../lib/typography";
 
 const MODES: KeepTextMode[] = ["vector", "classic"];
@@ -15,8 +14,7 @@ const MODES: KeepTextMode[] = ["vector", "classic"];
 export function KeepTextModeControl() {
   const { t } = useI18n();
   const { mode } = useKeepTextMode();
-  const { engine } = useRenderEngine();
-  const prefix = engine === "mupdf" ? "keeptext_mode.mupdf" : "keeptext_mode.hayro";
+  const prefix = "keeptext_mode.hayro";
   return (
     <div style={{ marginTop: 8 }}>
       <label

@@ -39,7 +39,6 @@ import { LayoutModeControl } from "./components/LayoutModeControl";
 import { LazyBoundary } from "./components/LazyBoundary";
 import { PageSizeSelector } from "./components/PageSizeSelector";
 import { PdfBackendControl } from "./components/PdfBackendControl";
-import { RenderEngineControl } from "./components/RenderEngineControl";
 import { SaveConflictModal } from "./components/SaveConflictModal";
 import { SaveNamePromptModal } from "./components/SaveNamePromptModal";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
@@ -70,7 +69,6 @@ import { initKeepTextMode } from "./lib/keepTextMode";
 import { loadLastTool, saveLastTool } from "./lib/lastTool";
 import { pageFitFor } from "./lib/pageSize";
 import { initPdfBackend } from "./lib/pdfBackend";
-import { initRenderEngine } from "./lib/renderEngine";
 import { formatFilenameForSpeech } from "./lib/speakName";
 import { getOriginalUri, getPdfInfo, type PdfInfo } from "./lib/tauri";
 //import { C, F, setTheme, loadThemeId, getTheme, THEMES, applyThemeCssVars, initThemeCssVars } from "./lib/theme";
@@ -251,7 +249,6 @@ export default function App() {
 
   // 起動時に描画エンジン (MuPDF / hayro) の保存済み選択をコアへ反映
   useEffect(() => {
-    void initRenderEngine();
     void initHayroStroke();
     void initHayroJpeg();
     void initPdfBackend();
@@ -865,7 +862,6 @@ export default function App() {
                   <FontScaleControl scale={uiScale} onChange={handleUiScaleChange} />
                   <ThemeSwitcher currentId={themeId} onChange={handleThemeChange} />
                   <PdfBackendControl />
-                  <RenderEngineControl />
                   <GidFixControl />
                   <HayroStrokeControl />
                   <HayroJpegControl />
@@ -899,7 +895,6 @@ export default function App() {
               <FontScaleControl scale={uiScale} onChange={handleUiScaleChange} />
               <ThemeSwitcher currentId={themeId} onChange={handleThemeChange} />
               <PdfBackendControl />
-              <RenderEngineControl />
               <GidFixControl />
               <HayroStrokeControl />
               <HayroJpegControl />
@@ -1614,7 +1609,6 @@ function ToolShell({
       <FontScaleControl scale={uiScale} onChange={onUiScaleChange} />
       <ThemeSwitcher currentId={themeId} onChange={onThemeChange} />
       <PdfBackendControl />
-      <RenderEngineControl />
       <GidFixControl />
       <HayroStrokeControl />
       <HayroJpegControl />

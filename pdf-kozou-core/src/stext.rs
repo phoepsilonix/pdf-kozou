@@ -1562,151 +1562,31 @@ pub struct RenderImpositionResponse {
 /// 複数ページを1枚のpixmapに直接レンダリングして返す。
 /// JPEG/PNG圧縮は1回のみ → 画質劣化最小。
 pub fn render_imposition(req: &RenderImpositionRequest) -> Result<RenderImpositionResponse> {
-    use crate::ffi::{
-        FfiResult, kozou_buffer_get_data, kozou_drop_buffer, kozou_new_context,
-        kozou_render_imposition,
+
+    let png = req.format.as_deref() == Some("png");
+    let bytes = crate::render_hayro::render_sheet_encoded(
+        &req.path,
+        &req.page_nums,
+        req.cols,
+        req.rows,
+        req.dpi,
+        req.gap_px.unwrap_or(0),
+        png,
+        req.quality.unwrap_or(85).clamp(1, 100) as u8,
+        req.supersample_max.unwrap_or(1),
+    )
+    .map_err(|e| CoreError::Internal(format!("hayro imposition: {e}")))?;
+    // 画像ファイルとして保存される JPEG は、jpegtran 方式で可逆最適化する
+    let bytes = if png {
+        bytes
+    } else {
+        crate::jpeg_optimize::optimize_or_keep(bytes)
     };
-    use std::ffi::CString;
-
-    // hayro (純 Rust) での合成。"auto" は失敗時に下の MuPDF 実装へフォールバックする。
-    let engine = crate::render::Engine::resolve_default();
-    if engine != crate::render::Engine::MuPdf {
-        #[cfg(feature = "hayro")]
-        {
-            let png = req.format.as_deref() == Some("png");
-            let t0 = std::time::Instant::now();
-            match crate::render_hayro::render_sheet_encoded(
-                &req.path,
-                &req.page_nums,
-                req.cols,
-                req.rows,
-                req.dpi,
-                req.gap_px.unwrap_or(0),
-                png,
-                req.quality.unwrap_or(85).clamp(1, 100) as u8,
-                req.supersample_max.unwrap_or(1),
-            ) {
-                Ok(bytes) => {
-                    eprintln!(
-                        "[render] engine=hayro (requested={}) imposition {}x{} cells dpi={} {:?}",
-                        engine.name(),
-                        req.cols,
-                        req.rows,
-                        req.dpi,
-                        t0.elapsed()
-                    );
-                    use base64::Engine as _;
-                    // 画像ファイルとして保存される JPEG は、jpegtran 方式で可逆最適化する
-                    let bytes = if png {
-                        bytes
-                    } else {
-                        crate::jpeg_optimize::optimize_or_keep(bytes)
-                    };
-                    return Ok(RenderImpositionResponse {
-                        ok: true,
-                        image_b64: base64::engine::general_purpose::STANDARD.encode(&bytes),
-                        format: req.format.clone().unwrap_or_else(|| "jpeg".into()),
-                    });
-                }
-                Err(e) if engine == crate::render::Engine::Hayro => {
-                    eprintln!("[render] engine=hayro imposition failed (no fallback): {e}");
-                    return Err(CoreError::Internal(format!("hayro imposition: {e}")));
-                }
-                Err(e) => crate::engine_notice::report_fallback(
-                    "imposition",
-                    Some(req.path.as_str()),
-                    None,
-                    &e.to_string(),
-                ),
-            }
-        }
-        #[cfg(not(feature = "hayro"))]
-        eprintln!(
-            "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-            engine.name()
-        );
-    }
-
-    let mu_input = crate::font_gidfix_lopdf::mupdf_input(req.path.as_str());
-    let c_path =
-        CString::new(mu_input.path()).map_err(|_| CoreError::InvalidArg("invalid path".into()))?;
-
-    let fmt_str = req.format.as_deref().unwrap_or("jpeg");
-    let fmt_int: i32 = if fmt_str == "png" { 1 } else { 0 };
-    let quality = req.quality.unwrap_or(85);
-    let gap_px = req.gap_px.unwrap_or(0);
-
-    let image_b64 = unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-        }
-        let buf = mupdf_sys::fz_new_buffer(ctx, 1024 * 1024);
-        if buf.is_null() {
-            mupdf_sys::fz_drop_context(ctx);
-            return Err(CoreError::MuPdf("fz_new_buffer failed".into()));
-        }
-        let out = mupdf_sys::fz_new_output_with_buffer(ctx, buf);
-        if out.is_null() {
-            mupdf_sys::fz_drop_buffer(ctx, buf);
-            mupdf_sys::fz_drop_context(ctx);
-            return Err(CoreError::MuPdf("fz_new_output_with_buffer failed".into()));
-        }
-
-        let mut res = FfiResult::default();
-        kozou_render_imposition(
-            ctx,
-            c_path.as_ptr(),
-            req.layout_w.unwrap_or(0.0),
-            req.layout_h.unwrap_or(0.0),
-            req.layout_em.unwrap_or(0.0),
-            req.page_nums.as_ptr(),
-            req.page_nums.len() as i32,
-            req.cols,
-            req.rows,
-            req.dpi,
-            fmt_int,
-            quality,
-            gap_px,
-            req.supersample_max.unwrap_or(1),
-            out,
-            &mut res,
-        );
-
-        mupdf_sys::fz_close_output(ctx, out);
-        mupdf_sys::fz_drop_output(ctx, out);
-
-        if res.ok == 0 {
-            mupdf_sys::fz_drop_buffer(ctx, buf);
-            mupdf_sys::fz_drop_context(ctx);
-            return Err(CoreError::MuPdf(format!("{res}")));
-        }
-
-        let mut data_ptr: *const u8 = std::ptr::null();
-        let len = kozou_buffer_get_data(ctx, buf, &mut data_ptr);
-        let b64 = if len > 0 && !data_ptr.is_null() {
-            use base64::Engine;
-            let raw = std::slice::from_raw_parts(data_ptr, len).to_vec();
-            // 画像ファイルとして保存される JPEG は、jpegtran 方式で可逆最適化する
-            #[cfg(feature = "jpeg-optimize")]
-            let raw = if fmt_str != "png" {
-                crate::jpeg_optimize::optimize_or_keep(raw)
-            } else {
-                raw
-            };
-            base64::engine::general_purpose::STANDARD.encode(&raw)
-        } else {
-            String::new()
-        };
-        kozou_drop_buffer(ctx, buf);
-        mupdf_sys::fz_drop_context(ctx);
-        b64
-    };
-
+    use base64::Engine as _;
     Ok(RenderImpositionResponse {
         ok: true,
-        image_b64,
-        format: fmt_str.to_string(),
+        image_b64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        format: req.format.clone().unwrap_or_else(|| "jpeg".into()),
     })
 }
 
@@ -1754,8 +1634,6 @@ pub struct RasterizeImpositionResponse {
 pub fn rasterize_imposition(
     req: &RasterizeImpositionRequest,
 ) -> Result<RasterizeImpositionResponse> {
-    use crate::ffi::{FfiResult, kozou_new_context, kozou_rasterize_imposition};
-    use std::ffi::CString;
 
     let cells_per_sheet = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * cells_per_sheet) as usize;
@@ -1767,9 +1645,6 @@ pub fn rasterize_imposition(
         )));
     }
 
-    let c_output = CString::new(req.output.as_str())
-        .map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
-
     // 出力先ディレクトリを作成
     if let Some(parent) = std::path::Path::new(&req.output).parent()
         && !parent.as_os_str().is_empty()
@@ -1777,125 +1652,24 @@ pub fn rasterize_imposition(
         let _ = std::fs::create_dir_all(parent);
     }
 
-    // hayro (描画) + lopdf (PDF 組み立て) での出力。"auto" は失敗時に MuPDF 実装へフォールバック。
-    let engine = crate::render::Engine::resolve_default();
-    if engine != crate::render::Engine::MuPdf {
-        #[cfg(feature = "hayro")]
-        {
-            let t0 = std::time::Instant::now();
-            match crate::render_hayro::rasterize_imposition_pdf(
-                &req.input,
-                &req.output,
-                &req.sheet_pages,
-                cells_per_sheet as usize,
-                req.cols,
-                req.rows,
-                req.dpi,
-                req.gap_px.unwrap_or(0),
-                req.use_png.unwrap_or(false),
-                req.quality.unwrap_or(85).clamp(1, 100) as u8,
-                req.supersample_max.unwrap_or(1),
-            ) {
-                Ok(()) => {
-                    eprintln!(
-                        "[render] engine=hayro (requested={}) rasterize_imposition {} sheets {:?}",
-                        engine.name(),
-                        req.n_sheets,
-                        t0.elapsed()
-                    );
-                    // 入力PDFのメタデータ（/Info）を出力に継承する
-                    let metadata = crate::compress::collect_metadata(&req.input);
-                    if !metadata.is_empty() {
-                        crate::compress::copy_metadata_after_write(&req.output, &metadata);
-                    }
-                    let ob = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
-                    return Ok(RasterizeImpositionResponse {
-                        ok: true,
-                        output_bytes: ob,
-                    });
-                }
-                Err(e) if engine == crate::render::Engine::Hayro => {
-                    eprintln!(
-                        "[render] engine=hayro rasterize_imposition failed (no fallback): {e}"
-                    );
-                    return Err(CoreError::Internal(format!(
-                        "hayro rasterize_imposition: {e}"
-                    )));
-                }
-                Err(e) => crate::engine_notice::report_fallback(
-                    "rasterize_imposition",
-                    Some(req.input.as_str()),
-                    None,
-                    &e.to_string(),
-                ),
-            }
-        }
-        #[cfg(not(feature = "hayro"))]
-        eprintln!(
-            "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-            engine.name()
-        );
-    }
-
-    // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
-    // 一時コピーを渡す (直すものが無ければ元のまま)。
-    let mu_input = crate::font_gidfix_lopdf::mupdf_input(req.input.as_str());
-    let c_input = CString::new(mu_input.path())
-        .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-
-    let tmp_dir = {
-        let base = std::env::temp_dir().join("pdf-kozou");
-        let _ = std::fs::create_dir_all(&base);
-        base
-    };
-    let c_tmp_dir = CString::new(tmp_dir.to_string_lossy().as_ref())
-        .map_err(|_| CoreError::InvalidArg("invalid tmp_dir path".into()))?;
-
-    let quality = req.quality.unwrap_or(85);
-    let use_png = if req.use_png.unwrap_or(false) { 1 } else { 0 };
-    let gap_px = req.gap_px.unwrap_or(0);
-
-    unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-        }
-        let mut res = FfiResult::default();
-        kozou_rasterize_imposition(
-            ctx,
-            c_input.as_ptr(),
-            c_output.as_ptr(),
-            req.layout_w.unwrap_or(0.0),
-            req.layout_h.unwrap_or(0.0),
-            req.layout_em.unwrap_or(0.0),
-            req.sheet_pages.as_ptr(),
-            req.n_sheets,
-            cells_per_sheet,
-            req.cols,
-            req.rows,
-            req.dpi,
-            quality,
-            use_png,
-            gap_px,
-            req.supersample_max.unwrap_or(1),
-            c_tmp_dir.as_ptr(),
-            &mut res,
-        );
-        mupdf_sys::fz_drop_context(ctx);
-        if res.ok == 0 {
-            return Err(CoreError::MuPdf(format!("{res}")));
-        }
-    }
-
-    // MuPDF が埋め込んだ JPEG を、jpegtran 方式で可逆最適化する (hayro 経路と同じ結果にそろえる)
-    crate::render::optimize_output_pdf_jpegs(&req.output);
-
-    // 入力PDFのメタデータ（/Info）を出力に継承する（他の画像PDF出力と同様）
+    crate::render_hayro::rasterize_imposition_pdf(
+        &req.input,
+        &req.output,
+        &req.sheet_pages,
+        cells_per_sheet as usize,
+        req.cols,
+        req.rows,
+        req.dpi,
+        req.gap_px.unwrap_or(0),
+        req.use_png.unwrap_or(false),
+        req.quality.unwrap_or(85).clamp(1, 100) as u8,
+        req.supersample_max.unwrap_or(1),
+    )
+    .map_err(|e| CoreError::Internal(format!("hayro rasterize_imposition: {e}")))?;
     let metadata = crate::compress::collect_metadata(&req.input);
     if !metadata.is_empty() {
         crate::compress::copy_metadata_after_write(&req.output, &metadata);
     }
-
     let ob = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
     Ok(RasterizeImpositionResponse {
         ok: true,
@@ -1939,13 +1713,6 @@ pub struct SplitImpositionPdfResponse {
 /// 各セルを1ページ（A4相当）として、cells で指定された順に並べた画像PDFを作る。
 /// 例: A3×2(booklet)を A4×4(読み順)に戻す。
 pub fn split_imposition_pdf(req: &SplitImpositionPdfRequest) -> Result<SplitImpositionPdfResponse> {
-    use crate::ffi::{FfiResult, kozou_new_context, kozou_split_imposition_pdf};
-    use std::ffi::CString;
-
-    let c_input = CString::new(req.input.as_str())
-        .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-    let c_output = CString::new(req.output.as_str())
-        .map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
 
     if let Some(parent) = std::path::Path::new(&req.output).parent()
         && !parent.as_os_str().is_empty()
@@ -1953,110 +1720,22 @@ pub fn split_imposition_pdf(req: &SplitImpositionPdfRequest) -> Result<SplitImpo
         let _ = std::fs::create_dir_all(parent);
     }
 
-    // hayro (描画) + lopdf (PDF 組み立て) での出力。"auto" は失敗時に MuPDF 実装へフォールバック。
-    let engine = crate::render::Engine::resolve_default();
-    if engine != crate::render::Engine::MuPdf {
-        #[cfg(feature = "hayro")]
-        {
-            let t0 = std::time::Instant::now();
-            match crate::render_hayro::split_cells_pdf(
-                &req.input,
-                &req.output,
-                &req.cells,
-                req.cols,
-                req.rows,
-                req.dpi,
-                req.use_png.unwrap_or(false),
-                req.quality.unwrap_or(85).clamp(1, 100) as u8,
-                req.supersample_max.unwrap_or(1),
-            ) {
-                Ok(()) => {
-                    eprintln!(
-                        "[render] engine=hayro (requested={}) split_imposition {} cells {:?}",
-                        engine.name(),
-                        req.cells.len(),
-                        t0.elapsed()
-                    );
-                    // 入力PDFのメタデータ（/Info）を出力に継承する
-                    let metadata = crate::compress::collect_metadata(&req.input);
-                    if !metadata.is_empty() {
-                        crate::compress::copy_metadata_after_write(&req.output, &metadata);
-                    }
-                    let ob = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
-                    return Ok(SplitImpositionPdfResponse {
-                        ok: true,
-                        output_bytes: ob,
-                    });
-                }
-                Err(e) if engine == crate::render::Engine::Hayro => {
-                    eprintln!("[render] engine=hayro split_imposition failed (no fallback): {e}");
-                    return Err(CoreError::Internal(format!("hayro split_imposition: {e}")));
-                }
-                Err(e) => crate::engine_notice::report_fallback(
-                    "split_imposition_pdf",
-                    Some(req.input.as_str()),
-                    None,
-                    &e.to_string(),
-                ),
-            }
-        }
-        #[cfg(not(feature = "hayro"))]
-        eprintln!(
-            "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-            engine.name()
-        );
-    }
-
-    let tmp_dir = {
-        let base = std::env::temp_dir().join("pdf-kozou");
-        let _ = std::fs::create_dir_all(&base);
-        base
-    };
-    let c_tmp_dir = CString::new(tmp_dir.to_string_lossy().as_ref())
-        .map_err(|_| CoreError::InvalidArg("invalid tmp_dir path".into()))?;
-
-    // [[page,row,col],...] を平坦化
-    let flat: Vec<i32> = req.cells.iter().flat_map(|c| c.iter().copied()).collect();
-    let n_cells = req.cells.len() as i32;
-
-    let quality = req.quality.unwrap_or(85);
-    let use_png = if req.use_png.unwrap_or(false) { 1 } else { 0 };
-
-    unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-        }
-        let mut res = FfiResult::default();
-        kozou_split_imposition_pdf(
-            ctx,
-            c_input.as_ptr(),
-            c_output.as_ptr(),
-            req.layout_w.unwrap_or(0.0),
-            req.layout_h.unwrap_or(0.0),
-            req.layout_em.unwrap_or(0.0),
-            flat.as_ptr(),
-            n_cells,
-            req.cols,
-            req.rows,
-            req.dpi,
-            quality,
-            use_png,
-            c_tmp_dir.as_ptr(),
-            &mut res,
-        );
-        mupdf_sys::fz_drop_context(ctx);
-        if res.ok == 0 {
-            return Err(CoreError::MuPdf(format!("{res}")));
-        }
-    }
-
-    // 入力PDFのメタデータ（/Info）を出力に継承する（他の画像PDF出力と同様）
+    crate::render_hayro::split_cells_pdf(
+        &req.input,
+        &req.output,
+        &req.cells,
+        req.cols,
+        req.rows,
+        req.dpi,
+        req.use_png.unwrap_or(false),
+        req.quality.unwrap_or(85).clamp(1, 100) as u8,
+        req.supersample_max.unwrap_or(1),
+    )
+    .map_err(|e| CoreError::Internal(format!("hayro split_imposition: {e}")))?;
     let metadata = crate::compress::collect_metadata(&req.input);
     if !metadata.is_empty() {
         crate::compress::copy_metadata_after_write(&req.output, &metadata);
     }
-
     let ob = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
     Ok(SplitImpositionPdfResponse {
         ok: true,
@@ -2109,9 +1788,6 @@ pub struct ComposeImpositionPdfKeepTextResponse {
 pub fn compose_imposition_pdf_keep_text(
     req: &ComposeImpositionPdfKeepTextRequest,
 ) -> Result<ComposeImpositionPdfKeepTextResponse> {
-    use crate::compress::strip_fully_buried_text_for_keep_text;
-    use crate::ffi::{FfiResult, kozou_compose_imposition_pdf_keep_text, kozou_new_context};
-    use std::ffi::CString;
 
     let per = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * per) as usize;
@@ -2136,123 +1812,8 @@ pub fn compose_imposition_pdf_keep_text(
         let _ = std::fs::create_dir_all(parent);
     }
 
-    // hayro (描画) + lopdf (面付け・テキスト層・PDF 組み立て) での生成。
-    // "auto" は、失敗したとき (未対応の部品など) MuPDF 実装へフォールバックする。
-    let engine = crate::render::Engine::resolve_default();
-    if engine != crate::render::Engine::MuPdf {
-        #[cfg(feature = "hayro")]
-        {
-            let t0 = std::time::Instant::now();
-            match crate::compress::compose_imposition_keep_text_hayro(req) {
-                Ok(()) => {
-                    eprintln!(
-                        "[render] engine=hayro (requested={}) keep-text imposition {} sheets {:?}",
-                        engine.name(),
-                        req.n_sheets,
-                        t0.elapsed()
-                    );
-                    let ob = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
-                    return Ok(ComposeImpositionPdfKeepTextResponse {
-                        ok: true,
-                        output_bytes: ob,
-                    });
-                }
-                Err(e) if engine == crate::render::Engine::Hayro => {
-                    eprintln!(
-                        "[render] engine=hayro keep-text imposition failed (no fallback): {e}"
-                    );
-                    return Err(CoreError::Internal(format!(
-                        "hayro keep-text imposition: {e}"
-                    )));
-                }
-                Err(e) => crate::engine_notice::report_fallback(
-                    "keep-text-imposition",
-                    Some(req.input.as_str()),
-                    None,
-                    &e.to_string(),
-                ),
-            }
-        }
-        #[cfg(not(feature = "hayro"))]
-        eprintln!(
-            "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-            engine.name()
-        );
-    }
-
-    let tmp_dir_path = {
-        let base = std::env::temp_dir().join("pdf-kozou");
-        let _ = std::fs::create_dir_all(&base);
-        base
-    };
-
-    // kozou_compose_image_pdf_keep_text (1up) と同じ理由: オブジェクト裏に
-    // 完全に隠れているテキストが、背景ラスタ化によって前面レイヤーに
-    // 誤って現れる問題への対処。前処理済みの一時ファイルがあれば、
-    // それをこのシート合成の実際の入力として使う。前処理は失敗しても
-    // None を返すだけなので、対象なし/検出失敗時は常に元の input に
-    // フォールバックする。
-    let buried_stripped = strip_fully_buried_text_for_keep_text(&req.input, &tmp_dir_path, None);
-    let compose_input: &str = buried_stripped
-        .as_deref()
-        .and_then(|p| p.to_str())
-        .unwrap_or(req.input.as_str());
-    // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
-    // 一時コピーを渡す (1up のキープテキストと同じ。直すものが無ければ元のまま)。
-    let gid_fixed_input = crate::font_gidfix_lopdf::fixed_copy_file(compose_input, &tmp_dir_path);
-    let compose_input: String = gid_fixed_input
-        .as_ref()
-        .and_then(|c| c.path().to_str())
-        .unwrap_or(compose_input)
-        .to_string();
-
-    let c_input = CString::new(compose_input.as_str())
-        .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-    let c_output = CString::new(req.output.as_str())
-        .map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
-
-    let tmp_dir = tmp_dir_path.to_string_lossy().to_string();
-    let c_tmp_dir = CString::new(tmp_dir).unwrap_or_default();
-
-    unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-        }
-        let mut res = FfiResult::default();
-        kozou_compose_imposition_pdf_keep_text(
-            ctx,
-            c_input.as_ptr(),
-            c_output.as_ptr(),
-            req.dpi.unwrap_or(150.0),
-            req.quality.unwrap_or(85),
-            if req.use_png.unwrap_or(false) { 1 } else { 0 },
-            req.target_w,
-            req.target_h,
-            req.cols,
-            req.rows,
-            req.sheet_pages.as_ptr(),
-            req.n_sheets,
-            req.gutter.unwrap_or(0.0),
-            req.margin.unwrap_or(0.0),
-            if req.auto_orient.unwrap_or(false) {
-                1
-            } else {
-                0
-            },
-            req.supersample_max.unwrap_or(1),
-            c_tmp_dir.as_ptr(),
-            &mut res,
-        );
-        mupdf_sys::fz_drop_context(ctx);
-        if res.ok == 0 {
-            return Err(CoreError::MuPdf(format!("{res}")));
-        }
-    }
-
-    // 背景ラスタ (JPEG) を jpegtran 方式で可逆最適化する
-    crate::render::optimize_output_pdf_jpegs(&req.output);
-
+    crate::compress::compose_imposition_keep_text_hayro(req)
+        .map_err(|e| CoreError::Internal(format!("hayro keep-text imposition: {e}")))?;
     let ob = std::fs::metadata(&req.output).map(|m| m.len()).unwrap_or(0);
     Ok(ComposeImpositionPdfKeepTextResponse {
         ok: true,
@@ -2432,11 +1993,6 @@ pub struct SplitCellRenderResponse {
 /// 面付け解除した1セルを画像（JPEG/PNG/SVG）としてレンダリングし base64 で返す。
 /// 個別画像ファイル出力用。呼び出し側が出力順にループして保存する。
 pub fn split_cell_render(req: &SplitCellRenderRequest) -> Result<SplitCellRenderResponse> {
-    use crate::ffi::{
-        FfiResult, kozou_buffer_get_data, kozou_drop_buffer, kozou_new_context,
-        kozou_split_cell_render,
-    };
-    use std::ffi::CString;
 
     let fmt_str = req.format.as_deref().unwrap_or("jpeg");
     let fmt_int: i32 = match fmt_str {
@@ -2446,175 +2002,42 @@ pub fn split_cell_render(req: &SplitCellRenderRequest) -> Result<SplitCellRender
     };
     let quality = req.quality.unwrap_or(85);
 
-    // hayro での出力 (JPEG / PNG / SVG)。"auto" は失敗時に MuPDF 実装へフォールバック。
-    let engine = crate::render::Engine::resolve_default();
-    if engine != crate::render::Engine::MuPdf {
-        #[cfg(feature = "hayro")]
-        {
-            let t0 = std::time::Instant::now();
-            let result = if fmt_int == 2 {
-                crate::render_hayro::render_split_cell_svg(
-                    &req.input,
-                    req.page,
-                    req.cols,
-                    req.rows,
-                    req.cell_row,
-                    req.cell_col,
-                )
-                .map(|svg| {
-                    let metadata = crate::compress::collect_metadata(&req.input);
-                    if metadata.is_empty() {
-                        svg.into_bytes()
-                    } else {
-                        crate::render::embed_metadata_svg(svg, &metadata).into_bytes()
-                    }
-                })
+    let result = if fmt_int == 2 {
+        crate::render_hayro::render_split_cell_svg(
+            &req.input,
+            req.page,
+            req.cols,
+            req.rows,
+            req.cell_row,
+            req.cell_col,
+        )
+        .map(|svg| {
+            let metadata = crate::compress::collect_metadata(&req.input);
+            if metadata.is_empty() {
+                svg.into_bytes()
             } else {
-                crate::render_hayro::render_split_cell_encoded(
-                    &req.input,
-                    req.page,
-                    req.cols,
-                    req.rows,
-                    req.cell_row,
-                    req.cell_col,
-                    req.dpi,
-                    fmt_int == 1,
-                    quality.clamp(1, 100) as u8,
-                    req.supersample_max.unwrap_or(1),
-                )
-            };
-            match result {
-                Ok(bytes) => {
-                    eprintln!(
-                        "[render] engine=hayro (requested={}) split_cell p{} ({},{}) {:?}",
-                        engine.name(),
-                        req.page,
-                        req.cell_row,
-                        req.cell_col,
-                        t0.elapsed()
-                    );
-                    use base64::Engine as _;
-                    return Ok(SplitCellRenderResponse {
-                        ok: true,
-                        data_b64: base64::engine::general_purpose::STANDARD.encode(&bytes),
-                        format: fmt_str.to_string(),
-                    });
-                }
-                Err(e) if engine == crate::render::Engine::Hayro => {
-                    eprintln!("[render] engine=hayro split_cell failed (no fallback): {e}");
-                    return Err(CoreError::Internal(format!("hayro split_cell: {e}")));
-                }
-                Err(e) => crate::engine_notice::report_fallback(
-                    if fmt_int == 2 {
-                        "split_cell_svg"
-                    } else {
-                        "split_cell_render"
-                    },
-                    Some(req.input.as_str()),
-                    Some(req.page - 1),
-                    &e.to_string(),
-                ),
+                crate::render::embed_metadata_svg(svg, &metadata).into_bytes()
             }
-        }
-        #[cfg(not(feature = "hayro"))]
-        eprintln!(
-            "[render] engine={} requested but this build has no \"hayro\" feature; using mupdf",
-            engine.name()
-        );
-    }
-
-    // MuPDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) を描けないので、直した
-    // 一時コピーを渡す (直すものが無ければ元のまま)。
-    let mu_input = crate::font_gidfix_lopdf::mupdf_input(req.input.as_str());
-    let c_input = CString::new(mu_input.path())
-        .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
-
-    let data_b64 = unsafe {
-        let ctx = kozou_new_context();
-        if ctx.is_null() {
-            return Err(CoreError::MuPdf("kozou_new_context failed".into()));
-        }
-        let buf = mupdf_sys::fz_new_buffer(ctx, 1024 * 1024);
-        if buf.is_null() {
-            mupdf_sys::fz_drop_context(ctx);
-            return Err(CoreError::MuPdf("fz_new_buffer failed".into()));
-        }
-        let out = mupdf_sys::fz_new_output_with_buffer(ctx, buf);
-        if out.is_null() {
-            mupdf_sys::fz_drop_buffer(ctx, buf);
-            mupdf_sys::fz_drop_context(ctx);
-            return Err(CoreError::MuPdf("fz_new_output_with_buffer failed".into()));
-        }
-
-        let mut res = FfiResult::default();
-        kozou_split_cell_render(
-            ctx,
-            c_input.as_ptr(),
-            req.layout_w.unwrap_or(0.0),
-            req.layout_h.unwrap_or(0.0),
-            req.layout_em.unwrap_or(0.0),
+        })
+    } else {
+        crate::render_hayro::render_split_cell_encoded(
+            &req.input,
             req.page,
             req.cols,
             req.rows,
             req.cell_row,
             req.cell_col,
             req.dpi,
-            fmt_int,
-            quality,
-            out,
-            &mut res,
-        );
-
-        mupdf_sys::fz_close_output(ctx, out);
-        mupdf_sys::fz_drop_output(ctx, out);
-
-        if res.ok == 0 {
-            mupdf_sys::fz_drop_buffer(ctx, buf);
-            mupdf_sys::fz_drop_context(ctx);
-            return Err(CoreError::MuPdf(format!("{res}")));
-        }
-
-        let mut data_ptr: *const u8 = std::ptr::null();
-        let len = kozou_buffer_get_data(ctx, buf, &mut data_ptr);
-        let b64 = if len > 0 && !data_ptr.is_null() {
-            use base64::Engine;
-            base64::engine::general_purpose::STANDARD
-                .encode(std::slice::from_raw_parts(data_ptr, len))
-        } else {
-            String::new()
-        };
-        kozou_drop_buffer(ctx, buf);
-        mupdf_sys::fz_drop_context(ctx);
-        b64
+            fmt_int == 1,
+            quality.clamp(1, 100) as u8,
+            req.supersample_max.unwrap_or(1),
+        )
     };
-
-    // SVG 出力の場合、入力PDFのメタデータを <metadata> ブロックとして埋め込む
-    // （通常の画像変換 render_svg と同じ仕組みを流用）。
-    // JPEG/PNG は save_base64_image 側で EXIF/PNG チャンクとして埋め込まれる。
-    let data_b64 = if fmt_int == 2 && !data_b64.is_empty() {
-        use base64::Engine;
-        match base64::engine::general_purpose::STANDARD.decode(&data_b64) {
-            Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(svg_str) => {
-                    let metadata = crate::compress::collect_metadata(&req.input);
-                    if metadata.is_empty() {
-                        data_b64
-                    } else {
-                        let patched = crate::render::embed_metadata_svg(svg_str, &metadata);
-                        base64::engine::general_purpose::STANDARD.encode(patched.as_bytes())
-                    }
-                }
-                Err(_) => data_b64,
-            },
-            Err(_) => data_b64,
-        }
-    } else {
-        data_b64
-    };
-
+    let bytes = result.map_err(|e| CoreError::Internal(format!("hayro split_cell: {e}")))?;
+    use base64::Engine as _;
     Ok(SplitCellRenderResponse {
         ok: true,
-        data_b64,
+        data_b64: base64::engine::general_purpose::STANDARD.encode(&bytes),
         format: fmt_str.to_string(),
     })
 }

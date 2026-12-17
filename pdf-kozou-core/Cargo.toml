@@ -8,8 +8,9 @@ repository = "https://github.com/phoepsilonix/pdf-kozou.git"
 authors = ["Masato TOYOSHIMA <phoepsilonix@gmail.com>"]
 
 [features]
+default = ["hayro"]
 # hayro (純 Rust の PDF ラスタライザ) による描画。埋め込みフォントなしの PDF は
-# OS のシステムフォントで代替する。既定は無効 (従来どおり MuPDF のみ)。
+# OS のシステムフォントで代替する。描画は hayro だけなので、この feature は必須。
 # hayro 0.9 は Rust 1.92 以上が必要。
 hayro = ["dep:hayro", "dep:hayro-svg", "dep:fontdb", "jpeg-optimize", "mozjpeg"]
 # JPEG の可逆最適化 (jpegtran 方式。純 Rust の libjpeg-turbo-rs)

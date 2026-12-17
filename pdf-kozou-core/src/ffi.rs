@@ -142,28 +142,6 @@ unsafe extern "C" {
         result: *mut FfiResult,
     );
 
-    /// 指定ページをレンダリングして JPEG/PNG バイト列を返す。
-    /// Rust バインディング（mupdf::Document::open）を使わないため
-    /// Windows での font_kit フリーズが発生しない。
-    /// 戻り値の fz_buffer* は kozou_drop_buffer で解放すること。
-    pub fn kozou_render_page(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const c_char,
-        page_index: c_int,
-        dpi: f32,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        format: c_int, /* 0=JPEG, 1=PNG */
-        quality: c_int,
-        // 1以下=無効(既定・後方互換)。2〜6でdpi<300の場合のみ有効化。
-        supersample_max: c_int,
-        out_width: *mut c_int,
-        out_height: *mut c_int,
-        out_page_w_pt: *mut f32,
-        out_page_h_pt: *mut f32,
-        result: *mut FfiResult,
-    ) -> *mut mupdf_sys::fz_buffer;
 
     pub fn kozou_drop_buffer(ctx: *mut mupdf_sys::fz_context, buf: *mut mupdf_sys::fz_buffer);
 
@@ -207,68 +185,8 @@ unsafe extern "C" {
         result: *mut FfiResult,
     );
 
-    /// 特殊制御文字（ゼロ幅・双方向制御・タグ文字等）を検出して JSON を out に書く。
-    /// N-up/製本 面付けレンダリング。複数ページを1枚のpixmapに直接レンダリングして出力。
-    /// JPEG/PNG圧縮は1回のみ行うため画質劣化が最小。
-    pub fn kozou_render_imposition(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const c_char,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        page_nums: *const c_int, /* cols*rows 個の配置ページ番号(1始まり,0=空白) */
-        n_pages: c_int,
-        cols: c_int,
-        rows: c_int,
-        dpi: f32,
-        format: c_int,  /* 0=JPEG, 1=PNG */
-        quality: c_int, /* JPEG品質 1-100 */
-        gap_px: c_int,  /* セル間ギャップ px */
-        // 1以下=無効(既定・後方互換)。2〜6でdpi<300の場合のみ有効化。
-        supersample_max: c_int,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
-    pub fn kozou_rasterize_imposition(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        sheet_pages: *const c_int, /* n_sheets*cells_per_sheet 個 (1始まり,0=空白) */
-        n_sheets: c_int,
-        cells_per_sheet: c_int, /* = cols*rows */
-        cols: c_int,
-        rows: c_int,
-        dpi: f32,
-        quality: c_int, /* JPEG品質 1-100 */
-        use_png: c_int, /* 0=JPEG, 1=PNG */
-        gap_px: c_int,
-        // 1以下=無効(既定・後方互換)。2〜6でdpi<300の場合のみ有効化。
-        supersample_max: c_int,
-        tmp_dir: *const c_char,
-        result: *mut FfiResult,
-    );
 
-    pub fn kozou_split_imposition_pdf(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        cells: *const c_int, /* n_cells*3 個: (page,row,col) 連結 */
-        n_cells: c_int,
-        cols: c_int,
-        rows: c_int,
-        dpi: f32,
-        quality: c_int,
-        use_png: c_int,
-        tmp_dir: *const c_char,
-        result: *mut FfiResult,
-    );
 
     /// ベクター保持の面付け結合（n-up / 見開き製本 / ページサイズ変更）。
     /// 各元ページを出力ページ上に再生するためテキスト/ベクターが保持される。
@@ -292,48 +210,7 @@ unsafe extern "C" {
         result: *mut FfiResult,
     );
 
-    /// kozou_compose_imposition_pdf のキープテキスト版。
-    /// 非テキスト要素はシート単位で1枚の背景ラスタに焼き込み、テキストは
-    /// 「テキストのみ」のForm XObjectとして保持する。
-    pub fn kozou_compose_imposition_pdf_keep_text(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        dpi: f32,
-        quality: c_int,
-        use_png: c_int,
-        target_w: f32,
-        target_h: f32,
-        cols: c_int,
-        rows: c_int,
-        sheet_pages: *const c_int,
-        n_sheets: c_int,
-        gutter: f32,
-        margin: f32,
-        auto_orient: c_int,
-        // 1以下=無効(既定・後方互換)。2〜6でdpi<300の場合のみ有効化。
-        supersample_max: c_int,
-        tmp_dir: *const c_char,
-        result: *mut FfiResult,
-    );
 
-    pub fn kozou_split_cell_render(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        page: c_int, /* 1始まり */
-        cols: c_int,
-        rows: c_int,
-        cell_row: c_int,
-        cell_col: c_int,
-        dpi: f32,
-        format: c_int, /* 0=JPEG, 1=PNG, 2=SVG */
-        quality: c_int,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
     pub fn kozou_detect_control_chars(
         ctx: *mut mupdf_sys::fz_context,
@@ -414,70 +291,8 @@ unsafe extern "C" {
         data_out: *mut *const u8,
     ) -> usize;
 
-    /// 各ページを DPI 指定でラスタライズして画像ページの PDF を生成する。
-    /// quality: JPEG 品質 0-100 (use_png=1 のときは無視)
-    /// use_png: 0=JPEG埋め込み, 1=PNG埋め込み（可逆・無劣化）
-    /// tmp_dir: 一時ファイルを置く pdf-kozou 専用 temp ディレクトリのパス
-    /// page_indices: 0ベースのページ番号配列。NULL の場合は全ページ対象。
-    /// page_indices_len: page_indices の要素数。
-    /// supersample_max: 1以下=無効(既定・従来と同一挙動)。2〜6を指定すると、
-    /// dpi<300 の場合にのみ内部を最大 supersample_max 倍の高dpiでレンダリング
-    /// してから目標dpiへ高品質ダウンサンプリングし、細い罫線/ヘアラインの
-    /// 消失・フェードを緩和する(出力の画素数・ファイルサイズは変わらない)。
-    pub fn kozou_rasterize(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        dpi: f32,
-        quality: i32,
-        use_png: c_int,
-        tmp_dir: *const c_char,
-        page_indices: *const c_int,
-        page_indices_len: c_int,
-        supersample_max: c_int,
-        result: *mut FfiResult,
-    );
 
-    /// kozou_rasterize と同じ入出力だが、テキスト(Type3含む)を一切描画
-    /// しない背景画像を生成する。画像PDF化(フォント保持版)の Stage 1
-    /// 検証用: 「非テキスト要素だけが正しく1枚の画像に焼き込まれ、
-    /// テキストが除外されているか」を確認するための関数。
-    /// ページのテキストはこの出力には含まれない(Stage 2 で元の
-    /// コンテンツストリームと合成する前段階のため)。
-    pub fn kozou_rasterize_no_text(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        dpi: f32,
-        quality: i32,
-        use_png: c_int,
-        tmp_dir: *const c_char,
-        page_indices: *const c_int,
-        page_indices_len: c_int,
-        result: *mut FfiResult,
-    );
 
-    /// 画像PDF化(フォント保持版) Stage 2。
-    /// 非テキスト要素を1枚の背景画像に焼き込みつつ、ページの
-    /// テキスト(Type3含む)はベクターのまま(元のフォントオブジェクトを
-    /// 無変更で)残す。/Rotate!=0 のページは通常の全面ラスタライズに
-    /// 自動フォールバックする(テキストは保持されない)。
-    /// supersample_max: kozou_rasterize と同じ意味。背景画像(非テキスト要素)
-    /// のレンダリングと、/Rotate!=0 ページの全面ラスタライズ・フォールバック
-    /// の両方に適用される。
-    pub fn kozou_compose_image_pdf_keep_text(
-        ctx: *mut mupdf_sys::fz_context,
-        input: *const c_char,
-        output: *const c_char,
-        dpi: f32,
-        quality: i32,
-        use_png: c_int,
-        tmp_dir: *const c_char,
-        page_indices: *const c_int,
-        page_indices_len: c_int,
-        supersample_max: c_int,
-        result: *mut FfiResult,
-    );
 }
 
 /// `fz_new_context()` で独立に作った `fz_context` は、mupdf-rs クレート

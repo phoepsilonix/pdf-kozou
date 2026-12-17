@@ -19,7 +19,6 @@ import { useGidFixNoticeStore } from "../store/useGidFixNoticeStore";
 import { requestBatchCancel } from "./batchCancel";
 import { changeGidFix, getGidFixMode, subscribeGidFix } from "./gidFix";
 import { getCurrentLocale, translate } from "./i18n";
-import { getRenderEngine } from "./renderEngine";
 import { getGidFixNeed, type OutputGuardKind, setInfoHook, setOutputGuard } from "./tauri";
 
 function baseName(p: string): string {
@@ -39,7 +38,7 @@ let chain: Promise<void> = Promise.resolve();
 
 async function decide(kind: OutputGuardKind, paths: string[]): Promise<void> {
   if (getGidFixMode() === "on" || suppress) return;
-  if (kind === "image" && getRenderEngine() !== "mupdf") return;
+  if (kind === "image") return;
   const targets = [...new Set(paths)].filter((p) => p && !isInternalTemp(p));
   const needs: { path: string; count: number }[] = [];
   for (const path of targets) {

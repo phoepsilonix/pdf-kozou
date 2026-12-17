@@ -9,7 +9,6 @@
 //
 // 画像変換 (画像書き出し・画像化 PDF・面付け・テキスト保持版) に反映される。
 // ビューワーの描画には、トレリスだけは使わない (ページ送りを遅くしないため)。
-// 描画エンジン (lib/renderEngine.ts) が hayro / auto のときだけ意味を持つ。
 
 import { useSyncExternalStore } from "react";
 import { getHayroJpegInfo, setHayroJpegCore } from "./tauri";

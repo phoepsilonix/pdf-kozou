@@ -14,7 +14,6 @@ import {
   useHayroStroke,
 } from "../lib/hayroStroke";
 import { useI18n } from "../lib/i18n";
-import { useRenderEngine } from "../lib/renderEngine";
 import { EngineDropdown } from "./EngineDropdown";
 import { NumInput } from "./NumInput";
 
@@ -23,9 +22,7 @@ const formatNum = (val: number): string => Number(val.toFixed(5)).toString();
 
 export function HayroStrokeControl() {
   const { t } = useI18n();
-  const { engine, available } = useRenderEngine();
   const { mode, customPath, customText, recommendedPath, recommendedText } = useHayroStroke();
-  if (available.length < 2 || engine === "mupdf") return null;
   const label = (id: HayroStrokeMode) =>
     id === "custom"
       ? `${t("hayro_stroke.custom")} ${customPath} / ${customText}`

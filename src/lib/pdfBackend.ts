@@ -9,7 +9,6 @@
 //   lopdf : lopdf だけを使う。失敗はフォールバックせずエラーにする
 //           (MuPDF への依存がどの操作に残っているかを調べる検証用)
 //
-// 描画エンジン (lib/renderEngine.ts) とは独立した設定。
 
 import { useSyncExternalStore } from "react";
 import { getBackendInfo, setPdfBackendCore } from "./tauri";
