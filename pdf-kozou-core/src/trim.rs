@@ -269,7 +269,7 @@ type Rect4 = (f32, f32, f32, f32);
 
 /// ページの箱（MediaBox / CropBox）。親 Pages ノードからの継承を見る。
 /// 4 要素すべてが数値の配列だけを受け付け、(小,小,大,大) に正規化して返す。
-fn lp_box(doc: &lopdf::Document, page_id: lopdf::ObjectId, key: &[u8]) -> Option<Rect4> {
+pub(crate) fn lp_box(doc: &lopdf::Document, page_id: lopdf::ObjectId, key: &[u8]) -> Option<Rect4> {
     use lopdf::Object;
     let obj = crate::merge::inherited_attr(doc, page_id, key)?;
     let Object::Array(a) = crate::info::lp_resolve(doc, &obj)? else {

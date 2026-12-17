@@ -116,7 +116,6 @@ unsafe extern "C" {
 
 
 
-    pub fn kozou_drop_buffer(ctx: *mut mupdf_sys::fz_context, buf: *mut mupdf_sys::fz_buffer);
 
 
 
@@ -126,27 +125,11 @@ unsafe extern "C" {
 
 
 
-    pub fn kozou_collect_xobj_bboxes(
-        ctx: *mut mupdf_sys::fz_context,
-        path: *const std::os::raw::c_char,
-        page_index: std::os::raw::c_int,
-        layout_w: f32,
-        layout_h: f32,
-        layout_em: f32,
-        out: *mut mupdf_sys::fz_output,
-        result: *mut FfiResult,
-    );
 
 
 
 
 
-    /// fz_buffer の内容ポインタと長さを返す
-    pub fn kozou_buffer_get_data(
-        ctx: *mut mupdf_sys::fz_context,
-        buf: *mut mupdf_sys::fz_buffer,
-        data_out: *mut *const u8,
-    ) -> usize;
 
 
 

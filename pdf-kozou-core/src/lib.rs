@@ -34,6 +34,7 @@ pub mod jpeg_lossless;
 pub mod jpeg_optimize;
 pub mod keeptext_mode;
 pub mod merge;
+mod page_text;
 mod pattern_fix_lopdf;
 pub mod render;
 #[cfg(feature = "hayro")]

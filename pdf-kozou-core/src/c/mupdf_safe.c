@@ -3111,22 +3111,6 @@ static pdf_obj *kozou_build_text_only_form(
 /*          使用後に kozou_drop_buffer で解放すること。               */
 /* format: 0=JPEG, 1=PNG                                              */
 
-void kozou_drop_buffer(fz_context *ctx, fz_buffer *buf)
-{
-    if (buf) fz_drop_buffer(ctx, buf);
-}
-
-/* fz_buffer の内容を取得するヘルパー */
-size_t kozou_buffer_get_data(fz_context *ctx, fz_buffer *buf,
-                              const unsigned char **data_out)
-{
-    if (!buf || !data_out) return 0;
-    unsigned char *data = NULL;
-    size_t len = fz_buffer_storage(ctx, buf, &data);
-    *data_out = data;
-    return len;
-}
-
 /* ================================================================== */
 /* 隠しテキスト検出                                                     */
 /* ================================================================== */
@@ -7195,83 +7179,6 @@ static void kozou_collect_xobj_recursive(
             kozou_collect_xobj_recursive(
                 cx, child_res, combined, xref, depth + 1);
         }
-    }
-}
-
-void kozou_collect_xobj_bboxes(
-    fz_context   *ctx,
-    const char   *path,
-    int           page_index,
-    float         layout_w,
-    float         layout_h,
-    float         layout_em,
-    fz_output    *out,
-    FfiResult    *result)
-{
-    pdf_document *pdf  = NULL;
-    fz_page      *page = NULL;
-    fz_var(pdf);
-    fz_var(page);
-
-    fz_try(ctx) {
-        pdf = (pdf_document *)fz_open_document(ctx, path);
-        if (!pdf)
-            fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF");
-
-        if (fz_is_document_reflowable(ctx, (fz_document *)pdf)) {
-            float w  = layout_w  > 0 ? layout_w  : 450.0f;
-            float h  = layout_h  > 0 ? layout_h  : 600.0f;
-            float em = layout_em > 0 ? layout_em : 12.0f;
-            fz_layout_document(ctx, (fz_document *)pdf, w, h, em);
-        }
-
-        int total = pdf_count_pages(ctx, pdf);
-        if (page_index < 0 || page_index >= total)
-            fz_throw(ctx, FZ_ERROR_ARGUMENT, "page out of range");
-
-        page = fz_load_page(ctx, (fz_document *)pdf, page_index);
-        pdf_page *ppage = (pdf_page *)page;
-
-        fz_rect page_mediabox = pdf_bound_page(ctx, ppage, FZ_MEDIA_BOX);
-        fz_rect page_cropbox  = pdf_bound_page(ctx, ppage, FZ_CROP_BOX);
-        float page_h = page_mediabox.y1 - page_mediabox.y0;
-
-        /* ページ → デバイス座標の CTM */
-        fz_matrix page_ctm = fz_identity;
-        pdf_page_transform(ctx, ppage, &page_mediabox, &page_ctm);
-
-        /* ページのリソース */
-        pdf_obj *resources = pdf_page_resources(ctx, ppage);
-
-        KozouXObjCollectCtx cx = {
-            .ctx    = ctx,
-            .pdf    = pdf,
-            .out    = out,
-            .first  = 1,
-            .page_h = page_h,
-        };
-
-        fz_write_printf(ctx, out,
-            "{\"ok\":true,\"page_h\":%.3f,"
-            "\"cropbox\":[%.3f,%.3f,%.3f,%.3f],"
-            "\"entries\":[",
-            page_h,
-            page_cropbox.x0, page_cropbox.y0,
-            page_cropbox.x1, page_cropbox.y1);
-
-        /* ページリソースから再帰収集（container_xref=0 はページレベル）*/
-        if (resources)
-            kozou_collect_xobj_recursive(&cx, resources, page_ctm, 0, 0);
-
-        fz_write_printf(ctx, out, "]}");
-        set_ok(result);
-    }
-    fz_always(ctx) {
-        if (page) fz_drop_page(ctx, page);
-        if (pdf)  fz_drop_document(ctx, (fz_document *)pdf);
-    }
-    fz_catch(ctx) {
-        set_err(result, fz_caught_message(ctx));
     }
 }
 
