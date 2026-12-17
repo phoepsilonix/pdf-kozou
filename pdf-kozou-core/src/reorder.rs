@@ -41,6 +41,7 @@ pub struct ReorderResponse {
 /// 従来の MuPDF 実装へフォールバックする（rotate / split / merge と同じ方針）。
 pub fn reorder(req: &ReorderRequest) -> Result<ReorderResponse> {
     if crate::backend::try_lopdf("reorder") {
+        crate::engine_notice::notify_if_decrypted(&req.input);
         match reorder_with_lopdf(req) {
             Ok(res) => return Ok(res),
             Err(e @ CoreError::InvalidArg(_)) => return Err(e),

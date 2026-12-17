@@ -365,7 +365,7 @@ pub(crate) fn compress_with_lopdf(input: &str, output: &str, p: &Params) -> Resu
     }
 
     let (mut doc, _bytes) = crate::safe_load::load_checked(input)?;
-    if doc.is_encrypted() || doc.was_encrypted() {
+    if doc.is_encrypted() {
         return Err(CoreError::Unsupported(
             "lopdf compression does not support encrypted PDFs".into(),
         ));

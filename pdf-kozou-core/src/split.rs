@@ -38,6 +38,7 @@ pub struct SplitResponse {
 /// 従来の MuPDF 実装へフォールバックする（移行期間中の安全策）。
 pub fn split(req: &SplitRequest) -> Result<SplitResponse> {
     if crate::backend::try_lopdf("split") {
+        crate::engine_notice::notify_if_decrypted(&req.input);
         match split_with_lopdf(req) {
             Ok(res) => return Ok(res),
             Err(e @ CoreError::InvalidArg(_)) => return Err(e),

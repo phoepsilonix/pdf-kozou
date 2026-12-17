@@ -930,6 +930,7 @@
     "note": "※ Does not affect PDF / images / CBZ and other fixed-layout formats"
   },
   "engine_fallback": {
+    "log_decrypted": "Encryption and permission restrictions are removed from the output",
     "log": "hayro could not process this, switched to MuPDF ({{op}})",
     "log_lopdf": "lopdf could not process this, used MuPDF ({{op}})",
     "log_image_opt": "Image optimization (DPI / crop) was not fully applied ({{op}})",
@@ -937,6 +938,7 @@
     "reason": "Reason: {{reason}}",
     "close": "Close",
     "op": {
+      "decrypted": "Decryption",
       "render": "page rendering",
       "rasterize": "image PDF",
       "rasterize_no_text": "image PDF (no text)",

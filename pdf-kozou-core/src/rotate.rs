@@ -53,6 +53,7 @@ fn validate_angle(deg: i32) -> Result<i32> {
 /// 従来の MuPDF 実装へフォールバックする（移行期間中の安全策）。
 pub fn rotate(req: &RotateRequest) -> Result<RotateResponse> {
     if crate::backend::try_lopdf("rotate") {
+        crate::engine_notice::notify_if_decrypted(&req.input);
         match rotate_with_lopdf(req) {
             Ok(res) => return Ok(res),
             Err(e @ CoreError::InvalidArg(_)) => return Err(e),
@@ -129,6 +130,24 @@ fn rotate_with_lopdf(req: &RotateRequest) -> Result<RotateResponse> {
     }
     let page_count = page_ids.len() as i32;
     let angle_map = build_angle_map(req, page_count)?;
+
+    // 暗号化 (空パスワード) を解除して読んだ文書は、平文を追記すると壊れるので全体を保存する
+    if doc.get_prev_documents().was_encrypted() {
+        let mut full = doc.get_prev_documents().clone();
+        for (&idx, &add_deg) in &angle_map {
+            if idx < 0 || idx >= page_count {
+                continue;
+            }
+            let pid = page_ids[idx as usize];
+            let new_angle = (current_rotation(&full, pid) + add_deg).rem_euclid(360);
+            if let Ok(Object::Dictionary(d)) = full.get_object_mut(pid) {
+                d.set("Rotate", Object::Integer(new_angle as i64));
+            }
+        }
+        full.save(&req.output)
+            .map_err(|e| CoreError::Parse(format!("{}: {e}", req.output)))?;
+        return Ok(RotateResponse { ok: true });
+    }
 
     let mut changed = false;
     for (&idx, &add_deg) in &angle_map {

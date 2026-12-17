@@ -58,11 +58,13 @@ export function EngineFallbackToast() {
                 ? ` (${t("engine_fallback.pages", { pages: formatPages(e.pages) })})`
                 : ""}
             </span>
-            <span
-              style={{ fontSize: FS.caption, color: "var(--c-textSub)", wordBreak: "break-all" }}
-            >
-              {t("engine_fallback.reason", { reason: e.reason })}
-            </span>
+            {e.op !== "decrypted" && (
+              <span
+                style={{ fontSize: FS.caption, color: "var(--c-textSub)", wordBreak: "break-all" }}
+              >
+                {t("engine_fallback.reason", { reason: e.reason })}
+              </span>
+            )}
           </div>
           <button
             type="button"

@@ -188,13 +188,39 @@ pub fn set_info_on_doc(doc: &mut lopdf::Document, metadata: &[(String, String)])
     doc.trailer.set("Info", Object::Reference(id));
 }
 
+/// 暗号化 (空パスワード) された PDF の /Info を書き換える。暗号化は外して全体を保存する。
+fn rewrite_info_decrypted(
+    path: &str,
+    updates: &[(String, Option<String>)],
+) -> std::result::Result<(), String> {
+    use lopdf::{Dictionary, Object};
+    let mut doc = lopdf::Document::load(path).map_err(|e| e.to_string())?;
+    let mut info = match doc.trailer.get(b"Info") {
+        Ok(Object::Reference(id)) => doc.get_dictionary(*id).ok().cloned(),
+        Ok(Object::Dictionary(d)) => Some(d.clone()),
+        _ => None,
+    }
+    .unwrap_or_else(Dictionary::new);
+    for (key, value) in updates {
+        match value {
+            Some(v) => info.set(key.as_str(), lopdf::text_string(v)),
+            None => {
+                info.remove(key.as_bytes());
+            }
+        }
+    }
+    let id = doc.add_object(Object::Dictionary(info));
+    doc.trailer.set("Info", Object::Reference(id));
+    doc.save(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// 既存 PDF の /Info を増分更新で書き換える（lopdf 実装）。
 ///
 /// updates: (キー, Some(値)=設定 / None=削除)。/Info が無く、設定する値があれば新規作成する。
 /// 変更が無ければファイルには触らない。元のバイト列は残し、末尾に追記するだけなので、
 /// しおり・フォーム・注釈などには影響しない。
-/// 暗号化された文書は、追記した文字列を暗号化できないため Err にする（呼び出し側で
-/// MuPDF 実装へフォールバック）。
+/// 開くのにパスワードが必要な文書は Err。
 fn write_info_lopdf(
     path: &str,
     updates: &[(String, Option<String>)],
@@ -205,7 +231,11 @@ fn write_info_lopdf(
     {
         let prev = doc.get_prev_documents();
         if prev.is_encrypted() || prev.trailer.has(b"Encrypt") {
-            return Err("encrypted PDF".into());
+            return Err("password-protected PDF".into());
+        }
+        // 空パスワードで解除して読んだ文書に平文を追記すると壊れるので、全体を書き直す
+        if prev.was_encrypted() {
+            return rewrite_info_decrypted(path, updates);
         }
     }
 
@@ -781,6 +811,7 @@ fn jpeg_progressive_pass(
 /// Standard/Aggressive/Maximum プリセットでは pdf_subset_fonts() を実行し、
 /// 使われていないフォントグリフを除去する。テキスト・アウトラインは保持。
 pub fn compress(req: &CompressRequest) -> Result<CompressResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
     let preset = req.preset.as_ref().unwrap_or(&CompressPreset::Standard);
     let (
         preset_ci,
@@ -1822,6 +1853,7 @@ pub fn rasterize_with_quality(
     use crate::ffi::{FfiResult, kozou_new_context, kozou_rasterize as ffi_rasterize};
     use std::ffi::CString;
     use std::os::raw::c_int;
+    crate::engine_notice::notify_if_decrypted(input);
 
     let metadata = collect_metadata(input);
 
@@ -1990,6 +2022,7 @@ pub fn rasterize_no_text_with_quality(
     use crate::ffi::{FfiResult, kozou_new_context, kozou_rasterize_no_text as ffi_rasterize};
     use std::ffi::CString;
     use std::os::raw::c_int;
+    crate::engine_notice::notify_if_decrypted(input);
 
     let metadata = collect_metadata(input);
 
@@ -2500,6 +2533,7 @@ pub fn compose_image_pdf_keep_text_with_quality(
     };
     use std::ffi::CString;
     use std::os::raw::c_int;
+    crate::engine_notice::notify_if_decrypted(input);
 
     let metadata = collect_metadata(input);
 
@@ -3207,6 +3241,7 @@ pub const REWRITE_OPTIONS_DEFAULT: &str = "compress=yes,compress-images=yes,garb
 /// /Info dict が存在すれば incremental 更新、なければ新規作成。
 /// 空文字列のフィールドは「削除」として扱う。
 pub fn set_metadata(path: &str, metadata: &[(String, String)]) -> std::result::Result<(), String> {
+    crate::engine_notice::notify_if_decrypted(path);
     let updates: Vec<(String, Option<String>)> = metadata
         .iter()
         .map(|(k, v)| (k.clone(), (!v.trim().is_empty()).then(|| v.clone())))

@@ -1073,6 +1073,7 @@ pub struct SanitizeRequest {
 /// ⚠ この機能は試験的です。全ての隠しテキスト手法を網羅できる保証はなく、
 ///   本機能の使用による損害について開発者は責任を負いません。
 pub fn sanitize_hidden_text(req: &SanitizeRequest) -> Result<SanitizeResponse> {
+    crate::engine_notice::notify_if_decrypted(&req.input);
     if req.targets.is_empty() {
         return Ok(SanitizeResponse {
             ok: true,
@@ -1610,6 +1611,7 @@ pub fn rasterize_imposition(
 ) -> Result<RasterizeImpositionResponse> {
     use crate::ffi::{FfiResult, kozou_new_context, kozou_rasterize_imposition};
     use std::ffi::CString;
+    crate::engine_notice::notify_if_decrypted(&req.input);
 
     let cells_per_sheet = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * cells_per_sheet) as usize;
@@ -1800,6 +1802,7 @@ pub fn split_imposition_pdf(req: &SplitImpositionPdfRequest) -> Result<SplitImpo
         .map_err(|_| CoreError::InvalidArg("invalid input path".into()))?;
     let c_output = CString::new(req.output.as_str())
         .map_err(|_| CoreError::InvalidArg("invalid output path".into()))?;
+    crate::engine_notice::notify_if_decrypted(&req.input);
 
     if let Some(parent) = std::path::Path::new(&req.output).parent()
         && !parent.as_os_str().is_empty()
@@ -1966,6 +1969,7 @@ pub fn compose_imposition_pdf_keep_text(
     use crate::compress::strip_fully_buried_text_for_keep_text;
     use crate::ffi::{FfiResult, kozou_compose_imposition_pdf_keep_text, kozou_new_context};
     use std::ffi::CString;
+    crate::engine_notice::notify_if_decrypted(&req.input);
 
     let per = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * per) as usize;
@@ -2154,6 +2158,7 @@ pub fn compose_imposition_pdf(
 ) -> Result<ComposeImpositionPdfResponse> {
     use crate::ffi::{FfiResult, kozou_compose_imposition_pdf, kozou_new_context};
     use std::ffi::CString;
+    crate::engine_notice::notify_if_decrypted(&req.input);
 
     let per = (req.cols * req.rows).max(1);
     let expected = (req.n_sheets * per) as usize;
