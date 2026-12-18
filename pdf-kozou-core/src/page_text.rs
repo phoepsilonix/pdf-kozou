@@ -260,25 +260,85 @@ fn is_cjk(c: char) -> bool {
     c >= '\u{2E80}'
 }
 
-/// 検索対象の 1 文字と、その元の位置 (行, 行内の番号)。補った空白は位置なし
-type Hay = Vec<(char, Option<(usize, usize)>)>;
+/// 検索対象の 1 文字と、その元の位置 (行, 行内の番号)。濁点などを結合した文字は 2 つの位置を持つ。
+/// 補った空白は位置なし
+type Hay = Vec<(char, [Option<(usize, usize)>; 2])>;
 
-/// 全角の英数字・記号は半角にそろえる
+/// 半角カナ (U+FF61..U+FF9D) を全角にそろえるための表
+const HALFWIDTH_KANA: &str = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン";
+
+/// 全角の英数字・記号は半角に、半角カナは全角にそろえる
 fn fold_width(c: char) -> char {
     match c {
         '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        '\u{FF61}'..='\u{FF9D}' => HALFWIDTH_KANA
+            .chars()
+            .nth((c as u32 - 0xFF61) as usize)
+            .unwrap_or(c),
         _ => c,
     }
+}
+
+/// 濁点・半濁点 (結合用・半角・全角) なら、結合用の文字にして返す
+fn voice_mark(c: char) -> Option<char> {
+    match c {
+        '\u{3099}' | '\u{FF9E}' | '\u{309B}' => Some('\u{3099}'),
+        '\u{309A}' | '\u{FF9F}' | '\u{309C}' => Some('\u{309A}'),
+        _ => None,
+    }
+}
+
+/// 仮名に濁点・半濁点を付けた 1 文字 (「か」+「゛」→「が」)。付けられなければ None
+fn compose_kana(base: char, mark: char) -> Option<char> {
+    // ひらがなは、対応するカタカナで考える
+    let hira = ('\u{3041}'..='\u{3096}').contains(&base);
+    let kata = if hira {
+        char::from_u32(base as u32 + 0x60)?
+    } else {
+        base
+    };
+    let k = kata as u32;
+    let composed = match mark {
+        '\u{3099}' => match k {
+            // か〜ち (30AB..30C1)、つ・て・と、は行
+            0x30AB..=0x30C1 if k % 2 == 1 => k + 1,
+            0x30C4 | 0x30C6 | 0x30C8 | 0x30CF | 0x30D2 | 0x30D5 | 0x30D8 | 0x30DB => k + 1,
+            0x30A6 => 0x30F4,
+            _ => return None,
+        },
+        '\u{309A}' => match k {
+            0x30CF | 0x30D2 | 0x30D5 | 0x30D8 | 0x30DB => k + 2,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let out = if hira && composed != 0x30F4 {
+        composed - 0x60
+    } else if hira {
+        0x3094
+    } else {
+        composed
+    };
+    char::from_u32(out)
 }
 
 fn push_hay(hay: &mut Hay, c: char, at: Option<(usize, usize)>) {
     if c.is_whitespace() {
         if hay.last().is_some_and(|(p, _)| *p != ' ') {
-            hay.push((' ', at));
+            hay.push((' ', [at, None]));
         }
-    } else {
-        hay.extend(fold_width(c).to_lowercase().map(|l| (l, at)));
+        return;
     }
+    let c = fold_width(c);
+    if let Some(mark) = voice_mark(c)
+        && let Some(last) = hay.last_mut()
+        && let Some(composed) = compose_kana(last.0, mark)
+    {
+        last.0 = composed;
+        last.1[1] = at;
+        return;
+    }
+    hay.extend(c.to_lowercase().map(|l| (l, [at, None])));
 }
 
 /// 日本語などの文字に挟まれた空白は、行の折り返しや字間のためのものなので取り除く。
@@ -325,7 +385,7 @@ fn find_matches(lines: &[Vec<String>], needle: &str) -> Vec<Vec<(usize, usize)>>
     while i + needle.len() <= hay.len() {
         let window = &hay[i..i + needle.len()];
         if window.iter().map(|(c, _)| *c).eq(needle.iter().copied()) {
-            found.push(window.iter().filter_map(|(_, at)| *at).collect());
+            found.push(window.iter().flat_map(|(_, at)| at.iter().flatten().copied()).collect());
             i += needle.len();
         } else {
             i += 1;
@@ -561,5 +621,22 @@ mod tests {
     fn search_ignores_spaces_between_cjk_and_width() {
         let found = find_matches(&lines(&["東 京 ＡＢＣ"]), "東京 abc");
         assert_eq!(found, vec![vec![(0, 0), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6)]]);
+    }
+
+    #[test]
+    fn search_folds_halfwidth_kana_and_voice_marks() {
+        // 半角「ｶﾞｷﾞ」は全角「ガギ」と、濁点を別の文字にした「か゛き゛」は「がぎ」と一致する
+        for (text, needle) in [("ｶﾞｷﾞ", "ガギ"), ("ガギ", "ｶﾞｷﾞ"), ("か\u{3099}き\u{3099}", "がぎ")] {
+            assert_eq!(find_matches(&lines(&[text]), needle).len(), 1, "{text}");
+        }
+        // ひらがなとカタカナは区別する
+        assert!(find_matches(&lines(&["ガギ"]), "がぎ").is_empty());
+        // 濁点の文字も、ハイライトの範囲に含める
+        let found = find_matches(&lines(&["ｶﾞ"]), "ガ");
+        assert_eq!(found, vec![vec![(0, 0), (0, 1)]]);
+        assert_eq!(compose_kana('ハ', '\u{309A}'), Some('パ'));
+        assert_eq!(compose_kana('ほ', '\u{3099}'), Some('ぼ'));
+        assert_eq!(compose_kana('う', '\u{3099}'), Some('ゔ'));
+        assert_eq!(compose_kana('ア', '\u{3099}'), None);
     }
 }
