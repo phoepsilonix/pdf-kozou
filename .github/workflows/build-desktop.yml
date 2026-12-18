@@ -266,7 +266,7 @@ jobs:
 
       - name: Save Cache (条件付きで保存のみ実行)
         uses: actions/cache/save@v6.1.0
-        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile') && github.event.inputs.save_cache == 'true' }}
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/lopdf-hayro-only') && github.event.inputs.save_cache == 'true' }}
         with:
           path: |
             ~/.cargo/bin/
@@ -489,7 +489,7 @@ jobs:
 
       - name: Save Cache (条件付きで保存のみ実行)
         uses: actions/cache/save@v6.1.0
-        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile') && github.event.inputs.save_cache == 'true' }}
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/lopdf-hayro-only') && github.event.inputs.save_cache == 'true' }}
         with:
           path: |
             ~/.cargo/bin/
@@ -902,7 +902,7 @@ jobs:
 
       - name: Save Cache (条件付きで保存のみ実行)
         uses: actions/cache/save@v6.1.0
-        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile') && github.event.inputs.save_cache == 'true' }}
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/lopdf-hayro-only') && github.event.inputs.save_cache == 'true' }}
         with:
           path: |
             ~/.cargo/bin/
@@ -1044,7 +1044,7 @@ jobs:
 
       - name: Save Cache
         uses: actions/cache/save@v6.1.0
-        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile') && github.event.inputs.save_cache == 'true' }}
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/lopdf-hayro-only') && github.event.inputs.save_cache == 'true' }}
         with:
           path: |
             ~/.cargo/bin/
