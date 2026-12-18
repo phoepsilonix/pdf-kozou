@@ -20,12 +20,8 @@ tracing    = "0.1"
 lopdf      = "0.47"
 flate2     = "1"
 # SVG 入力を正しい PDF（ソフトマスク・不透明度保持）に変換するため。
-# MuPDF の SVG リーダは画像 luminance マスクを解釈できず透明部分が黒くなる。
 # svg2pdf 0.13 (usvg 0.45)。0.11 (usvg 0.42) と、透過・マスク・グラデーションの不透明度・
-# フィルタ・ブレンド・パターン・文字入りの SVG と、MuPDF が出力した SVG (画像の SMask は <mask>) の
-# 描画が同じことを、MuPDF と hayro の両方で確かめた (to_pdf・to_chunk とも)。
-# 以前の透過の不具合は、svg2pdf の出力を MuPDF が再出力 (kozou_convert_to_pdf) したことが
-# 原因で、svg2pdf の出力は正しい (convert.rs の SVG 変換は MuPDF を通さない)。
+# フィルタ・ブレンド・パターン・文字入りの SVG の描画が同じことを確かめた (to_pdf・to_chunk とも)。
 # usvg は svg2pdf::usvg を使う（別途宣言するとバージョン二重化で型不一致になる）。
 svg2pdf    = "0.13"
 # pdf-writer は svg2pdf が依存するのと同じ 0.12 系に統一する
@@ -33,10 +29,6 @@ svg2pdf    = "0.13"
 pdf-writer = "0.12"
 
 [patch.crates-io]
-mupdf = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "b9e8f8cabef3f8f3bb5a8c1ab3758fd617095eb2" }
-mupdf-sys = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "b9e8f8cabef3f8f3bb5a8c1ab3758fd617095eb2" }
-#mupdf = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "ecc74f78b5618b35333a8b015495a342447c4bd6" }
-#mupdf-sys = { git = "https://github.com/phoepsilonix/mupdf-rs.git", rev = "ecc74f78b5618b35333a8b015495a342447c4bd6" }
 hayro = { git = "https://github.com/phoepsilonix/hayro.git", branch = "pdf-kozou-hayro-0.10.0" }
 # hayro-svg (PDF ページ → SVG)。hayro-interpret を hayro と同じフォークにそろえるため、同じ git から取る
 # (registry 版を使うと、別コピーの hayro-interpret が入って型が合わなくなる)。

@@ -366,9 +366,9 @@ const LicensePage: React.FC = () => {
             {gsStatus === "missing" && (
               <div style={s.downloadBox}>
                 <p style={{ fontSize: "13px", marginBottom: "10px", lineHeight: "1.6" }}>
-                  <strong>{t("license.diag_mupdf_title")}</strong>
+                  <strong>{t("license.diag_standard_title")}</strong>
                   <br />
-                  {t("license.diag_mupdf_body")}
+                  {t("license.diag_standard_body")}
                   <br />
                   <br />
                   {t("license.diag_gs_hint")}
@@ -525,11 +525,6 @@ const LicensePage: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td style={s.td}>MuPDF</td>
-              <td style={s.td}>AGPL v3</td>
-              <td style={s.td}>{t("license.license_usage_mupdf")}</td>
-            </tr>
             {mobile || (
               <tr>
                 <td style={s.td}>Ghostscript</td>

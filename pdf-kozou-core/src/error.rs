@@ -18,8 +18,6 @@ pub enum CoreError {
     ),
     #[error("PDF parse: {0}")]
     Parse(String),
-    #[error("MuPDF: {0}")]
-    MuPdf(String),
     #[error("Image encode: {0}")]
     ImageEncode(String),
     #[error("Invalid argument: {0}")]

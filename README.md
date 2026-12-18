@@ -1,6 +1,6 @@
 # PDF小僧 (PDF-Kozou)
 
-> MuPDF ベースの PDF 処理ツール — CLI / デスクトップ GUI(Rust with Tauri) / (Web 対応 未定)
+> lopdf / hayro ベースの PDF 処理ツール — CLI / デスクトップ GUI(Rust with Tauri) / (Web 対応 未定)
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSES.md)
 [![Rust](https://img.shields.io/badge/rust-1.75%2B-orange.svg)](https://www.rust-lang.org/)
@@ -9,13 +9,13 @@
 
 ## 概要
 
-PDF小僧は [MuPDF](https://mupdf.com/) を処理エンジンとする PDF ユーティリティです。
+PDF小僧は [lopdf](https://github.com/J-F-Liu/lopdf) と [hayro](https://github.com/LaurenzV/hayro) を処理エンジンとする PDF ユーティリティです。
 分割、結合、回転、トリミング、圧縮、画像変換、簡易ビューワーなどの機能を備えています。
 
 PDF小僧は、インストール後すぐに PDF の分割・結合・トリミング・回転・圧縮・画像変換などが可能です。  
 さらに、より高度な画質調整やクリーンアップを求めるプロユーザー向けに、外部エンジン（Ghostscript）との連携オプションも提供しています。
 
-The app is a fully functional PDF tool out-of-the-box using the built-in MuPDF engine.  
+The app is a fully functional PDF tool out-of-the-box using the built-in lopdf / hayro engines.  
 Ghostscript is strictly an optional enhancement for advanced users.  
 We have updated the UI to clarify that all core features, including compression, work without any external software.
 
@@ -84,7 +84,7 @@ Downloadsフォルダの下に展開してインストールした例。user_nam
 v1.8.2から、圧縮オプションにCropbox領域外にapply_redactionsを利用する設定を加えました。  
 (GhostScriptのほうが綺麗に圧縮できるとは思います。安全のため標準でトリミング領域の上下左右20ptを残しています。境界にある部品が消える可能性があるためです。この数値はユーザーが指定できます。)  
 v1.8.4より、画像のダウンサンプリングを追加しました。必要解像度より15%以上大きいJpeg画像や無圧縮タイプの画像を再圧縮します。  
-おすすめの圧縮方法はGhostScriptで圧縮後、MuPDFとの連携圧縮でオブジェクトストリームの圧縮のみオンにする流れです。
+おすすめの圧縮方法はGhostScriptで圧縮後、標準の圧縮でオブジェクトストリームの圧縮のみオンにする流れです。
 
 ---
 
@@ -169,7 +169,7 @@ GhostScriptは呼び出せないので、圧縮でのGS連携機能は取り除�
 
 ### ソースからビルド
 
-- **pdf-kozou-core** — CLI ツール兼ライブラリ。MuPDF の Rust バインディングで PDF を処理します。
+- **pdf-kozou-core** — CLI ツール兼ライブラリ。lopdf と hayro で PDF を処理します。
 - **src** — TauriとCLIを繋ぐ部分。
 - **src-tauri** — Tauri v2 製のデスクトップ GUI。pdf-kozou-core を sidecar として呼び出します。
 
@@ -311,9 +311,8 @@ pdf-kozou
 
 詳細は [LICENSES](LICENSES.md) を参照してください。
 
-> **商用利用について:** MuPDF は AGPL-3.0 のため、このソフトウェアを組み込んだ
-> プロプライエタリ製品を(クローズド)配布する場合は Artifex 社との商用ライセンス契約が必要です。
-> 詳細は [LICENSES](LICENSES.md) の「商用利用」セクションを参照してください。
+> **ライセンスについて:** MuPDF への依存は取り除きました。現時点のライセンスは AGPL-3.0 のままです。
+> 詳細は [LICENSES](LICENSES.md) を参照してください。
 
 ---
 
@@ -325,8 +324,6 @@ Issue・PR 歓迎です。バグ報告は Issue に、コード変更は Fork �
 
 ## 関連リンク
 
-- [MuPDF 公式サイト](https://mupdf.com/)
-- [mupdf crate (crates.io)](https://crates.io/crates/mupdf)
 - [lopdf crate (crates.io)](https://crates.io/crates/lopdf)
 - [hayro crate (crates.io)](https://crates.io/crates/hayro)
 - [Tauri 公式サイト](https://tauri.app/)

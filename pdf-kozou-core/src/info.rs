@@ -486,9 +486,3 @@ fn lp_add_font(
 }
 
 // ── フォント情報収集（--fonts オプション時のみ）────────────────────────────
-
-fn cid_oid(o: &mupdf::pdf::PdfObject) -> Option<i32> {
-    let d = o.get_dict("DescendantFonts").ok()??;
-    let d = d.resolve().ok()??;
-    d.get_array(0).ok()??.as_indirect().ok()
-}

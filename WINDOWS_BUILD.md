@@ -132,9 +132,7 @@ target/release/bundle/
 
 ---
 
-## MuPDF の Windows 対応
-
-mupdf-sys 0.6.0 は Linux/macOS/Windows 全対応?
+## Windows 対応
 
 - WebView2がインストールされていない環境では、インストールが必要です。
 - exe自体のクロスビルドは可能になったが、インストーラーのクロスビルドも一応はできる。ただ動作が怪しい場合があるので非推奨。

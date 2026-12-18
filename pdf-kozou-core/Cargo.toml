@@ -2,7 +2,7 @@
 name    = "pdf-kozou-core"
 version = "2.0.0"
 edition = "2024"
-description = "PDF処理エンジン — MuPDF ベース CLI / sidecar"
+description = "PDF処理エンジン — lopdf / hayro ベース CLI / sidecar"
 license = "AGPL-3.0-only"   # または "AGPL-3.0"（SPDX準拠）
 repository = "https://github.com/phoepsilonix/pdf-kozou.git"
 authors = ["Masato TOYOSHIMA <phoepsilonix@gmail.com>"]
@@ -37,16 +37,6 @@ rustflags = [
 ]
 
 [dependencies]
-# PDF処理 — MuPDF 静的リンク (依存はここだけ)
-# 0.6.0: MuPDF 1.27.0 ベース、GraftMap/insert_page API 整備済み
-#mupdf     = { version = "0.8", default-features = false, features = ["js", "xps", "svg", "cbz", "img", "html", "epub","system-fonts"] }
-#mupdf-sys = "0.8"
-mupdf = { version = "0.8", default-features = false, features = [
-    "js", "svg", "img",
-    "system-fonts", "base14-fonts",
-] }
-mupdf-sys = { version = "0.8", default-features = false, features = ["zerocopy"] }
-
 # workspace 共通
 serde      = { workspace = true }
 serde_json = { workspace = true }
@@ -80,30 +70,6 @@ mozjpeg-rs = { version = "0.9", optional = true, default-features = false }
 
 # CLI 引数
 clap = { version = "4", features = ["derive"] }
-
-# bundled-fontsをフォールバックフォントとして組み込む。
-# 当面、Linuxのみ。
-# Linuxには必須。現時点のMuPDFではLinuxではsystem-fontsは活用されていないようだ。
-# フォールバックはされていないので、bundled-fontsをフォールバック用として追加。
-# 豆腐表示が改善される。(droid と noto, sil）
-# Windowsはfonts-kitでシステム内のフォントを代替するので、不要。
-# 念の為同梱してもいいが表示のされ方を見ると、埋め込まないほうが良さそう。
-#[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
-[target.'cfg(target_os = "linux")'.dependencies]
-mupdf = { version = "0.8", features = ["bundled-fonts-droid", "bundled-fonts-noto", "bundled-fonts-sil"] }
-
-# AndroidはMuPDFのコードで、独自にシステム内のフォントを探す仕組みを持っている。
-# またbundled-fontsがあるとアプリが起動しなくなっていたので、組み込まない。
-#[target.'cfg(target_os = "android")'.dependencies]
-#mupdf = { version = "0.8", features = [bundled-fonts-droid", "bundled-fonts-sil"] }
-
-# macos , iOSはビルドエラーのため、保留。
-#[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
-#mupdf = { version = "0.8", features = ["bundled-fonts-droid", "bundled-fonts-noto", "bundled-fonts-sil"] }
-
-[build-dependencies]
-# mupdf_safe.c のコンパイルに使う
-cc = "1"
 
 [dev-dependencies]
 # font_subset_lopdf のテストで、サブセット化したフォントのグリフ (アウトライン・送り幅) を読む

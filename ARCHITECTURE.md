@@ -20,7 +20,7 @@ pdf-kozou/                     (Cargo workspace)
 │   │   ├── reorder.rs         ページ並べ替え
 │   │   ├── pixmap.rs          ピクセルマップ → JPEG/PNG 変換
 │   │   └── error.rs           エラー型定義
-│   └── Cargo.toml             mupdf = "0.6" など
+│   └── Cargo.toml             lopdf / hayro など
 └── src-tauri/                 GUI (Tauri v2)
     ├── src/
     │   ├── main.rs
@@ -31,7 +31,7 @@ pdf-kozou/                     (Cargo workspace)
     │   └── platform/
     │       ├── mod.rs
     │       └── linux.rs
-    └── Cargo.toml             mupdf 依存なし・軽量
+    └── Cargo.toml             PDF 処理の依存なし・軽量
 ```
 
 ---
@@ -76,32 +76,18 @@ echo '{"cmd":"info","path":"document.pdf"}' | pdf-kozou-core json
 [フロントエンド JS]
 ```
 
-Tauri の sidecar 機能を使うことで、MuPDF の C ライブラリをメインプロセスと分離し、
+Tauri の sidecar 機能を使うことで、PDF 処理をメインプロセスと分離し、
 クラッシュ時の影響範囲を限定しています。
 
 ---
 
-## MuPDF バインディングの実装
+## PDF 処理の実装
 
-mupdf crate 0.6 (MuPDF 1.27.0 ベース) を使用します。
-
-### GraftMap パターン (merge / split)
-
-ページのコピーは `copy_page()` ではなく GraftMap パターンを使用します:
-
-```rust
-let mut dst = PdfDocument::new();
-let mut graft = dst.new_graft_map()?;
-for i in 0..n {
-    let src_page = src.find_page(i)?;
-    let dst_page = graft.graft_object(&src_page)?;
-    dst.insert_page(-1, &dst_page)?;
-}
-```
+PDF の読み書きと編集は [lopdf](https://crates.io/crates/lopdf)、描画と文字の取得は
+[hayro](https://crates.io/crates/hayro) で行います。MuPDF には依存しません。
 
 ### rotate の設計
 
-MuPDF 0.6 では既存の Rotate 値の読み取り API が存在しないため、
 回転角度は **GUI 側で累積計算して絶対角度として渡す**設計になっています。
 
 ---

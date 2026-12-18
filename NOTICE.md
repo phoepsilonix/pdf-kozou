@@ -6,16 +6,20 @@ Copyright (C) 2026 Masato TOYOSHIMA <phoepsilonix at gmail dot com>
 Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0)  
 Full license: AGPL-3.0-or-later.txt
 
-本アプリはMuPDFを基盤とし、Tauriなどで構築されています。  
+本アプリはlopdfとhayroを基盤とし、Tauriなどで構築されています。  
 すべてのソースコードはGitHubで公開しています。
 
 ## 主なサードパーティライブラリ
 
-- **MuPDF + mupdf / mupdf-sys**  
-  Copyright (C) Artifex Software, Inc. + messense  
-  License: AGPL-3.0  
-  https://github.com/messense/mupdf-rs  
-  （マルチプラットフォーム向けフォーク・調整部分もAGPL-3.0で提供）
+- **lopdf**  
+  License: MIT  
+  https://github.com/J-F-Liu/lopdf
+
+- **hayro**  
+  Copyright (C) the hayro contributors  
+  License: MIT or Apache-2.0 (dual)  
+  https://github.com/LaurenzV/hayro  
+  （描画・文字取得の改修を加えたフォークを使用しています）
 
 - **Tauri**  
   Copyright (C) Tauri Contributors  

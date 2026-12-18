@@ -90,10 +90,10 @@ pub fn current_name() -> &'static str {
 /// プロセス全体の指定を設定する ("classic" | "vector" | "default" (未設定に戻す))。
 /// 以降のテキスト保持版から反映される。
 pub fn set_mode(spec: &str) -> Result<(), String> {
-    let (ov, c_value): (u8, i32) = match spec.trim().to_ascii_lowercase().as_str() {
-        "" | "default" => (0, -1),
-        "classic" => (1, 0),
-        "vector" => (2, 1),
+    let ov: u8 = match spec.trim().to_ascii_lowercase().as_str() {
+        "" | "default" => 0,
+        "classic" => 1,
+        "vector" => 2,
         _ => {
             return Err(format!(
                 "unknown keep-text mode {spec:?} (use classic|vector|default)"
@@ -101,8 +101,6 @@ pub fn set_mode(spec: &str) -> Result<(), String> {
         }
     };
     OVERRIDE.store(ov, Ordering::Relaxed);
-    // C 側 (mupdf_safe.c) は、-1 = 未設定 (環境変数に従う)、0 = 使わない、1 = 使う
-    unsafe { crate::ffi::kozou_keeptext_set_vector_cover(c_value) };
     Ok(())
 }
 

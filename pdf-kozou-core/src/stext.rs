@@ -506,7 +506,7 @@ pub struct SanitizeType3Request {
 
 pub fn sanitize_type3_text(req: &SanitizeType3Request) -> Result<SanitizeType3Response> {
     let removed = crate::type3_sanitize::sanitize_type3_blocks(&req.input, &req.output)
-        .map_err(CoreError::MuPdf)?;
+        .map_err(CoreError::Internal)?;
 
     // メタデータを引き継ぐ
     let metadata = crate::compress::collect_metadata(&req.input);

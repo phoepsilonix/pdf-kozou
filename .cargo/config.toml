@@ -3,7 +3,6 @@ linker = "x86_64-w64-mingw32-gcc"
 rustflags = [
 #"-C", "link-arg=/SUBSYSTEM:WINDOWS",
 #    "-C", "link-arg=-static-libgcc",
-#    "-C", "link-arg=-lmupdf",
 #    "-C", "debug-assertions=false",
 "-C","link-arg=-fuse-ld=lld",
 ]

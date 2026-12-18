@@ -27,7 +27,7 @@ use pdf_kozou_core::error::ErrorResponse;
 #[command(
     name    = "pdf-kozou-core",
     version = env!("CARGO_PKG_VERSION"),
-    about   = "PDF小僧 処理エンジン — MuPDF ベース",
+    about   = "PDF小僧 処理エンジン — lopdf / hayro ベース",
     long_about = None,
 )]
 struct Cli {
@@ -183,7 +183,7 @@ enum Commands {
         #[arg(long)]
         sanitize: bool,
         /// フォントサブセット化を有効にする (pdf_subset_fonts FFI)
-        /// ⚠️ MuPDF バージョンによっては CJK/多言語フォントで不安定な場合があります
+        /// ⚠️ CJK/多言語フォントで不安定な場合があります
         #[arg(long)]
         font_subset: bool,
         /// 未使用埋め込みフォントを取り除く

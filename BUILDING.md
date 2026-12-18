@@ -7,16 +7,11 @@
 | ツール               | バージョン | 用途                       |
 | -------------------- | ---------- | -------------------------- |
 | Rust                 | 1.75 以上  | コンパイラ                 |
-| C/C++ ツールチェーン | —          | mupdf-sys のビルド         |
-| cmake                | 3.15 以上  | mupdf-sys のビルドシステム |
-| clang / LLVM         | —          | bindgen (FFI 自動生成)     |
 
 ### Linux (Debian / Ubuntu 系)
 
 ```bash
-sudo apt install build-essential cmake clang libclang-dev pkg-config \
-    libfreetype6-dev libharfbuzz-dev libjpeg-dev libopenjp2-7-dev \
-    libgumbo-dev libmujs-dev
+sudo apt install build-essential pkg-config
 ```
 
 ### macOS
@@ -162,39 +157,9 @@ jobs:
 
 ## トラブルシューティング
 
-### `bindgen` が失敗する
-
-```
-error: failed to run custom build command for `mupdf-sys`
-```
-
-clang が見つからない場合に発生します。
-
-```bash
-# Linux
-sudo apt install libclang-dev clang
-
-# macOS
-export LIBCLANG_PATH=$(brew --prefix llvm)/lib
-```
-
-### cmake が見つからない
-
-```bash
-# Linux
-sudo apt install cmake
-
-# macOS
-brew install cmake
-
-# Windows (cargo-xwin 使用時は自動解決されます)
-```
-
 ### Windows で MSVC のエラー
 
 `cargo-xwin` を使うと Linux 環境から MSVC ABI でビルドでき、ほとんどの問題を回避できます。  
-ただmupdf-sysは、link.exeも必要で、うまくいかないと思います。特にクロスビルドは難しいと思います。  
-また、すべての他のライブラリも含めてビルドできないと、最終的にリンクできないので、調整できていません。  
-ネイティブ Windows ビルドの場合は Visual Studio Build Tools と cmake の PATH 設定を確認してください。
+ネイティブ Windows ビルドの場合は Visual Studio Build Tools の設定を確認してください。
 MSVCターゲットは未調整、未確認です。
 作者はWindows上で、x86_64-pc-windows-gnuでのビルドのみ確認済みです。

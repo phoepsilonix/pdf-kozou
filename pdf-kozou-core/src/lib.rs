@@ -16,7 +16,6 @@ pub mod crop_cleanup;
 mod crop_redact_lopdf;
 pub mod engine_notice;
 pub mod error;
-pub mod ffi;
 mod font_gidfix_lopdf;
 mod font_subset_lopdf;
 mod font_usage;
