@@ -2347,7 +2347,7 @@ dependencies = [
 [[package]]
 name = "hayro"
 version = "0.10.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 dependencies = [
  "ab_glyph_rasterizer",
  "bytemuck",
@@ -2362,12 +2362,12 @@ dependencies = [
 [[package]]
 name = "hayro-ccitt"
 version = "0.6.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 
 [[package]]
 name = "hayro-cmap"
 version = "0.1.2"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 dependencies = [
  "brotli 8.0.4",
  "hayro-postscript",
@@ -2376,7 +2376,7 @@ dependencies = [
 [[package]]
 name = "hayro-font"
 version = "0.6.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -2391,7 +2391,7 @@ dependencies = [
 [[package]]
 name = "hayro-interpret"
 version = "0.10.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -2408,7 +2408,7 @@ dependencies = [
 [[package]]
 name = "hayro-jbig2"
 version = "0.5.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 dependencies = [
  "fearless_simd",
  "hayro-ccitt",
@@ -2417,7 +2417,7 @@ dependencies = [
 [[package]]
 name = "hayro-jpeg2000"
 version = "0.6.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 dependencies = [
  "fearless_simd",
 ]
@@ -2425,12 +2425,12 @@ dependencies = [
 [[package]]
 name = "hayro-postscript"
 version = "0.2.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 
 [[package]]
 name = "hayro-svg"
 version = "0.10.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 dependencies = [
  "base64 0.22.1",
  "hayro-interpret",
@@ -2444,7 +2444,7 @@ dependencies = [
 [[package]]
 name = "hayro-syntax"
 version = "0.10.0"
-source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#e096e1f6fdd63a185654ff7ba1aa74dfc62fdf8f"
+source = "git+https://github.com/phoepsilonix/hayro.git?branch=pdf-kozou-hayro-0.10.0#b1a50c0569264fb40a17dfd9d30f4abec12e0975"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",
