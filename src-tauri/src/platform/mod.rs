@@ -49,8 +49,7 @@ pub async fn open_pdf_dialog() -> Option<std::path::PathBuf> {
         .add_filter(
             "PDF・対応ファイル",
             &[
-                "pdf",
-                "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
+                "pdf", "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
             ],
         )
         .add_filter("PDF", &["pdf"])
@@ -69,8 +68,7 @@ pub async fn open_pdfs_dialog() -> Vec<std::path::PathBuf> {
         .add_filter(
             "PDF・対応ファイル",
             &[
-                "pdf",
-                "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
+                "pdf", "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
             ],
         )
         .add_filter("PDF", &["pdf"])
@@ -379,8 +377,7 @@ pub(crate) async fn filepath_to_local(
 
 #[cfg(mobile)]
 const PDF_PICKER_EXTENSIONS: &[&str] = &[
-    "pdf",
-    "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
+    "pdf", "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
 ];
 
 /// iOS: 元の場所を保ったまま選ぶピッカー (ios_file) で開く。

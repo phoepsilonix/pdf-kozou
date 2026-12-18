@@ -71,7 +71,6 @@ pub struct ConvertResponse {
 /// - それ以外: C FFI (kozou_convert_to_pdf) で MuPDF 変換（フォントスキャン回避のため
 ///   Rust バインディング mupdf::Document::open は使わない）。
 pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
-
     eprintln!("[convert] start: {}", req.input);
 
     // 画像 (JPEG・PNG・BMP・GIF・TIFF・WebP) は、MuPDF を使わず lopdf (image_pdf) で 1 ページの PDF にする。

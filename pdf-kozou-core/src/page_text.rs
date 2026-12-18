@@ -385,7 +385,12 @@ fn find_matches(lines: &[Vec<String>], needle: &str) -> Vec<Vec<(usize, usize)>>
     while i + needle.len() <= hay.len() {
         let window = &hay[i..i + needle.len()];
         if window.iter().map(|(c, _)| *c).eq(needle.iter().copied()) {
-            found.push(window.iter().flat_map(|(_, at)| at.iter().flatten().copied()).collect());
+            found.push(
+                window
+                    .iter()
+                    .flat_map(|(_, at)| at.iter().flatten().copied())
+                    .collect(),
+            );
             i += needle.len();
         } else {
             i += 1;
@@ -515,8 +520,7 @@ pub(crate) fn links(path: &str, page: i32, scale: f32) -> Result<Vec<PageLink>, 
         .ok()
         .and_then(|i| hayro_pages.get(i))
         .ok_or_else(|| format!("page {page} out of range"))?;
-    let transform =
-        Affine::scale(f64::from(scale)) * geometry.initial_transform(true).to_kurbo();
+    let transform = Affine::scale(f64::from(scale)) * geometry.initial_transform(true).to_kurbo();
 
     let (doc, _) = crate::safe_load::load_checked(path).map_err(|e| e.to_string())?;
     let page_ids: Vec<ObjectId> = doc.get_pages().into_values().collect();
@@ -620,13 +624,20 @@ mod tests {
     #[test]
     fn search_ignores_spaces_between_cjk_and_width() {
         let found = find_matches(&lines(&["東 京 ＡＢＣ"]), "東京 abc");
-        assert_eq!(found, vec![vec![(0, 0), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6)]]);
+        assert_eq!(
+            found,
+            vec![vec![(0, 0), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6)]]
+        );
     }
 
     #[test]
     fn search_folds_halfwidth_kana_and_voice_marks() {
         // 半角「ｶﾞｷﾞ」は全角「ガギ」と、濁点を別の文字にした「か゛き゛」は「がぎ」と一致する
-        for (text, needle) in [("ｶﾞｷﾞ", "ガギ"), ("ガギ", "ｶﾞｷﾞ"), ("か\u{3099}き\u{3099}", "がぎ")] {
+        for (text, needle) in [
+            ("ｶﾞｷﾞ", "ガギ"),
+            ("ガギ", "ｶﾞｷﾞ"),
+            ("か\u{3099}き\u{3099}", "がぎ"),
+        ] {
             assert_eq!(find_matches(&lines(&[text]), needle).len(), 1, "{text}");
         }
         // ひらがなとカタカナは区別する

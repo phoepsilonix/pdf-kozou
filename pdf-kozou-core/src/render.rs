@@ -118,7 +118,6 @@ pub struct RenderResponse {
 }
 
 pub fn render(req: &RenderRequest) -> Result<RenderResponse> {
-
     let format = req.format.as_deref().unwrap_or("jpeg");
 
     // SVG 出力 (hayro-svg)

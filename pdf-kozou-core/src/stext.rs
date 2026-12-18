@@ -211,8 +211,12 @@ pub struct DetectTransparentRequest {
 pub fn detect_transparent_text(
     req: &DetectTransparentRequest,
 ) -> Result<DetectTransparentResponse> {
-    crate::hidden_scan_lopdf::detect_transparent(&req.path, req.page, req.alpha_threshold.unwrap_or(0))
-        .map_err(|e| CoreError::Unsupported(format!("hidden-transparent: {e}")))
+    crate::hidden_scan_lopdf::detect_transparent(
+        &req.path,
+        req.page,
+        req.alpha_threshold.unwrap_or(0),
+    )
+    .map_err(|e| CoreError::Unsupported(format!("hidden-transparent: {e}")))
 }
 
 // ── ③ 見えにくい色検出 ───────────────────────────────────────────────────────
@@ -655,7 +659,6 @@ pub struct RenderImpositionResponse {
 /// 複数ページを1枚のpixmapに直接レンダリングして返す。
 /// JPEG/PNG圧縮は1回のみ → 画質劣化最小。
 pub fn render_imposition(req: &RenderImpositionRequest) -> Result<RenderImpositionResponse> {
-
     let png = req.format.as_deref() == Some("png");
     let bytes = crate::render_hayro::render_sheet_encoded(
         &req.path,
@@ -1020,7 +1023,6 @@ pub struct SplitCellRenderResponse {
 /// 面付け解除した1セルを画像（JPEG/PNG/SVG）としてレンダリングし base64 で返す。
 /// 個別画像ファイル出力用。呼び出し側が出力順にループして保存する。
 pub fn split_cell_render(req: &SplitCellRenderRequest) -> Result<SplitCellRenderResponse> {
-
     let fmt_str = req.format.as_deref().unwrap_or("jpeg");
     let fmt_int: i32 = match fmt_str {
         "png" => 1,

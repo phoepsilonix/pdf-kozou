@@ -21,7 +21,6 @@
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 
-
 // ── 一時ファイル配置ユーティリティ ────────────────────────────────────────────
 /// PDF小僧専用の一時ディレクトリ (`<system_temp>/pdf-kozou/`) を返す。
 /// 存在しなければ作成する (失敗しても best-effort で続行)。
@@ -818,7 +817,8 @@ pub fn compress(req: &CompressRequest) -> Result<CompressResponse> {
         r.params_used.redact_margin_bottom = redact_margins.bottom;
         r.params_used.redact_margin_left = redact_margins.left;
         r.params_used.redact_margin_right = redact_margins.right;
-        r.params_used.images_recompressed = (images_recompressed > 0).then_some(images_recompressed);
+        r.params_used.images_recompressed =
+            (images_recompressed > 0).then_some(images_recompressed);
         r
     });
 
@@ -851,11 +851,11 @@ pub fn compress(req: &CompressRequest) -> Result<CompressResponse> {
 
 // compress.rs
 /*
-*/
+ */
 /*
-*/
+ */
 /*
-*/
+ */
 
 /// サブセット化なしの通常圧縮 (Light プリセット or font_subset=false 時)
 /// 通常の圧縮 (フォントサブセット化なし)。

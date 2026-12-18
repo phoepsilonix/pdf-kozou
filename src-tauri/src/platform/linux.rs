@@ -80,8 +80,7 @@ pub async fn open_pdf_dialog() -> Option<PathBuf> {
         .add_filter(
             "PDF・対応ファイル",
             &[
-                "pdf", "svg", "jpg",
-                "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
+                "pdf", "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
             ],
         )
         .add_filter("PDF", &["pdf"])
@@ -104,8 +103,7 @@ pub async fn open_pdfs_dialog() -> Vec<PathBuf> {
         .add_filter(
             "PDF・対応ファイル",
             &[
-                "pdf", "svg", "jpg",
-                "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
+                "pdf", "svg", "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp",
             ],
         )
         .add_filter("PDF", &["pdf"])
