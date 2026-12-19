@@ -4,7 +4,7 @@
 
 // src/lib/gidFix.ts — GID 補正のオン・オフの永続化とコアへの反映
 //
-// 文字コードが GID の CID キー付き CFF フォント (Canva の PDF の ◀ ★ など) の charset を、CID = GID の
+// 文字コードが GID の CID キー付き CFF フォント (一部PDF の ◀ ★ など) の charset を、CID = GID の
 // 恒等表に直す。字形は変わらず、charset で CID を引くビューワ (MuPDF・Firefox・モバイルのブラウザなど)
 // でも文字が表示されるようになる。
 //

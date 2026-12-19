@@ -24,7 +24,7 @@
 //           変換する（Flate生ビットマップは元々ほぼ無圧縮に近く、JPEG化する
 //           だけで大幅に縮小できるため）。
 //       (c) Filter が [/FlateDecode /DCTDecode] の2要素配列 (JPEG バイト列を
-//           さらに Flate で包んだもの。Canva 等一部の生成ツールが出力する)。
+//           さらに Flate で包んだもの。一部の生成ツールが出力する)。
 //           Flate を展開した結果を JPEG として (a) と同じ経路で扱う。
 //     Indexed / 1bit・16bit / CCITTFaxDecode / JBIG2Decode / JPXDecode や、
 //     上記以外の複合フィルタはデコード経路が複雑なため安全側でスキップする

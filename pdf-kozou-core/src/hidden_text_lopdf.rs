@@ -2312,7 +2312,7 @@ pub(crate) mod tests {
     #[test]
     fn rounded_rect_clip_still_covers_away_from_the_corners() {
         // 角丸のクリップの下の矩形の塗り。文字は四隅から離れているので、覆いと認めて除去する
-        // (Canva などが、角丸の枠で矩形の白地を切り抜く)
+        // (一部ツールが、角丸の枠で矩形の白地を切り抜く)
         let content =
             format!("BT /F1 20 Tf 10 100 Td (ABC) Tj ET\nq {ROUNDED_CLIP} 0 80 100 70 re f Q\n");
         let mut doc = build(&content, &[], None);

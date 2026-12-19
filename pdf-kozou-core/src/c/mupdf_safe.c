@@ -651,7 +651,7 @@ static void trace_resources(fz_context *ctx, pdf_obj *res, unsigned char *used_f
         }
     }
 
-    // 2. このリソース内の XObject を再帰的にスキャン (Canvaなどのネスト対策)
+    // 2. このリソース内の XObject を再帰的にスキャン (ネスト対策)
     pdf_obj *xobjs = pdf_dict_get(ctx, res, PDF_NAME(XObject));
     if (pdf_is_dict(ctx, xobjs)) {
         int n = pdf_dict_len(ctx, xobjs);
@@ -5540,7 +5540,7 @@ static int kozou_find_background(
 /* 同じstextページ内に、同じ文字コード・ほぼ同じ位置で、かつ有意に不透明な
  * (=はっきり見えている) 別の文字インスタンスが存在するかを調べる。
  *
- * Canva等のデザインツールは「白フチ取り/ドロップシャドウ+本体色」という、
+ * 一部デザインツールは「白フチ取り/ドロップシャドウ+本体色」という、
  * 同一文字を色/不透明度違いで複数枚重ねる表現をよく使う。この場合、
  * 半透明フチ取り層(例: alpha=102)は本体の不透明層(alpha=255)にほぼ
  * 完全に隠れて描画されるため、コントラスト比だけを見ると「背景と同化
@@ -5580,7 +5580,7 @@ static int kozou_lc_is_shadow_duplicate(
                  * ここでは対象にしない…はずだったが、実機で
                  * 「不透明(alpha=255)な白フチ取り層 + 不透明(alpha=255)な
                  * 本体色文字」という、フチ取りも本体も完全不透明な組み
-                 * 合わせ(Canva等の"くっきり見える"装飾スタイル)を確認した。
+                 * 合わせ("くっきり見える"装飾スタイル)を確認した。
                  * この場合 oalpha - self_alpha は常に0になり、本来
                  * 除外すべき装飾的重ね書きなのにガードが素通りしてしまう。
                  * 「相手が自分より不透明」だけでなく「両方とも十分不透明
@@ -6771,7 +6771,7 @@ static void kozou_buried_end_mask(fz_context *ctx, fz_device *dev_, fz_function 
 }
 
 /* 実塗り面積/bbox が小さいパス (細い吊り紐が付いた星や月を1つのパスで描いた
- * Canva 等の飾り) を、bbox 全体ではなく「実際に塗られている部分」だけで覆いとして
+ * 飾り) を、bbox 全体ではなく「実際に塗られている部分」だけで覆いとして
  * 登録するための実形状判定。パスを 1pt 格子 (大きいときは最大512格子) の
  * グレー画素に描き、十分に塗られた厚みのある格子だけを、行ごとの横連続矩形として
  * 返す。細い線 (罫線・枠・吊り紐) は厚みが無いので落ちる。 */
@@ -9571,7 +9571,7 @@ static float kozou_gc_matrix_scale(fz_matrix m)
 
 /* Type3 フォントの字形 (fz_run_t3_glyph が、字形の描画を、このデバイスに流す) の、塗り・縁取り・画像マスク・クリップ。
  * ページ全体の走査 (fz_run_page) でも、同じ回調が呼ばれるので、in_t3 のとき (字形を流している間) だけ使う。
- * 字形の手続きが「字形の形でクリップして、広い矩形を塗る」作りのとき (Canva の縁取りなど) は、クリップの形を
+ * 字形の手続きが「字形の形でクリップして、広い矩形を塗る」作りのとき (縁取りなど) は、クリップの形を
  * 集め、そのクリップの中の塗りは無視する (広い矩形を、クリップの形と取り違えない)。 */
 static void kozou_glyphclip_fill_path(fz_context *ctx, fz_device *dev_, const fz_path *path, int even_odd,
                                       fz_matrix ctm, fz_colorspace *cs, const float *color, float alpha,
@@ -9689,7 +9689,7 @@ static void kozou_glyphclip_text(fz_context *ctx, fz_device *dev_, const fz_text
                 if (!kozou_gc_hits_zone(d, gbb)) continue;
             }
             if (t3) {
-                /* Type3 (Canva の白い縁取りの字形など) は、字形の描画を、このデバイスに流して、塗りの形を集める。
+                /* Type3 (白い縁取りの字形など) は、字形の描画を、このデバイスに流して、塗りの形を集める。
                  * 流せなかったときは、その字形の外接矩形で代える。 */
                 d->in_t3 = 1;
                 d->clip_depth = 0;
@@ -10549,7 +10549,7 @@ void kozou_detect_buried_text(
         list->page_h = page_h;
         list->probe_lowfill = (cover_ratio > 0.0f && cover_ratio < KOZOU_BURIED_PROBE_RATIO);
         /* 探索 (隠し直しパッチを試すページ選び) では、半透明の塗り・薄い影の画像も覆いに数える。
-         * 数えないと、白い文字の上に半透明の影画像を重ねたデザイン (Canva の影付き文字等) が
+         * 数えないと、白い文字の上に半透明の影画像を重ねたデザイン (影付き文字等) が
          * 「覆われていない」と判定されてパッチが作られず、文字が影の手前に出てしまう。
          * 埋没テキストの検出/無害化 (探索でない通常の呼び出し) の挙動は変えない。 */
         list->accept_translucent = list->probe_lowfill;
@@ -10936,7 +10936,7 @@ typedef struct {
      *  1 = Type3 フォントのグリフとして検出された対象
      *  0 = Type3 以外のフォントのグリフとして検出された対象
      * -1 = 不明 → フォント種別では絞り込まない (後方互換: 従来動作)
-     * Canvaエクスポート等で、同じ文字列を「装飾用Type3輪郭フォント」と
+     * 一部ツールのエクスポート等で、同じ文字列を「装飾用Type3輪郭フォント」と
      * 「実際の本文フォント」の2種類で同一座標に重ねて描画するケースが
      * ある(実機PDFで確認)。低コントラスト等の検出がType3側のみを
      * 拾った場合でも、座標+文字種+Trモードだけでは両者を区別できず、
@@ -10952,7 +10952,7 @@ typedef struct {
     int   codepoint;
     float size;
     /* 重複スタック(同一位置に同一文字が複数回描画される疑似太字/影効果等、
-     * Canva書き出しPDFで頻出)対策。同一クラスタに属する全ターゲットが
+     * 一部のPDFで頻出)対策。同一クラスタに属する全ターゲットが
      * 同じヒープ確保intへのポインタを共有し、「残り消去許容数」を
      * 管理する。ストリーム順(=描画順)で先に出現したものから消費し、
      * 0になった後の出現(=最後に描画された、最終的に見える層)は
@@ -10997,13 +10997,13 @@ static int kozou_sanitize_is_target(
             t[i].render_invisible != cur_invisible) continue; /* モード不一致は別グリフ */
         /* font_class: 検出時のフォント種別(Type3かどうか)と、いま処理して
          * いる出現の実際のフォント種別が一致しなければマッチさせない。
-         * Canva書き出しPDF等で「装飾用Type3輪郭フォント」と「実際の
+         * 一部のPDF等で「装飾用Type3輪郭フォント」と「実際の
          * 本文フォント」が同一座標に重ねて描画されるケースがあり、
          * 座標+文字種+Trモードだけでは区別がつかないため。 */
         if (t[i].font_class >= 0 && t[i].font_class != cur_is_type3) continue;
         /* alpha_gate (detect_transparent_text の reason=="transparent"
          * = ExtGState ca=0 由来の対象) は、いま処理している出現の実際の
-         * ca も低くなければマッチさせない。Canva書き出しPDF等で同一
+         * ca も低くなければマッチさせない。一部のPDF等で同一
          * 文字列が影(ca=0.4)/完全透明(ca=0)/本体(ca=1.0)のように複数
          * レイヤーで同一位置に重ねて描画される場合、座標+文字種+Tr
          * モードだけでは区別がつかず、検出された1レイヤー(ca=0)以外の
@@ -11366,7 +11366,7 @@ static int kozou_is_multibyte_font(fz_context *ctx, pdf_obj *font_res)
 /* stext quad マップを再検索して identity を求めていた                  */
 /* (kozou_quad_map_lookup_glyph)。この方法は「その座標に最も近いグリフ」 */
 /* を拾うため、複数のテキストが同一/近接座標に重なって描画されている場   */
-/* 合(実機PDFで確認: Canvaエクスポートのフォント疑似太字/装飾効果で、    */
+/* 合(実機PDFで確認: 一部ツールのエクスポートのフォント疑似太字/装飾効果で、    */
 /* 同じ文字列を同一座標に複数回描画している、あるいは装飾用Type3フォン   */
 /* トが本文と全く同じ原点に重なっている等)に別グリフを拾って identity   */
 /* 不一致と誤判定し、無害化が歯抜けになる不具合があった。                */
@@ -11885,7 +11885,7 @@ static int kozou_get_xobj_place_ctm_all(
  * そのまま検出時のixiyと比較していた。これは
  *   (1) 要素が個別の子XObjectに分割されず、巨大な1枚のページ全体
  *       XObject自身の content stream 内で q/cm により直接スケール・
- *       平行移動されて描画される構造(Canvaエクスポート等で頻出)では、
+ *       平行移動されて描画される構造(一部ツールのエクスポート等で頻出)では、
  *       ローカル座標とデバイス座標が数百pt単位で乖離し原理的に一致
  *       し得ない、
  *   (2) 「宣言されている」ことと「今まさにこの呼び出し経路で実際に
@@ -12726,7 +12726,7 @@ static void kozou_blank_all_bt_blocks_hv_ctm(
                                  * 使う。単純フォントでも /Differences で独自グリフ名を割り
                                  * 当てている場合(Type3の装飾/輪郭フォント等)は文字コードが
                                  * Unicodeと一致しないため、コード=Unicode前提の直読みでは
-                                 * 誤判定になる(実機PDFで確認: Canvaエクスポートで /ToUnicode
+                                 * 誤判定になる(実機PDFで確認: 一部ツールのエクスポートで /ToUnicode
                                  * が <65>→U+30A7 のように非ASCII的対応表を持つType3フォント
                                  * を、コード0x65がASCII範囲内というだけで 'e' として扱ってしま
                                  * い、検出時(mupdf stextはToUnicodeを正しく解決)と無害化時で
@@ -13361,7 +13361,7 @@ static void kozou_blank_all_bt_blocks_hv(
  * printf の %g は、指数が -5 以下または 7 桁を超えると 1.234e-05 のような
  * 指数表記になる。PDF の数値に指数表記は無く、MuPDF は「5.643887e」を
  * 未知のキーワード、「-05」を別のオペランドとして読むため、その演算子の
- * オペランドの数が合わなくなる。実PDFでは、Canva 書き出しの「面積ほぼ0の
+ * オペランドの数が合わなくなる。実PDFでは、「面積ほぼ0の
  * クリップ矩形」(cm や re に 5.6e-05 程度の値が入る) の座標が壊れてクリップが
  * 効かなくなり、本来は隠れているはずの塗りが、テキスト行の位置に帯状に
  * 描かれた。 */
@@ -13391,7 +13391,7 @@ static void kozou_format_real(char *dst, size_t cap, float f)
  *   - NUL: 文字列を C 文字列 (op.s / fz_append_printf の %s) として扱うため、
  *     そのまま書くと NUL で打ち切られて「(」だけが出力され、閉じ括弧が失われる。
  *     2バイト CID フォント (Identity-H) で CID が 256 未満のとき上位バイトが
- *     0x00 になるため、Canva 等の書き出し PDF では普通に現れる。
+ *     0x00 になるため、一部ツールの書き出し PDF では普通に現れる。
  *   - CR / LF: リテラル文字列内の生の改行は、読み込み側で LF に正規化される
  *     (CR 単独・CRLF → LF) ため、元のバイト値が変わってしまう。また行単位で
  *     内容ストリームを走査する後段処理を行の途中で分断する。
@@ -13508,7 +13508,7 @@ void kozou_sanitize_hidden_text(
                 target_font_class ? target_font_class[i] : -1;
         }
 
-        /* 重複スタック検出 (Canva 疑似太字/影効果対策):
+        /* 重複スタック検出 (疑似太字/影効果対策):
          * 同一ページ・同一 codepoint・同一サイズ・ほぼ同一デバイス座標(ox,oy)
          * の対象が複数存在する場合、それらは「同じ文字が複数回重ねて
          * 描画されている」ことを意味する。この場合、無害化すべきなのは
@@ -13792,7 +13792,7 @@ void kozou_sanitize_hidden_text(
 
                 /* 現在の塗り不透明度 (ExtGState /ca) を q/Q と連動して追跡する。
                  * 「透明でないものが透明として誤検出/誤消去される」問題対策:
-                 * Canva書き出しPDF等で同一文字列が同一位置に影(ca=0.4)/
+                 * 一部のPDF等で同一文字列が同一位置に影(ca=0.4)/
                  * 完全不透明(ca=0)/本体(ca=1.0)のように複数レイヤーで重ねて
                  * 描画される場合、検出フェーズでは ca=0 のレイヤーだけが
                  * 「transparent」ヒットとして正しく検出されるが、従来の
@@ -14152,7 +14152,7 @@ void kozou_sanitize_hidden_text(
                              * 単純フォントでも /Differences で独自グリフ名を割り当てている
                              * 場合(Type3の装飾/輪郭フォント等)は文字コードがUnicodeと一致
                              * しないため、コード=Unicode前提の直読みでは誤判定になる
-                             * (実機PDFで確認: Canvaエクスポートで /ToUnicode が
+                             * (実機PDFで確認: 一部ツールのエクスポートで /ToUnicode が
                              * <65>→U+30A7 のように非ASCII的対応表を持つType3フォントを、
                              * コード0x65がASCII範囲内というだけで 'e' として扱ってしまい、
                              * 検出時(mupdf stextはToUnicodeを正しく解決)と無害化時で
@@ -14662,7 +14662,7 @@ void kozou_sanitize_hidden_text(
              * xobj_search_page は pi ページをロード済み。
              * 従来は is_buried (不透明矩形による被覆) のみをXObject探索対象に
              * していたが、ページのコンテンツ全体が単一の Form XObject 呼び出し
-             * (例: `/X177 Do`) でラップされている PDF (Canva等のデザインツール
+             * (例: `/X177 Do`) でラップされている PDF (一部デザインツール
              * エクスポートで頻出) では、transparent/low_contrast/tiny で検出
              * された文字もページ直下ではなく XObject 内にしか存在しないため、
              * is_buried 限定では一切書き換えに到達できなかった (実機で確認:

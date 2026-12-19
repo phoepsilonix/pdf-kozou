@@ -135,9 +135,9 @@ pub fn set_pdf_backend(backend: String) -> Result<()> {
     pdf_kozou_core::backend::set_backend(&backend).map_err(Error::Core)
 }
 
-/// 補正 (文字コードが GID の CID キー付き CFF フォント — Canva の PDF の ◀ ★ など — の charset を
-/// 直し、MuPDF・Firefox・モバイルのブラウザなど、charset で CID を引くビューワでも表示できるようにする。
-/// 行列が壊れたグラデーション — Canva の影など — も直し、Windows の Edge でも文字が出るようにする)
+/// 補正 (文字コードが GID の CID キー付き CFF フォント — 一部PDF の ◀ ★ など — の charset を
+/// 直し、Firefox・モバイルのブラウザなど、charset で CID を引くビューワでも表示できるようにする。
+/// 行列が壊れたグラデーション — 影など — も直し、Windows の Edge でも文字が出るようにする)
 /// のオン・オフの状態。lopdf・MuPDF のどちらのモードでも、同じ設定で動く。
 /// `current`: "on" | "off"。
 #[tauri::command]
