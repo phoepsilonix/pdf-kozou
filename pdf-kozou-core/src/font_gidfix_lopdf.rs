@@ -6,7 +6,7 @@
 // 文字コードがグリフ番号 (GID) になっている CID キー付き CFF フォントを、どのビューワでも
 // 同じ字形で表示できるように直す (lopdf、MuPDF を使わない)。
 //
-// 症状: Canva が書く PDF には、/Subtype /CIDFontType0 の子孫フォントに OpenType (CFF) を
+// 症状: 一部PDF には、/Subtype /CIDFontType0 の子孫フォントに OpenType (CFF) を
 // 埋め込み、内容ストリームの文字コードに CID ではなく GID を書くものがある。規格どおりなら
 // CID を CFF の charset で引くので、charset に無い番号は .notdef (何も描かれない) になる。
 // Windows のブラウザは、コードをそのまま GID として引くので描ける。MuPDF、モバイルや Linux の
@@ -400,7 +400,7 @@ fn fix_gid_coded_cid_fonts_always(doc: &mut Document) -> FixCounts {
             fixed += 1;
         }
     }
-    // 行列が壊れたシェーディングパターン (Canva の影など) も、同じ補正として直す。
+    // 行列が壊れたシェーディングパターン (影など) も、同じ補正として直す。
     // Windows の Edge の PDF ビューワーが、このパターンのあるページの文字を描かなくなるため。
     FixCounts {
         fonts: fixed,

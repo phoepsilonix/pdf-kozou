@@ -984,7 +984,7 @@
     "title": "Fixes (GID-coded fonts, broken gradients)",
     "short": "Fix",
     "on": "On",
-    "on_desc": "Repair the charset of GID-coded CID fonts (e.g. ◀ ★) and gradients with a broken matrix (e.g. Canva shadows) so they also display in MuPDF, Firefox, mobile browsers and Edge on Windows (default). Glyph shapes and colors do not change.",
+    "on_desc": "Repair the charset of GID-coded CID fonts (e.g. ◀ ★) and gradients with a broken matrix (e.g. shadows) so they also display in MuPDF, Firefox, mobile browsers and Edge on Windows (default). Glyph shapes and colors do not change.",
     "off": "Off",
     "off_desc": "Do not repair; process the original fonts and gradients as they are (for isolating unexpected problems)",
     "confirm_title": "Confirm fixes",

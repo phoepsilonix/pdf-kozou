@@ -531,7 +531,7 @@ fn without_images(doc: &Document, res: &Dictionary, kinds: &Kinds, covers: &Cove
 const MAX_DEPTH: usize = 32;
 
 /// 覆い (Form) の中から `Do` で呼ばれる部品 (入れ子の Form・画像) の集合 (入れ子の先まで)。
-/// 覆いは加工せずそのまま残すので、中の部品も加工してはいけない。Canva などの PDF は、入れ子の Form
+/// 覆いは加工せずそのまま残すので、中の部品も加工してはいけない。一部のPDFでは、入れ子の Form
 /// もページ側のリソース表にまとめて並べるため、別の部品として辿ると、覆いの中身だけが加工される
 /// (例: 半透明の帯の中の塗りが取り除かれ、帯が空になる)。
 fn cover_descendants(doc: &Document, covers: &Covers) -> HashSet<ObjectId> {
@@ -2688,7 +2688,7 @@ mod tests {
             ]
         };
         let mut doc = Document::with_version("1.5");
-        // 覆い (外側の Form) は、塗りを入れ子の Form に任せている (Canva などの形)
+        // 覆い (外側の Form) は、塗りを入れ子の Form に任せている。
         let inner = doc.add_object(Stream::new(
             dictionary! {"Type"=>"XObject","Subtype"=>"Form","BBox"=>bbox()},
             b"1 0 0 rg 0 0 50 50 re f".to_vec(),

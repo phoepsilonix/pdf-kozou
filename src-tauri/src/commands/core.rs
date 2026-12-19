@@ -105,9 +105,9 @@ pub async fn get_pdf_info(
     .await
 }
 
-/// 補正 (文字コードが GID の CID キー付き CFF フォント — Canva の PDF の ◀ ★ など — の charset を
+/// 補正 (文字コードが GID の CID キー付き CFF フォント — PDF の ◀ ★ など — の charset を
 /// 直し、MuPDF・Firefox・モバイルのブラウザなど、charset で CID を引くビューワでも表示できるようにする。
-/// 行列が壊れたグラデーション — Canva の影など — も直し、Windows の Edge でも文字が出るようにする)
+/// 行列が壊れたグラデーション — 影など — も直し、Windows の Edge でも文字が出るようにする)
 /// のオン・オフの状態。同じ設定で動く。
 /// `current`: "on" | "off"。
 #[tauri::command]

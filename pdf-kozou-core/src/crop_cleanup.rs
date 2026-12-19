@@ -594,7 +594,7 @@ pub(crate) const CROPBOX_EPS: f32 = 0.01;
 
 /// CropBox が MediaBox と同じ大きさ (＝実質トリムなし) かどうか。
 ///
-/// 座標値どうしの比較は、MediaBox が (0,0) 始まりでないページ (例: Canva 製 PDF の
+/// 座標値どうしの比較は、MediaBox が (0,0) 始まりでないページ (例: 一部PDF の
 /// [0 7.83 595.5 850.08]) で、座標系の違いから誤判定しうる。幅・高さの比較は原点の違いに
 /// 左右されないので、一致判定にはこちらを使う。
 pub(crate) fn crop_is_full_media(media_w: f32, media_h: f32, crop_w: f32, crop_h: f32) -> bool {
@@ -776,7 +776,7 @@ mod tests {
 
     #[test]
     fn test_crop_is_full_media() {
-        // MediaBox [0 7.83 595.5 850.08] (Canva 製 PDF) で CropBox 未指定:
+        // MediaBox [0 7.83 595.5 850.08] で CropBox 未指定:
         // crop_box() は原点が違うだけで大きさは MediaBox と同じ → トリムなし
         // (引き算の丸め誤差程度のわずかな差は同じ大きさとみなす。f32 で表せる 842.25 の
         // 少し下の値を使う。842.249_97 は f32 では 842.25 と同じ値になってしまう)

@@ -5,11 +5,11 @@
 // pdf-kozou-core/src/gid_fix.rs
 // 補正 (GID 補正) のオン・オフ。フォントの GID 補正と、壊れたグラデーションの行列の補正を、まとめて切り替える。
 //
-// 補正とは、文字コードが GID の CID キー付き CFF フォント (Canva の PDF の ◀ ★ など) を、charset を
+// 補正とは、文字コードが GID の CID キー付き CFF フォント (PDF の ◀ ★ など) を、charset を
 // CID = GID の恒等表にして、charset で CID を引くビューワ (MuPDF・Firefox・モバイルのブラウザなど) でも
 // 表示できるようにすること (font_gidfix_lopdf)。字形は変わらず、フォントの charset だけを直す。
 //
-// 同じ設定で、行列が壊れたシェーディングパターン (Canva の影の放射グラデーションなど。/Matrix に
+// 同じ設定で、行列が壊れたシェーディングパターン (影の放射グラデーションなど。/Matrix に
 // 9223372036854775807 が入っている) も直す (pattern_fix_lopdf)。Windows の Edge の PDF ビューワーは、
 // このパターンのあるページの文字を描かなくなる。描かれる色は変わらない。
 //
