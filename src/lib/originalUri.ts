@@ -17,13 +17,7 @@
 // 提供元の判定表は、実機の URI を見ながら増やせるよう、下の表だけを直せばよい作りにしている。
 
 export type SourceProvider =
-  | "downloads"
-  | "media"
-  | "gdrive"
-  | "onedrive"
-  | "dropbox"
-  | "icloud"
-  | "file_provider";
+  "downloads" | "media" | "gdrive" | "onedrive" | "dropbox" | "icloud" | "file_provider";
 
 export interface OriginalLocation {
   /** ファイルの場所（読み取れた場合） */
