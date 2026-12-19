@@ -12,6 +12,7 @@
 //
 // 削除するもの (いずれも、外接矩形が CropBox + 余白 の外にあるときだけ):
 //   - パスの描画 (構築 + 塗り/線)。クリップ (W / W*) を伴うパスは残す
+//   - インライン画像 (BI)。単位正方形が CTM で写る範囲で判定する
 //   - XObject の Do (画像と Form)。CropBox + 余白 の境界をまたぐ Form は、中へ入って
 //     同じ処理をする (ページ全体を 1 つの Form に入れる PDF のため)。
 //     中を処理した Form は複製して新しいオブジェクトにし、親のリソースをそちらへ向ける
@@ -23,12 +24,13 @@
 // オブジェクトの実体は、保存前の prune で落ちる。
 //
 // 残す・触らないもの:
-//   - インライン画像 (BI) を含むページ、内容ストリームが読めない/不完全なページ
+//   - 内容ストリームが読めない/不完全/厳密に解釈できないページ (そのページは書き換えず、
+//     ほかのページは処理する)
 //   - 幅が分からないフォント (標準 14 フォントの /Widths 無し、Type3、縦書き、
 //     Identity 以外の CMap)、描画モードがクリップを含むテキスト (Tr 4〜7)
 //   - 注釈
 //   - 中へ入れない Form (自前の /Resources が無い、同じ名前で複数回呼ばれている、
-//     内容が読めない/インライン画像を含む、入れ子が深い)。境界をまたぐ場合は丸ごと残す
+//     内容が読めない、入れ子が深い)。境界をまたぐ場合は丸ごと残す
 //
 // 暗号化された入力は Err (Unsupported)。呼び出し側が MuPDF 実装へフォールバックする。
 
@@ -633,7 +635,7 @@ impl<'a> Walker<'a> {
         if ops.is_empty()
             || ops
                 .iter()
-                .any(|o| matches!(o.operator.as_str(), "BI" | "ID" | "EI"))
+                .any(|o| matches!(o.operator.as_str(), "ID" | "EI"))
         {
             return None;
         }
@@ -857,6 +859,17 @@ impl<'a> Walker<'a> {
                         out.push(op);
                     }
                 }
+                // ── インライン画像 (単位正方形が CTM で写る範囲に描かれる) ──
+                "BI" => {
+                    if !matches!(op.operands.as_slice(), [Object::Stream(_)]) {
+                        return Err("inline image is not in the expected form");
+                    }
+                    if transform_rect(&gs.ctm, [0.0, 0.0, 1.0, 1.0]).is_outside(keep) {
+                        counts.xobjects += 1;
+                    } else {
+                        out.push(op);
+                    }
+                }
                 // ── テキスト ──
                 "BT" => {
                     tm = IDENT;
@@ -1075,11 +1088,13 @@ fn process_page(
     if ops.is_empty() {
         return Ok(PageOutcome::Unchanged { opaque_forms: 0 });
     }
+    // lopdf は、インライン画像を 1 つの BI 命令 (画像のストリームを持つ) として読む。
+    // ID / EI が単独で現れるのは、想定外の形
     if ops
         .iter()
-        .any(|o| matches!(o.operator.as_str(), "BI" | "ID" | "EI"))
+        .any(|o| matches!(o.operator.as_str(), "ID" | "EI"))
     {
-        return Err("page has inline image(s)");
+        return Err("content has an unexpected inline image operator");
     }
 
     let res = inherited(doc, page_id, b"Resources").and_then(|o| dict_of(doc, o));
@@ -1139,6 +1154,7 @@ pub(crate) fn redact_with_lopdf(
     let mut stats = RedactStats {
         pages_total: page_count,
         pages_redacted: 0,
+        pages_unsupported: 0,
     };
     // CropBox を持ち、実際に処理を試みたページ数
     let mut cropped_pages: usize = 0;
@@ -1224,15 +1240,21 @@ pub(crate) fn redact_with_lopdf(
         );
     }
 
-    // lopdf で扱えないページがあれば、一部のページだけ処理した状態にはせず、
-    // Err にして呼び出し側 (crop_cleanup::redact_outside_cropbox) に MuPDF へ
-    // フォールバックさせる。何も出力しないままの「成功」にしない。
-    if let Some(&(idx, reason)) = unsupported.first() {
+    // lopdf で安全に扱えないページは、書き換えずにそのまま残し、ほかのページは処理する。
+    // 処理できるページが 1 つも無かったときは、何も出力しないままの「成功」にしない。
+    stats.pages_unsupported = unsupported.len();
+    if !unsupported.is_empty() && stats.pages_redacted == 0 && unchanged_pages == 0 {
+        let (idx, reason) = unsupported[0];
         return Err(CoreError::Unsupported(format!(
-            "lopdf cannot process {} of {} cropped page(s) (first: page {idx}: {reason})",
+            "lopdf cannot process any of the {cropped_pages} cropped page(s) (first: page {idx}: {reason})"
+        )));
+    }
+    if !unsupported.is_empty() {
+        eprintln!(
+            "[redact_crop] {} of {} cropped page(s) were left unchanged because lopdf cannot process them safely",
             unsupported.len(),
             cropped_pages
-        )));
+        );
     }
     eprintln!(
         "[redact_crop] lopdf: {}/{} cropped page(s) edited, {} had nothing to remove outside CropBox+margin ({} page(s) total)",
@@ -1492,15 +1514,68 @@ q 1 0 0 1 500 500 cm /Fm1 Do Q";
     }
 
     #[test]
-    fn inline_images_make_the_page_unsupported() {
-        // lopdf で扱えないページは、成功 (0 ページ処理) ではなく Err にして
-        // 呼び出し側が MuPDF へフォールバックできるようにする
+    fn inline_images_are_removed_by_position() {
+        // 外側 (x=450..) のインライン画像は取り除き、内側のものは残す。ページは「扱えない」にならない
+        let content = "q 450 50 100 100 re f Q \
+                       q 10 0 0 10 500 500 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \u{0} EI Q \
+                       q 10 0 0 10 20 20 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \u{0} EI Q";
+        let (stats, _doc, ops) = run(CROP_LEFT, content);
+        assert_eq!(stats.pages_redacted, 1);
+        assert_eq!(stats.pages_unsupported, 0);
+        assert_eq!(count(&ops, "BI"), 1);
+        assert_eq!(count(&ops, "re"), 0);
+    }
+
+    #[test]
+    fn unsupported_pages_are_left_alone_and_other_pages_are_processed() {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("in.pdf");
         let dst = dir.path().join("out.pdf");
-        let content =
-            "q 450 50 100 100 re f Q q 10 0 0 10 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \u{0} EI Q";
-        build(&src, CROP_LEFT, content);
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let (_, broken) = crate::image_recompress::broken_content_streams()
+            .into_iter()
+            .next()
+            .unwrap();
+        let bad = doc.add_object(broken);
+        let good = doc.add_object(Stream::new(
+            dictionary! {},
+            b"q 450 50 100 100 re f Q q 50 50 100 100 re f Q".to_vec(),
+        ));
+        let page = |doc: &mut Document, contents: ObjectId| {
+            doc.add_object(dictionary! {
+                "Type" => "Page", "Parent" => pages_id, "Contents" => contents,
+                "MediaBox" => vec![0.into(), 0.into(), 600.into(), 800.into()],
+                "CropBox" => vec![0.into(), 0.into(), 300.into(), 800.into()],
+            })
+        };
+        let (p1, p2) = (page(&mut doc, bad), page(&mut doc, good));
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages", "Kids" => vec![p1.into(), p2.into()], "Count" => 2,
+            }),
+        );
+        let cat = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", cat);
+        doc.save(&src).unwrap();
+
+        let stats = redact_with_lopdf(src.to_str().unwrap(), dst.to_str().unwrap(), None).unwrap();
+        assert_eq!(stats.pages_redacted, 1);
+        assert_eq!(stats.pages_unsupported, 1);
+        let out = Document::load(&dst).unwrap();
+        let second = *out.get_pages().get(&2).unwrap();
+        let ops = out.get_and_decode_page_content(second).unwrap().operations;
+        assert_eq!(count(&ops, "re"), 1);
+    }
+
+    #[test]
+    fn all_pages_unsupported_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("in.pdf");
+        let dst = dir.path().join("out.pdf");
+        build(&src, CROP_LEFT, "q 450 50 100 100 re f Q ID");
+        // ID だけの命令は、想定外の形として扱えない。2 ページ目は CropBox が無く、処理の対象外
         let err =
             redact_with_lopdf(src.to_str().unwrap(), dst.to_str().unwrap(), None).unwrap_err();
         assert!(matches!(err, CoreError::Unsupported(_)), "{err}");

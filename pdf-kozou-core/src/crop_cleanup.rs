@@ -583,7 +583,10 @@ fn remove_do_ops(
 #[derive(Debug, Default)]
 pub struct RedactStats {
     pub pages_total: usize,
+    /// 実際に内容を書き換えたページ数
     pub pages_redacted: usize,
+    /// lopdf で安全に扱えず、書き換えずに残したページ数
+    pub pages_unsupported: usize,
 }
 
 /// CropBox が MediaBox と実質的に同じとみなす許容誤差 (pt)
@@ -692,6 +695,7 @@ fn redact_outside_cropbox_mupdf(
     let mut stats = RedactStats {
         pages_total: page_count.max(0) as usize,
         pages_redacted: 0,
+        pages_unsupported: 0,
     };
 
     for idx in 0..page_count {
