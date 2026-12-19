@@ -15,6 +15,7 @@ import {
   suggestGsCandidates,
   verifyGsPath,
 } from "../lib/tauri";
+import { THIRD_PARTY_NOTICES } from "../lib/thirdPartyNotices";
 import { FS } from "../lib/typography";
 import { usePdfStore } from "../store/usePdfStore";
 
@@ -222,6 +223,26 @@ const LicensePage: React.FC = () => {
       .then(setGsCandidates)
       .catch(() => {});
   }, []);
+
+  // すべての依存クレートのライセンス (public/third-party-licenses.txt) は、開いたときに読み込む
+  const [allLicenses, setAllLicenses] = useState<string | null>(null);
+  const [allLicensesState, setAllLicensesState] = useState<"idle" | "loading" | "error">("idle");
+  const toggleAllLicenses = async () => {
+    if (allLicenses !== null) {
+      setAllLicenses(null);
+      return;
+    }
+    setAllLicensesState("loading");
+    try {
+      const res = await fetch("./third-party-licenses.txt");
+      if (!res.ok) throw new Error(String(res.status));
+      setAllLicenses(await res.text());
+      setAllLicensesState("idle");
+    } catch (e) {
+      console.error("Failed to load third-party licenses:", e);
+      setAllLicensesState("error");
+    }
+  };
 
   const openGitHub = async () => {
     try {
@@ -533,12 +554,76 @@ const LicensePage: React.FC = () => {
               </tr>
             )}
             <tr>
+              <td style={s.td}>lopdf</td>
+              <td style={s.td}>MIT</td>
+              <td style={s.td}>{t("license.license_usage_lopdf")}</td>
+            </tr>
+            <tr>
+              <td style={s.td}>hayro</td>
+              <td style={s.td}>MIT / Apache</td>
+              <td style={s.td}>{t("license.license_usage_hayro")}</td>
+            </tr>
+            <tr>
               <td style={s.td}>Tauri</td>
               <td style={s.td}>MIT / Apache</td>
               <td style={s.td}>{t("license.license_usage_tauri")}</td>
             </tr>
+            <tr>
+              <td style={s.td}>React / zustand</td>
+              <td style={s.td}>MIT</td>
+              <td style={s.td}>{t("license.license_usage_ui")}</td>
+            </tr>
           </tbody>
         </table>
+      </section>
+
+      {/* 著作権表示 (ライブラリに含まれるデータなど、と、すべての依存クレート) */}
+      <section style={s.section}>
+        <h2 style={s.h2}>{t("license.notices_heading")}</h2>
+        <p style={s.hintSmall}>{t("license.notices_intro")}</p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {THIRD_PARTY_NOTICES.map((n) => (
+            <details key={n.id} style={s.noticeItem}>
+              <summary style={s.noticeSummary}>
+                <strong>{n.name}</strong>{" "}
+                <span style={{ color: "var(--c-textSub)" }}>— {n.license}</span>
+              </summary>
+              <div style={s.noticeBody}>
+                <div style={{ color: "var(--c-textSub)", marginBottom: 6 }}>{n.usedBy}</div>
+                {n.url && (
+                  <div style={{ marginBottom: 6, wordBreak: "break-all" }}>
+                    <button
+                      type="button"
+                      onClick={() => void openUrl(n.url ?? "")}
+                      style={s.linkBtn}
+                    >
+                      {n.url}
+                    </button>
+                  </div>
+                )}
+                <pre style={s.noticePre}>{n.text}</pre>
+              </div>
+            </details>
+          ))}
+        </div>
+        {mobile || <p style={{ ...s.hintSmall, marginTop: 12 }}>{t("license.notices_gs_note")}</p>}
+        <div style={{ marginTop: 12 }}>
+          <button type="button" onClick={() => void toggleAllLicenses()} style={s.btnSmall}>
+            {allLicenses !== null
+              ? t("license.notices_all_hide")
+              : allLicensesState === "loading"
+                ? t("license.notices_all_loading")
+                : t("license.notices_all_show")}
+          </button>
+          {allLicensesState === "error" && (
+            <span style={{ marginLeft: 10, color: "var(--c-warn)", fontSize: FS.small }}>
+              {t("license.notices_all_error")}
+            </span>
+          )}
+        </div>
+        {allLicenses !== null && (
+          <pre style={{ ...s.noticePre, maxHeight: 420, marginTop: 10 }}>{allLicenses}</pre>
+        )}
       </section>
 
       {/* キーボードショートカット */}
@@ -736,6 +821,39 @@ const s: Record<string, React.CSSProperties> = {
     color: "var(--c-text)",
     fontSize: FS.small,
     fontFamily: "monospace",
+  },
+  noticeItem: {
+    background: "var(--c-bgSub)",
+    border: "1px solid var(--c-border)",
+    borderRadius: 8,
+    padding: "8px 12px",
+    fontSize: FS.small,
+  },
+  noticeSummary: { cursor: "pointer" },
+  noticeBody: { marginTop: 8 },
+  noticePre: {
+    margin: 0,
+    padding: 10,
+    maxHeight: 260,
+    overflow: "auto",
+    whiteSpace: "pre-wrap",
+    wordBreak: "break-word",
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    fontSize: FS.caption,
+    background: "var(--c-bg)",
+    border: "1px solid var(--c-border)",
+    borderRadius: 6,
+  },
+  linkBtn: {
+    background: "transparent",
+    border: "none",
+    padding: 0,
+    color: "var(--c-accent)",
+    cursor: "pointer",
+    fontSize: FS.small,
+    fontFamily: "inherit",
+    textAlign: "left",
+    textDecoration: "underline",
   },
   btnSmall: {
     padding: "5px 12px",

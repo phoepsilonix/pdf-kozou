@@ -163,3 +163,16 @@ jobs:
 ネイティブ Windows ビルドの場合は Visual Studio Build Tools の設定を確認してください。
 MSVCターゲットは未調整、未確認です。
 作者はWindows上で、x86_64-pc-windows-gnuでのビルドのみ確認済みです。
+
+## ライセンス一覧の更新
+
+About 画面に表示する、すべての依存クレートのライセンス (`public/third-party-licenses.txt`) は、
+依存クレートを更新したときに作り直します。
+
+```bash
+cargo about generate about.hbs > license.html   # about.hbs は `cargo about init` の既定のもの
+python3 build-scripts/gen-third-party-licenses.py license.html
+```
+
+クレートに含まれるデータ (フォントなど) の著作権表示は、`src/lib/thirdPartyNotices.ts` と
+`NOTICE.md` にあります。hayro などの依存を更新して、含まれるデータが変わったときは、両方を見直してください。
