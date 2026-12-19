@@ -1308,7 +1308,8 @@ jobs:
         uses: actions/cache/save@v6.1.0
         #キャッシュサイズが肥大化しているので、一時的にオフ。
         #if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/mobile') && github.event.inputs.save_cache == 'true' }}
-        if: ${{ github.ref == 'refs/heads/mobile' && github.event.inputs.save_cache == 'true' }}
+        #if: ${{ github.ref == 'refs/heads/mobile' && github.event.inputs.save_cache == 'true' }}
+        if: ${{ (github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/lopdf-hayro-only') && github.event.inputs.save_cache == 'true' }}
         with:
           path: |
             ~/.cargo/bin/
