@@ -563,13 +563,6 @@ const LicensePage: React.FC = () => {
               <td style={s.td}>AGPL v3</td>
               <td style={s.td}>{t("license.license_usage_mupdf")}</td>
             </tr>
-            {mobile || (
-              <tr>
-                <td style={s.td}>Ghostscript</td>
-                <td style={s.td}>AGPL v3</td>
-                <td style={s.td}>{t("license.license_usage_gs")}</td>
-              </tr>
-            )}
             <tr>
               <td style={s.td}>lopdf</td>
               <td style={s.td}>MIT</td>
