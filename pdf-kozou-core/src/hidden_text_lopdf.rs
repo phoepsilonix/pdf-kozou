@@ -431,6 +431,8 @@ struct St {
     fill_cs: Cs,
     /// 塗りの色 (RGB)。分からなければ None
     fill_rgb: Option<[u8; 3]>,
+    /// 線の太さ (w / ExtGState の LW。ユーザー空間の単位)
+    lw: f64,
 }
 
 /// 塗りの色空間
@@ -529,6 +531,7 @@ impl St {
             opaque_ok: true,
             fill_cs: Cs::Gray,
             fill_rgb: Some([0, 0, 0]),
+            lw: 1.0,
         }
     }
 
@@ -838,6 +841,9 @@ enum Ev {
         opaque: bool,
         /// 塗りの色 (画像・色が分からないものは None)
         rgb: Option<[u8; 3]>,
+        /// 背景色の推定にだけ使う (文字を隠す覆い・probe には数えない)。曲線の太い線描き
+        /// (縁取り文字の輪郭など) の下は、背景が分からないことを表す
+        bg_only: bool,
     },
 }
 
@@ -944,7 +950,28 @@ impl<'a> Walker<'a> {
         if self.n_covers > MAX_COVERS {
             return Err("too many covering objects".into());
         }
-        self.events.push(Ev::Cover { rect, opaque, rgb });
+        self.events.push(Ev::Cover {
+            rect,
+            opaque,
+            rgb,
+            bg_only: false,
+        });
+        Ok(())
+    }
+
+    /// 太い線描き (縁取り文字の輪郭など) の範囲を記録する。文字を隠す覆いでも probe でもなく、
+    /// この上に描かれた文字の背景色が分からなくなるだけ (低コントラストの誤検出を防ぐ)
+    fn push_backdrop(&mut self, rect: Rect) -> Result<(), Unwalkable> {
+        self.n_covers += 1;
+        if self.n_covers > MAX_COVERS {
+            return Err("too many covering objects".into());
+        }
+        self.events.push(Ev::Cover {
+            rect,
+            opaque: false,
+            rgb: None,
+            bg_only: true,
+        });
         Ok(())
     }
 
@@ -1019,6 +1046,11 @@ impl<'a> Walker<'a> {
                         st = g;
                     }
                 }
+                "w" => {
+                    if let Some(v) = op.operands.first().and_then(num) {
+                        st.lw = v.max(0.0);
+                    }
+                }
                 "cm" => {
                     if let Some(m) = mat_of(op) {
                         st.ctm = mul(&m, &st.ctm);
@@ -1028,6 +1060,9 @@ impl<'a> Walker<'a> {
                     if let Some(d) = ext_gstate(doc, ext, op) {
                         if let Some(v) = d.get(b"ca").ok().and_then(|o| num_deref(doc, o)) {
                             st.ca = v.clamp(0.0, 1.0);
+                        }
+                        if let Some(v) = d.get(b"LW").ok().and_then(|o| num_deref(doc, o)) {
+                            st.lw = v.max(0.0);
                         }
                         if let Ok(o) = d.get(b"SMask") {
                             st.smask = !matches!(deref(doc, o).as_name(), Ok(b"None"));
@@ -1116,6 +1151,23 @@ impl<'a> Walker<'a> {
                             let probe_ok = st.ca >= PROBE_MIN_ALPHA && thick >= PROBE_MIN_THICKNESS;
                             let rgb = if st.fill_pattern { None } else { st.fill_rgb };
                             self.push_fill_cover(&st, bb, r, shape_ok, probe_ok, rgb)?;
+                        }
+                        // 曲線を含む太い線描き (縁取り文字の輪郭など): この上の文字は、背景が分からない。
+                        // 矩形・直線だけの線 (表の罫線・枠) は、内側の文字の背景を変えないので数えない
+                        if matches!(name, "S" | "s" | "B" | "B*" | "b" | "b*") && path.curve {
+                            let m = &st.ctm;
+                            let half = st.lw * (m[0] * m[3] - m[1] * m[2]).abs().sqrt() / 2.0;
+                            if half * 2.0 >= PROBE_MIN_THICKNESS {
+                                let sb = Rect {
+                                    x0: bb.x0 - half,
+                                    y0: bb.y0 - half,
+                                    x1: bb.x1 + half,
+                                    y1: bb.y1 + half,
+                                };
+                                if let Some(r) = st.clip.map_or(Some(sb), |c| intersect(&sb, &c)) {
+                                    self.push_backdrop(r)?;
+                                }
+                            }
                         }
                         // クリップは、塗りのあとに効く
                         if path.clip {
@@ -1621,11 +1673,16 @@ fn scan_page(
     // 文字ごとに、あとから描かれた覆いに覆われる割合を求める
     let events = w.events;
     // (イベントの番号, 外接矩形, 不透明か, 塗りの色)
-    let covers: Vec<(usize, Rect, bool, Option<[u8; 3]>)> = events
+    let covers: Vec<(usize, Rect, bool, Option<[u8; 3]>, bool)> = events
         .iter()
         .enumerate()
         .filter_map(|(i, e)| match e {
-            Ev::Cover { rect, opaque, rgb } => Some((i, *rect, *opaque, *rgb)),
+            Ev::Cover {
+                rect,
+                opaque,
+                rgb,
+                bg_only,
+            } => Some((i, *rect, *opaque, *rgb, *bg_only)),
             _ => None,
         })
         .collect();
@@ -1647,12 +1704,12 @@ fn scan_page(
         else {
             continue;
         };
-        let first = covers.partition_point(|(ci, _, _, _)| *ci < gi);
+        let first = covers.partition_point(|(ci, _, _, _, _)| *ci < gi);
         if *rec != usize::MAX {
             // 背景色の推定: 先に描かれた覆いのうち、文字を完全に含む不透明な塗りの色。
             // 一部だけ重なる物・不透明でない物 (画像・曲線・半透明) があれば分からない
             let mut bg: Option<Option<[u8; 3]>> = Some(Some([255, 255, 255]));
-            for (_, c, opaque, rgb) in &covers[..first] {
+            for (_, c, opaque, rgb, _) in &covers[..first] {
                 if !overlaps(rect, c) {
                     continue;
                 }
@@ -1673,8 +1730,8 @@ fn scan_page(
         }
         opaque_list.clear();
         any_list.clear();
-        for (_, c, opaque, _) in &covers[first..] {
-            if !overlaps(rect, c) {
+        for (_, c, opaque, _, bg_only) in &covers[first..] {
+            if *bg_only || !overlaps(rect, c) {
                 continue;
             }
             if any_list.len() < MAX_COVERS_PER_GLYPH {

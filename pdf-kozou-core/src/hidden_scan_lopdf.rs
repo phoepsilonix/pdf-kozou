@@ -579,6 +579,42 @@ mod tests {
     }
 
     #[test]
+    fn low_contrast_skips_text_over_a_thick_curved_stroke() {
+        // 縁取り文字: 太い線で描いた曲線の輪郭の上に、白い塗りの文字 (Canva の書き出しなど)。
+        // 輪郭は覆いではないが、背景は白ではないので、低コントラストとは言わない
+        let outline = "0.2 0.6 0.8 RG 12 w 20 90 m 60 90 100 90 100 130 c 20 130 l h S\n";
+        let mut doc = build(
+            &format!("{outline}1 g BT /F1 20 Tf 30 100 Td (AB) Tj ET\n"),
+            &[],
+            None,
+        );
+        let path = write(&mut doc, "lowc_stroke");
+        let r = detect_low_contrast(&path, 0, Some(1.5)).unwrap();
+        assert!(r.hits.is_empty(), "{:?}", r.hits.len());
+        // 線描きが文字より後なら、文字の背景には関係しない (従来どおり白い背景の白い文字)
+        let mut doc = build(
+            &format!("1 g BT /F1 20 Tf 30 100 Td (AB) Tj ET\n{outline}"),
+            &[],
+            None,
+        );
+        let path2 = write(&mut doc, "lowc_stroke2");
+        let r = detect_low_contrast(&path2, 0, Some(1.5)).unwrap();
+        assert_eq!(r.hits.len(), 2);
+        // 細い線や、曲線のない線 (表の罫線・枠) は、背景を変えない
+        let mut doc = build(
+            "0.2 g 0.5 w 0 90 100 40 re S\n12 w 0 95 m 100 95 l S\n1 g BT /F1 20 Tf 30 100 Td (AB) Tj ET\n",
+            &[],
+            None,
+        );
+        let path3 = write(&mut doc, "lowc_stroke3");
+        let r = detect_low_contrast(&path3, 0, Some(1.5)).unwrap();
+        assert_eq!(r.hits.len(), 2);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&path2);
+        let _ = std::fs::remove_file(&path3);
+    }
+
+    #[test]
     fn control_characters_come_from_tounicode() {
         // CID フォント (幅 1000) の 2 バイト文字。ToUnicode で U+200B と U+0041 にする
         let mut doc = build("BT /F2 20 Tf 10 100 Td <00010002> Tj ET\n", &[], None);
