@@ -910,8 +910,8 @@
   },
   "engine_fallback": {
     "log_decrypted": "Encryption and permission restrictions are removed from the output",
-    "log": "hayro could not process this, switched to MuPDF ({{op}})",
-    "log_lopdf": "lopdf could not process this, used MuPDF ({{op}})",
+    "log": "A notice was raised during processing ({{op}})",
+    "log_lopdf": "A notice was raised during processing ({{op}})",
     "log_image_opt": "Image optimization (DPI / crop) was not fully applied ({{op}})",
     "pages": "page {{pages}}",
     "reason": "Reason: {{reason}}",

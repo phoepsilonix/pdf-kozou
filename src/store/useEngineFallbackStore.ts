@@ -1,6 +1,5 @@
 // src/store/useEngineFallbackStore.ts
-// 描画エンジン "auto" で hayro から MuPDF へ、または PDF 操作 (圧縮など) で lopdf から
-// MuPDF へフォールバックした記録。
+// コアが送る通知 (暗号化の解除、画像の最適化を適用できなかった通知など) の記録。
 // コアが送る `engine-fallback` イベント (lib/engineFallback.ts) を溜め、
 // 画面右下の通知 (EngineFallbackToast) とバッチ処理のログ (EngineFallbackLog) が読む。
 //
@@ -10,12 +9,12 @@
 import { create } from "zustand";
 
 export interface EngineFallbackPayload {
-  /** どのエンジンから MuPDF へ切り替わったか。省略時は "hayro" */
+  /** 通知を出したエンジン。省略時は "hayro" */
   from?: "hayro" | "lopdf";
   /**
    * "render" / "rasterize" / "rasterize_no_text" / "keep-text" / "imposition" / "rasterize_imposition"
    * (from = hayro)、"compress" / "compress_clean" / "compress_sanitize" / "compress_subset" / "redact_crop" (from = lopdf)、
-   * "image_opt_partial" / "image_opt_failed" (from = lopdf。画像の最適化を適用できなかった通知で、MuPDF への切り替えではない)
+   * "image_opt_partial" / "image_opt_failed" (from = lopdf。画像の最適化を適用できなかった通知)
    */
   op: string;
   file: string | null;

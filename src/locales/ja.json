@@ -910,8 +910,8 @@
   },
   "engine_fallback": {
     "log_decrypted": "暗号化と権限の制限は、出力では外れます",
-    "log": "hayroで処理できなかったため、MuPDFに切り替えました（{{op}}）",
-    "log_lopdf": "lopdfで処理できないため、MuPDFで処理しました（{{op}}）",
+    "log": "処理中に通知があります（{{op}}）",
+    "log_lopdf": "処理中に通知があります（{{op}}）",
     "log_image_opt": "画像の最適化（DPI指定・クロップ）を完全には適用できませんでした（{{op}}）",
     "pages": "ページ {{pages}}",
     "reason": "理由: {{reason}}",

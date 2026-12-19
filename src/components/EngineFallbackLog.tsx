@@ -1,5 +1,5 @@
 // src/components/EngineFallbackLog.tsx
-// バッチ処理のログで、そのファイルの処理中に hayro から MuPDF へ切り替わった記録を
+// バッチ処理のログで、そのファイルの処理中にコアが送った通知 (暗号化の解除など) を
 // 進捗行の下に注記として出す。記録はバッチ側が 1 ファイルごとに take() して渡す。
 // 記録が無いときは何も描画しない。
 
@@ -13,8 +13,7 @@ export function opLabelKey(op: string): string {
 }
 
 /**
- * 本文のキー。切り替え元のエンジンに応じて選ぶ (hayro: 描画、lopdf: 圧縮などの PDF 操作)。
- * 画像の最適化 (op が "image_opt" で始まる) は MuPDF への切り替えではないので、別の本文にする。
+ * 本文のキー。暗号化の解除、画像の最適化を適用できなかった通知は専用の本文にする。
  */
 export function logKey(from: string, op?: string): string {
   if (op === "decrypted") return "engine_fallback.log_decrypted";

@@ -87,8 +87,8 @@ interface PdfStore {
   setGsAvailable: (v: boolean) => void;
   useGsPreference: boolean;
   setUseGsPreference: (v: boolean) => void;
-  activeCompressMode: "mupdf" | "gs";
-  setActiveCompressMode: (mode: "mupdf" | "gs") => void;
+  activeCompressMode: "standard" | "gs";
+  setActiveCompressMode: (mode: "standard" | "gs") => void;
   initCompressMode: () => void;
   /** ユーザーが明示指定した GS 実行ファイルのパス（空文字列 = 未指定） */
   customGsPath: string;
@@ -252,11 +252,11 @@ export const usePdfStore = create<PdfStore>()(
       setGsAvailable: (v) => set({ gsAvailable: v }),
       useGsPreference: false,
       setUseGsPreference: (v) => set({ useGsPreference: v }),
-      activeCompressMode: "mupdf",
+      activeCompressMode: "standard",
       setActiveCompressMode: (mode) => set({ activeCompressMode: mode }),
       initCompressMode: () => {
         const { gsAvailable, useGsPreference } = get();
-        set({ activeCompressMode: gsAvailable && useGsPreference ? "gs" : "mupdf" });
+        set({ activeCompressMode: gsAvailable && useGsPreference ? "gs" : "standard" });
       },
       customGsPath: "",
       setCustomGsPath: (path) => set({ customGsPath: path }),

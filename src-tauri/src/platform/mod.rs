@@ -123,7 +123,7 @@ pub fn log_display_environment() {}
 // rfd はデスクトップ専用のため使えない。tauri-plugin-dialog のネイティブ
 // ピッカーを使う。ただしピッカーが返すのは `file://` パスとは限らず、
 // Android では `content://` URI であることが多く、そのままでは
-// std::fs / MuPDF から読めない。tauri-plugin-fs の Fs::read()
+// std::fs から読めない。tauri-plugin-fs の Fs::read()
 // (ContentResolver 経由で content:// も読める) でバイト列を取得し、
 // アプリの一時ディレクトリにコピーしてから、そのローカルパスを返す。
 
@@ -511,7 +511,7 @@ fn record_original_source(app: &tauri::AppHandle, local: &std::path::Path, uri: 
 /// モバイル(Android/iOS)で「このアプリの一時パス → ユーザーが選んだ保存先」の
 /// 対応を覚えておくための状態。
 ///
-/// モバイルでは MuPDF/pdf-kozou-core が `output` に書き込む際、実ファイルパス
+/// モバイルでは pdf-kozou-core が `output` に書き込む際、実ファイルパス
 /// (fopen できるパス) が必要で、SAF (Storage Access Framework) が返す
 /// `content://` URI へは直接書き込めない。そのため:
 ///   1. `save_pdf_dialog` でネイティブの保存ダイアログを表示し、ユーザーが

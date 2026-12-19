@@ -183,7 +183,7 @@ export interface SanitizeOrigin {
   xobj_xref?: number; // 0 or absent = トップレベル
   internal_x?: number; // XObject 内部座標
   internal_y?: number;
-  ox?: number; // デバイス座標 (MuPDF Y下向き)
+  ox?: number; // デバイス座標 (CropBox の左上が原点、y 下向き)
   oy?: number;
   is_buried?: number; // 1=buried検出、XObject書き換えが必要
   // 描画モード(取り違え防止): 1=不可視(Tr=3/7)として検出, 0=可視として検出,
@@ -891,8 +891,8 @@ export async function convertToPdf(
   );
 }
 
-/** MuPDF がそのファイルを開けるか確認する */
-export async function isMupdfSupported(path: string): Promise<boolean> {
+/** 入力として対応する形式か確認する */
+export async function isSupportedInput(path: string): Promise<boolean> {
   return invoke<boolean>("is_supported_input", { path });
 }
 
@@ -1775,7 +1775,7 @@ export async function setHayroJpegCore(spec: string): Promise<void> {
 
 // ── 補正 (文字コードが GID の CID キー付き CFF フォントの charset と、行列が壊れたグラデーションを直す) ──
 
-// ── MuPDF 実装のテキスト保持版の、覆い層の出力方式 ────────────────────────────
+// ── テキスト保持版の、覆い層の出力方式 ────────────────────────────
 
 export interface KeepTextModeInfo {
   /** "classic" | "vector" */

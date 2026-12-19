@@ -93,7 +93,7 @@ fn cached_conversion(
 ///
 /// - ページサイズの指定 (`page_w_pt` と `page_h_pt` が両方とも正) があれば、その寸法に、縦横比を保って
 ///   収める (向き自動 = `auto_orient`)。
-/// - 指定が無いときは、SVG だけを自然サイズで変換する (MuPDF が SVG を直接開くと、透過が黒くなるため)。
+/// - 指定が無いときは、SVG だけを自然サイズで変換する (SVG は svg2pdf で、透過を保った PDF に変換するため)。
 ///   ほかの画像は None (そのまま描く。lopdf・hayro は 1 画素 = 1pt で扱う)。
 /// - 画像でないときと、作れなかったときも None。
 pub fn converted_copy_for_render(
@@ -156,7 +156,7 @@ pub fn auto_convert_if_needed(
 
     if is_pdf(input) {
         // PDF は、文字コードが GID の CID キー付き CFF フォント (◀ など) があれば、直した一時コピーを
-        // 入力にする (lopdf・MuPDF のどちらの実装でも、読み込みの時点で直った状態になる)。
+        // 入力にする (読み込みの時点で直った状態になる)。
         // 直すものが無い・補正がオフのときは、そのまま。
         return Ok(crate::font_gidfix_lopdf::fixed_tempfile(input).map(|t| {
             let p = t.path().to_string_lossy().to_string();

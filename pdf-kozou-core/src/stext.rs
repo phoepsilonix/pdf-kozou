@@ -433,7 +433,7 @@ pub struct SanitizeOrigin {
     pub internal_x: f32,
     #[serde(default)]
     pub internal_y: f32,
-    /// デバイス座標 (MuPDF Y下向き, XObject特定に使用)
+    /// デバイス座標 (CropBox の左上が原点、y 下向き)
     #[serde(default)]
     pub ox: f32,
     #[serde(default)]

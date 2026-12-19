@@ -1,5 +1,5 @@
 // src/lib/engineFallback.ts
-// コアが送る `engine-fallback` イベント (hayro → MuPDF の自動フォールバック) を
+// コアが送る `engine-fallback` イベント (暗号化の解除、画像の最適化を適用できなかった通知) を
 // useEngineFallbackStore へ流し込む。起動時に一度だけ initEngineFallback() を呼ぶ。
 
 import { listen } from "@tauri-apps/api/event";

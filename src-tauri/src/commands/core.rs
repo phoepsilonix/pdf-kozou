@@ -22,7 +22,7 @@ const CORE_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12
 
 /// JSON モードで core を呼ぶ（旧: stdin 経由 → 現: 直接関数呼び出し）
 ///
-/// MuPDF 処理は CPU バウンドで時間がかかりうるため、tokio の非同期ランタイムを
+/// PDF 処理は CPU バウンドで時間がかかりうるため、tokio の非同期ランタイムを
 /// ブロックしないよう spawn_blocking の中で実行する。
 /// 120 秒を超えるとタイムアウトとして Err を返す(軽い処理向け)。
 async fn call_core_json(cmd: &str, payload: Value) -> Result<Value> {
@@ -108,7 +108,7 @@ pub async fn get_pdf_info(
 /// 補正 (文字コードが GID の CID キー付き CFF フォント — Canva の PDF の ◀ ★ など — の charset を
 /// 直し、MuPDF・Firefox・モバイルのブラウザなど、charset で CID を引くビューワでも表示できるようにする。
 /// 行列が壊れたグラデーション — Canva の影など — も直し、Windows の Edge でも文字が出るようにする)
-/// のオン・オフの状態。lopdf・MuPDF のどちらのモードでも、同じ設定で動く。
+/// のオン・オフの状態。同じ設定で動く。
 /// `current`: "on" | "off"。
 #[tauri::command]
 pub fn get_gid_fix_info() -> Value {
@@ -117,7 +117,7 @@ pub fn get_gid_fix_info() -> Value {
     })
 }
 
-/// MuPDF 実装のテキスト保持版の、覆い層の出力方式の状態。
+/// テキスト保持版の、覆い層の出力方式の状態。
 /// `current`: "classic" (覆い層を RGBA の画像にして重ねる。従来) | "vector" (覆い層を元の部品のまま重ねる)。
 #[tauri::command]
 pub fn get_keeptext_mode_info() -> Value {
@@ -126,7 +126,7 @@ pub fn get_keeptext_mode_info() -> Value {
     })
 }
 
-/// MuPDF 実装のテキスト保持版の、覆い層の出力方式を設定する ("classic" | "vector")。
+/// テキスト保持版の、覆い層の出力方式を設定する ("classic" | "vector")。
 #[tauri::command]
 pub fn set_keeptext_mode(mode: String) -> Result<()> {
     pdf_kozou_core::keeptext_mode::set_mode(&mode).map_err(Error::Core)
@@ -303,7 +303,7 @@ pub async fn convert_to_pdf(
     call_core_json("convert", payload).await
 }
 
-/// MuPDF がそのファイルを開けるか確認する（sidecar 経由）
+/// 入力として対応する形式か確認する（PDF・画像・SVG）
 /// → pdf_kozou_core を直接リンクせず sidecar プロセス経由で呼び出す
 #[tauri::command]
 pub async fn is_supported_input(path: String) -> Result<bool> {

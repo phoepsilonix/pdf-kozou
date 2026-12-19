@@ -161,7 +161,7 @@ type BatchProgress = {
   errors: { file: string; msg: string }[];
 };
 
-// バックエンド(mupdf-core)から返る生の検出結果(snake_case)
+// バックエンド(pdf-kozou-core)から返る生の検出結果(snake_case)
 type RawHit = {
   char?: string;
   reason?: string;
