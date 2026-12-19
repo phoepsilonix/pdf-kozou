@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.8.39",
   "type": "module",
-  "packageManager": "pnpm@12.28.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "tauri": "tauri",
     "dev:core": "cargo build --bin pdf-kozou-core --features hayro",
@@ -33,12 +33,12 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@tauri-apps/cli": "~2.12.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "pnpm": "^12.28.0",
+    "pnpm": "^12.29.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
   }
