@@ -1133,7 +1133,8 @@ pub fn render_split_cell_svg(
     cell_row: i32,
     cell_col: i32,
 ) -> Result<String, String> {
-    if cols < 1 || rows < 1 || cell_row < 0 || cell_row >= rows || cell_col < 0 || cell_col >= cols {
+    if cols < 1 || rows < 1 || cell_row < 0 || cell_row >= rows || cell_col < 0 || cell_col >= cols
+    {
         return Err(format!(
             "cell ({cell_row},{cell_col}) out of range ({rows}x{cols})"
         ));

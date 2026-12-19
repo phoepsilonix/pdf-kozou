@@ -117,8 +117,7 @@ impl Walker<'_> {
         base: Matrix,
     ) -> Result<(), String> {
         let doc = self.doc;
-        let content =
-            lopdf::content::Content::decode(data).map_err(|e| format!("content: {e}"))?;
+        let content = lopdf::content::Content::decode(data).map_err(|e| format!("content: {e}"))?;
         let mut ctm = base;
         let mut saved = Vec::new();
         for op in content.operations {
@@ -209,7 +208,11 @@ fn used_elsewhere(doc: &Document, walked: &HashSet<ObjectId>) -> HashSet<u32> {
     let xobjects = |dict: &lopdf::Dictionary| -> Vec<ObjectId> {
         entry_dict(doc, dict, b"Resources")
             .and_then(|r| entry_dict(doc, r, b"XObject"))
-            .map(|x| x.iter().filter_map(|(_, o)| o.as_reference().ok()).collect())
+            .map(|x| {
+                x.iter()
+                    .filter_map(|(_, o)| o.as_reference().ok())
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let mut queue = Vec::new();
@@ -389,10 +392,9 @@ pub fn remove_out_of_crop_resources(
 fn drop_unused_resources(doc: &mut Document) {
     crate::resource_prune::prune_unused_resources(doc);
     // すべてのページが自前の /Resources を持てば、ページツリーの継承元は不要
-    let all_own = doc.page_iter().all(|id| {
-        doc.get_dictionary(id)
-            .is_ok_and(|d| d.has(b"Resources"))
-    });
+    let all_own = doc
+        .page_iter()
+        .all(|id| doc.get_dictionary(id).is_ok_and(|d| d.has(b"Resources")));
     if !all_own {
         return;
     }
