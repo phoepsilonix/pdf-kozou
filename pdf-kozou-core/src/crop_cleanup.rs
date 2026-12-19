@@ -570,16 +570,14 @@ fn remove_do_ops(
     Ok((bytes, removed))
 }
 
-// ── redact_outside_cropbox(): CropBox 外を apply_redactions で物理消去 ──────
+// ── redact_outside_cropbox(): CropBox 外のデータを内容ストリームから除去 ──────
 //
-// crop_cleanup::remove_out_of_crop_resources() は「CropBox と全く重ならない
-// XObject」単位でしか削除できず、CropBox の境界をまたぐ（一部だけ外に
-// はみ出す）テキスト・画像・パスは残ってしまう。
+// remove_out_of_crop_resources() は「CropBox と全く重ならない XObject」単位でしか削除できず、
+// CropBox の外にあるテキスト・パスは残ってしまう。
 //
-// こちらは MuPDF の redaction 機構（pdf_add_redact_annot + pdf_redact_page）
-// を使い、CropBox の外側を上下左右 4 本の帯として塗りつぶし領域に登録し、
-// apply_redactions() でピクセル単位・パスの部分クリップまで含めて完全に
-// 消去する。境界をまたぐオブジェクトも CropBox の境界で物理的に切り取られる。
+// こちらは lopdf (crop_redact_lopdf) で内容ストリームを解釈し、CropBox (+ 余白) に
+// 完全に外れているパス・XObject・テキストを削除する。境界をまたぐものは切り取らずに残す
+// (以前の MuPDF の redaction 実装は、境界で切り取っていた)。
 
 /// 1ページ分の redaction 結果
 #[derive(Debug, Default)]
@@ -593,13 +591,9 @@ pub(crate) const CROPBOX_EPS: f32 = 0.01;
 
 /// CropBox が MediaBox と同じ大きさ (＝実質トリムなし) かどうか。
 ///
-/// mupdf-rs の `crop_box()` は MediaBox の左上を原点にした (Y 下向きの) ページ空間、
-/// `media_box()` は生の PDF 座標 (Y 上向き) で返る。両者は原点が異なるため、
-/// MediaBox が (0,0) 始まりでないページ (例: Canva 製 PDF の [0 7.83 595.5 850.08]) では、
-/// 座標値どうしを比べると一致せず、トリミングされていないページを「トリミング済み」と
-/// 誤判定して redaction を掛けてしまう (内容ストリームが MuPDF に書き直され、
-/// 文字の位置ずれや画像の欠落が起きる)。
-/// 幅・高さの比較は原点の違いに左右されないので、一致判定にはこちらを使う。
+/// 座標値どうしの比較は、MediaBox が (0,0) 始まりでないページ (例: Canva 製 PDF の
+/// [0 7.83 595.5 850.08]) で、座標系の違いから誤判定しうる。幅・高さの比較は原点の違いに
+/// 左右されないので、一致判定にはこちらを使う。
 pub(crate) fn crop_is_full_media(media_w: f32, media_h: f32, crop_w: f32, crop_h: f32) -> bool {
     (media_w - crop_w).abs() < CROPBOX_EPS && (media_h - crop_h).abs() < CROPBOX_EPS
 }
@@ -657,9 +651,8 @@ impl RedactMargins {
 /// - `margins`: 上下左右に持たせる余裕 (pt)。`None` の場合は
 ///   `DEFAULT_REDACT_MARGIN_PT` (20pt) を上下左右均等に使う。
 ///
-/// まず lopdf 実装 (crop_redact_lopdf: CropBox 外に完全に外れたものだけを削除) を試し、
-/// 暗号化・lopdf が扱えない入力のときだけ MuPDF 実装へフォールバックする
-/// (フォールバックは GUI へ通知する)。backend の設定は backend.rs を参照。
+/// lopdf 実装 (crop_redact_lopdf: CropBox 外に完全に外れたものだけを削除) で処理する。
+/// 安全に扱えないページが 1 つでもあるとき、開くのにパスワードが必要なときは Err。
 pub fn redact_outside_cropbox(
     input: &str,
     output: &str,

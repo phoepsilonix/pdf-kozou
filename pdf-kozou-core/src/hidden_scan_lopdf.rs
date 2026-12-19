@@ -4,25 +4,22 @@
 
 // pdf-kozou-core/src/hidden_scan_lopdf.rs
 // 隠しテキストの検出 (透明・低コントラスト・極小・制御文字・埋没) と無害化の lopdf 実装。
-// MuPDF を使わない。stext.rs の同名の関数から、backend が mupdf 以外のときに呼ばれる。
+// stext.rs の同名の関数から呼ばれる。
 //
 // hidden_text_lopdf の走査 (内容ストリームをたどって、文字ごとに位置・色・不透明度・
-// Unicode を記録する) の結果から、MuPDF 実装と同じ形の応答 (TransparentChar など) を作る。
-// 座標はデバイス座標 (MuPDF と同じ。CropBox の左上が原点、y は下向き、/Rotate 適用後)。
+// Unicode を記録する) の結果から、応答 (TransparentChar など) を作る。
+// 座標はデバイス座標 (CropBox の左上が原点、y は下向き、/Rotate 適用後)。
 //
-// MuPDF 実装との違い:
+// 仕様:
 //   - 文字の特定: 検出が、文字を含むストリームの番号 (xobj_xref。ページの内容は 0) と、
 //     ストリームの中での Tj/TJ の通し番号 (xobj_tj_seq) を必ず確定する。無害化はこの 2 つと
-//     文字コードで文字を照合するので、座標が近いだけの別の文字を巻き込まない。
-//     (MuPDF の検出が返した、番号の数え方が違う結果は照合できず、対象が見つからない扱いになる)
-//   - 無害化: 文字を空白に置き換えず、文字を取り除いて送り幅を TJ の位置調整で保つ。
-//     後続の文字の位置は変わらない
-//   - 低コントラスト: 描画した画素の外周 32 点の標本ではなく、文字より前に描かれた不透明な
-//     矩形の塗りの色を背景とする (何も無ければ白)。画像・曲線・半透明の上は背景が分からない
-//     ので検出しない。`ratio_threshold` は使わない
+//     文字コードで文字を照合するので、座標が近いだけの別の文字を巻き込まない
+//   - 無害化: 文字を取り除いて、送り幅を TJ の位置調整で保つ。後続の文字の位置は変わらない
+//   - 低コントラスト: 文字より前に描かれた不透明な矩形の塗りの色を背景とする (何も無ければ白)。
+//     画像・曲線・半透明の上は背景が分からないので検出しない
 //   - 文字の Unicode: ToUnicode と単純フォントの Encoding だけ (tounicode_lopdf)。
-//     MuPDF が補う CID → Unicode の対応などは無く、分からない文字は U+FFFD になる
-//   - /Widths の無いフォント (標準 14 フォントなど) の文字は、幅が分からないので扱わない
+//     分からない文字は U+FFFD になる
+//   - /Widths の無いフォント (標準 14 フォントを除く) の文字は、幅が分からないので扱わない
 
 use crate::hidden_text_lopdf::{GlyphRec, analysis_from_glyphs, apply_removals, scan_glyphs};
 use crate::stext::{
@@ -425,7 +422,7 @@ pub(crate) fn sanitize(req: &SanitizeRequest) -> Result<SanitizeResponse, String
     let picked: Vec<&GlyphRec> = chosen.iter().map(|&i| &glyphs[i]).collect();
     let analysis = analysis_from_glyphs(&picked);
     let replaced = apply_removals(&mut doc, &analysis);
-    // 何も置き換えなくても、出力は作る (MuPDF 実装と同じ。呼び出し側は出力の存在を前提にする)
+    // 何も置き換えなくても、出力は作る (呼び出し側は出力の存在を前提にする)
     doc.save(&req.output).map_err(|e| format!("save: {e}"))?;
     if replaced == 0 {
         return Ok(SanitizeResponse {

@@ -3,12 +3,11 @@
 // -------------------------------------------------------------------------
 
 // pdf-kozou-core/src/crop_redact_lopdf.rs
-// CropBox 外の除去 (crop_cleanup::redact_outside_cropbox) の lopdf 実装。MuPDF を使わない。
+// CropBox 外の除去 (crop_cleanup::redact_outside_cropbox) の lopdf 実装。
 //
-// MuPDF 実装は redaction (CropBox 外の 4 本の帯) で、境界をまたぐ文字・パス・画像も
-// 境界で切り取る。こちらは内容ストリームを解釈して、CropBox (+ 余白) に「完全に」
-// 外れているものだけを削除する。境界をまたぐものは残すので、CropBox 内の見た目は
-// 変わらない (その分、境界付近は MuPDF 実装より多く残る)。
+// 内容ストリームを解釈して、CropBox (+ 余白) に「完全に」外れているものだけを削除する。
+// 境界をまたぐものは残すので、CropBox 内の見た目は変わらない (以前の MuPDF の redaction
+// 実装は、境界をまたぐ文字・パス・画像も境界で切り取っていたので、境界付近は以前より多く残る)。
 //
 // 削除するもの (いずれも、外接矩形が CropBox + 余白 の外にあるときだけ):
 //   - パスの描画 (構築 + 塗り/線)。クリップ (W / W*) を伴うパスは残す
@@ -30,7 +29,8 @@
 //   - 中へ入れない Form (自前の /Resources が無い、同じ名前で複数回呼ばれている、
 //     内容が読めない/インライン画像を含む、入れ子が深い)。境界をまたぐ場合は丸ごと残す
 //
-// 暗号化された入力は Err (Unsupported)。呼び出し側が MuPDF 実装へフォールバックする。
+// 開くのにパスワードが必要な入力は Err (Unsupported)。パスワードなしで開ける暗号化 PDF は処理する
+// (出力では暗号化が外れる。通知は engine_notice::notify_if_decrypted)。
 
 use crate::compress_lopdf::{clean_trailer, prune, save_checked};
 use crate::crop_cleanup::{CROPBOX_EPS, DEFAULT_REDACT_MARGIN_PT, RedactMargins, RedactStats};
@@ -200,7 +200,7 @@ pub(crate) fn parse_box(doc: &Document, o: &Object) -> Option<[f64; 4]> {
 
 /// ページの内容ストリームを連結して返す。デコードできないストリームがあれば None。
 /// 壊れた・途中で切れた Flate (lopdf は Err にせず、欠けた内容を返す) も None。
-/// 欠けたまま書き戻すと、残りの描画が失われる (呼び出し側は MuPDF へフォールバックする)
+/// 欠けたまま書き戻すと、残りの描画が失われる (呼び出し側は処理を省く)
 fn page_content(doc: &Document, page_id: ObjectId) -> Option<Vec<u8>> {
     const LIMIT: usize = 512 * 1024 * 1024;
     let mut out = Vec::new();
@@ -1063,7 +1063,7 @@ impl<'a> Walker<'a> {
 ///
 /// - `Ok(Edited)`: 取り除くものがあった
 /// - `Ok(Unchanged)`: 安全に扱えたが、取り除けるものが無かった
-/// - `Err(理由)`: lopdf では安全に扱えないページ (呼び出し側で MuPDF へフォールバックする)
+/// - `Err(理由)`: lopdf では安全に扱えないページ (呼び出し側は処理を省く)
 fn process_page(
     doc: &Document,
     page_id: ObjectId,
@@ -1108,7 +1108,7 @@ fn process_page(
 // ── 入口 ──────────────────────────────────────────────────────────────────
 
 /// 全ページの CropBox 外側を、内容ストリームの解釈で取り除く。
-/// 失敗や未対応の入力は Err。呼び出し側が MuPDF 実装へフォールバックする。
+/// 失敗や未対応の入力は Err (呼び出し側は警告を出して、この処理を省く)。
 pub(crate) fn redact_with_lopdf(
     input: &str,
     output: &str,
@@ -1224,9 +1224,8 @@ pub(crate) fn redact_with_lopdf(
         );
     }
 
-    // lopdf で扱えないページがあれば、一部のページだけ処理した状態にはせず、
-    // Err にして呼び出し側 (crop_cleanup::redact_outside_cropbox) に MuPDF へ
-    // フォールバックさせる。何も出力しないままの「成功」にしない。
+    // lopdf で扱えないページがあれば、一部のページだけ処理した状態にはせず、Err にする。
+    // 何も出力しないままの「成功」にしない。
     if let Some(&(idx, reason)) = unsupported.first() {
         return Err(CoreError::Unsupported(format!(
             "lopdf cannot process {} of {} cropped page(s) (first: page {idx}: {reason})",
@@ -1494,7 +1493,7 @@ q 1 0 0 1 500 500 cm /Fm1 Do Q";
     #[test]
     fn inline_images_make_the_page_unsupported() {
         // lopdf で扱えないページは、成功 (0 ページ処理) ではなく Err にして
-        // 呼び出し側が MuPDF へフォールバックできるようにする
+        // 呼び出し側が処理を省けるようにする
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("in.pdf");
         let dst = dir.path().join("out.pdf");
@@ -1646,7 +1645,7 @@ q 1 0 0 1 500 500 cm /Fm1 Do Q";
     }
 
     /// 内容の読み取りは、壊れた・途中で切れた Flate や未対応フィルタのストリームを含むページを
-    /// None にする (欠けたまま書き戻さず、呼び出し側が MuPDF へフォールバックする)。
+    /// None にする (欠けたまま書き戻さず、呼び出し側が処理を省く)。
     #[test]
     fn page_content_rejects_streams_that_cannot_be_read_completely() {
         for (kind, broken) in crate::image_recompress::broken_content_streams() {

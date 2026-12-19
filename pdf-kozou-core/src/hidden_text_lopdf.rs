@@ -3,13 +3,11 @@
 // -------------------------------------------------------------------------
 
 // pdf-kozou-core/src/hidden_text_lopdf.rs
-// 隠しテキスト (後から描かれた物の下に埋もれた文字) の検出と無害化の lopdf 実装。MuPDF を使わない。
+// 隠しテキスト (後から描かれた物の下に埋もれた文字) の検出と無害化の lopdf 実装。
 //
 // 画像変換 (テキスト保持版) の前処理 (compress::strip_fully_buried_text_for_keep_text) と、
 // 部分的に隠れた文字があるページの判定 (compress::partially_covered_pages) 用。
-// MuPDF 実装 (C の kozou_detect_buried_text + kozou_sanitize_hidden_text) は、検出が返す座標を
-// 無害化が内容ストリームの中から探し直す 2 段構えだが、こちらは内容ストリームを 1 回走査して、
-// 検出と書き換えを同じ場所で行う (座標の照合が要らない)。
+// 内容ストリームを 1 回走査して、検出と書き換えを同じ場所で行う (座標の照合が要らない)。
 //
 // ── 検出 ──
 // 内容ストリーム (ページと、Do で呼ばれる Form XObject の中) を描画順にたどり、
@@ -44,7 +42,7 @@
 //     呼ばれている可能性がある)
 //
 // 解析できないページは、書き換えず、「部分的に隠れた文字があるかもしれない」ページとして扱う。
-// 暗号化された入力は Err。呼び出し側が MuPDF 実装へフォールバックする。
+// 開くのにパスワードが必要な入力は Err。パスワードなしで開ける暗号化 PDF は処理する。
 
 use crate::crop_redact_lopdf::{
     FontInfo, IDENT, Mat, Rect, Widths, XKind, apply, deref, dict_of, inherited, load_font,
@@ -841,8 +839,8 @@ enum Ev {
     },
 }
 
-/// 文字 1 つの記録 (隠しテキストの検出用)。座標はデバイス座標 (MuPDF と同じ。
-/// CropBox の左上が原点、y は下向き、/Rotate 適用後)
+/// 文字 1 つの記録 (隠しテキストの検出用)。座標はデバイス座標
+/// (CropBox の左上が原点、y は下向き、/Rotate 適用後)
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub(crate) struct GlyphRec {
@@ -1550,7 +1548,7 @@ struct ScanOpts {
     page_no: i32,
 }
 
-/// ページ空間 → デバイス座標 (MuPDF と同じ: CropBox (MediaBox との共通部分) の左上が原点、
+/// ページ空間 → デバイス座標 (CropBox (MediaBox との共通部分) の左上が原点、
 /// y は下向き、/Rotate を適用)。
 fn page_device_matrix(doc: &Document, page_id: ObjectId) -> Mat {
     let boxof = |key: &[u8]| inherited(doc, page_id, key).and_then(|o| parse_box(doc, o));
@@ -1966,7 +1964,7 @@ pub(crate) fn apply_removals(doc: &mut Document, analysis: &Analysis) -> usize {
 
 /// `input` から、`ratio` 以上が不透明な覆いに隠れた文字を取り除いた PDF を `output` へ書く。
 /// 取り除く文字が無ければ、何も書かず Ok(None)。取り除いたときは Ok(Some(文字数))。
-/// 暗号化・読めない入力は Err (呼び出し側が MuPDF 実装へフォールバックする)。
+/// 読めない入力・パスワードが必要な入力は Err。
 pub(crate) fn strip_buried_text_file(
     input: &str,
     output: &str,

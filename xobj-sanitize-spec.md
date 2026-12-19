@@ -1,13 +1,11 @@
 # XObject 対応 隠しテキスト無害化 仕様書
 
+隠しテキストの検出・無害化 ([hidden-text-spec.md](hidden-text-spec.md)) が、Form XObject の内部にある
+文字をどのように特定して無害化するかの仕様。lopdf による実装で、MuPDF には依存しない。
+
 ## 背景・問題
 
-### 現状の制限
-
-`sanitize_hidden` はページのトップレベルコンテンツストリームのみを対象として
-BT〜ET ブロックを書き換えるため、**XObject の内部にある隠しテキストを無害化できない**。
-
-### 具体例（このPDFで確認済み）
+ページの内容ストリームだけを書き換えても、**Form XObject の内部にある隠しテキストは無害化できない**。
 
 ```
 X32（ページ全体 Form XObject）
@@ -18,268 +16,96 @@ X32（ページ全体 Form XObject）
   └── X13（xref=48）← 写真
 ```
 
-- 検出時: MuPDF stext はページ座標系の origin を返す → 検出は正しく機能
-- 無害化時: ページ座標でコンテンツストリームを検索しても XObject 内部は見つからない → 失敗
+XObject の中の文字は、ページ座標と内部座標が違うので、座標だけでは文字を取り違えやすい。
+同じ位置に、影 (alpha 0.4)・完全透明 (alpha 0)・本体 (alpha 1) のように複数のレイヤーが重なる PDF もある。
 
 ---
 
 ## 設計方針
 
-### 基本原則
+「**どのストリームの、何番目の Tj / TJ のどの文字か**」を検出時に確定して返し、
+無害化では**そのストリームだけを書き換える**。
 
-「**どの XObject の、どの BT ブロックか**」を検出時に記録し、
-無害化時にそのストリームをピンポイントで書き換える。
+- `xobj_xref`: 文字を含むストリームのオブジェクト番号 (0 = ページの内容)。PDF 内で一意
+- `xobj_tj_seq`: そのストリームの中での Tj / TJ / ' / " の通し番号 (0 始まり)。検出は必ず確定する
+- 無害化は、この 2 つが一致する Tj / TJ の中で、文字コード・サイズ・位置 (許容距離内) が合う文字だけを取り除く
 
-- XObject xref 番号は PDF 内でユニーク
-- xref + XObject 内部座標の組み合わせは実質的に一意
-- 異なる XObject に同じ内部座標が存在しても xref が異なれば別物として処理できる
+座標が近いだけの別の文字 (重なった別のレイヤー、隣の文字) は、`xobj_tj_seq` が違うので巻き込まない。
 
 ---
 
-## 変更内容
+## 走査
 
-### 1. C層（mupdf_safe.c）
+- ページの内容ストリームと、`Do` で呼ばれる Form XObject の中を、描画順にたどる (**入れ子も走査する**。深さの上限は 8)
+- Form XObject は、呼ばれるたびに CTM が違いうるので、呼び出しごとに位置を求める
+- 文字の位置は、CTM と Form の `/Matrix` を重ねて、デバイス座標 (CropBox の左上が原点、y 下向き、`/Rotate` 適用後) で記録する
 
-#### 1-1. テキストイベント構造体に XObject 情報を追加
-
-```c
-typedef struct {
-    int   event_index;
-    int   xobj_xref;      // 所属 XObject の xref（0 = ページトップレベル）
-    float ix, iy;         // XObject 内部座標系での origin
-    float ox, oy;         // ページ座標系での origin（既存）
-    float x0, y0, x1, y1; // グリフ bbox（ページ座標系）
-} KozouTextEvent;
-```
-
-#### 1-2. カバーオブジェクト構造体に XObject 情報を追加
-
-```c
-typedef struct {
-    int   event_index;
-    int   xobj_xref;      // 所属 XObject の xref
-    float x0, y0, x1, y1; // ページ座標系での bbox
-} KozouCoverRect;
-```
-
-#### 1-3. begin_group / end_group で XObject xref を追跡
-
-```c
-// XObject スタック（最大深度 32）
-typedef struct {
-    int xref;
-    fz_matrix ctm;  // XObject → ページへの変換行列
-} KozouXObjFrame;
-
-// fill_text ハンドラ内で現在の xref を記録
-te->xobj_xref = dev->xobj_stack[dev->xobj_depth].xref;
-te->ix = /* ctm の逆変換を使って内部座標を計算 */;
-te->iy = /* 同上 */;
-```
-
-#### 1-4. JSON 出力に xobj_xref と内部座標を追加
-
-全検出関数（transparent / low_contrast / tiny / buried）の JSON 出力に追加：
+## 検出結果のフィールド (全検出関数で共通)
 
 ```json
 {
   "char": "文",
   "origin": [443.56, 661.12],
   "xobj_xref": 123,
-  "internal_origin": [0.0, 125.0],
+  "xobj_tj_seq": 4,
+  "internal_origin": [443.56, 661.12],
   "quad": [...],
   "size": 10.16,
   "is_type3": false
 }
 ```
 
-#### 1-5. kozou_sanitize_hidden_text の拡張
+`internal_origin` は互換用で、`origin` と同じ値。
 
-```c
-typedef struct {
-    float   page_x, page_y;     // ページ座標系での origin（既存）
-    int     xobj_xref;           // 対象 XObject の xref（0 = トップレベル）
-    float   internal_x, internal_y; // XObject 内部座標系での origin
-} KozouSanitizeTarget;
-```
+## 無害化の入力 (`SanitizeOrigin`)
 
-処理フロー：
+`page`・`ox` / `oy` (デバイス座標)・`xobj_xref`・`xobj_tj_seq`・`codepoint`・`size` を、
+検出結果からそのまま渡す。詳細は hidden-text-spec.md の「2. 無害化コマンド」。
 
-```
-for each target:
-  if target.xobj_xref == 0:
-    // 従来通りページトップレベルのストリームを書き換え
-    sanitize_in_stream(page_stream, target.page_x, target.page_y)
-  else:
-    // XObject のストリームを取得して書き換え
-    stream = pdf_load_stream(doc, target.xobj_xref)
-    sanitize_in_stream(stream, target.internal_x, target.internal_y)
-    pdf_update_stream(doc, target.xobj_xref, stream)
-```
+## 書き換え
 
-### 2. Rust 層（stext.rs）
+- 対象の文字だけを、Tj / TJ の文字列から取り除く
+- 取り除いた文字の送り幅は TJ の位置調整で保つ。後続の文字の位置は変わらない
+- ストリームは、対象のものだけを書き換える
 
-#### 2-1. Hit 構造体に xobj_xref と内部座標を追加
+## 安全側に倒す条件
 
-```rust
-pub struct TransparentChar {
-    // ...既存フィールド...
-    #[serde(default)]
-    pub xobj_xref: i32,          // 0 = トップレベル
-    #[serde(default)]
-    pub internal_origin: [f32; 2], // XObject 内部座標
-}
-// LowContrastChar / TinyChar / BuriedChar も同様
-```
+次のときは、Form XObject の中の文字を取り除かない (ページの内容ストリームの文字だけを取り除く)。
 
-#### 2-2. SanitizeOrigin に xobj_xref と内部座標を追加
-
-```rust
-pub struct SanitizeOrigin {
-    pub x: f32,               // ページ座標（既存）
-    pub y: f32,               // ページ座標（既存）
-    #[serde(default)]
-    pub xobj_xref: i32,       // 0 = トップレベル
-    #[serde(default)]
-    pub internal_x: f32,      // XObject 内部座標
-    #[serde(default)]
-    pub internal_y: f32,      // XObject 内部座標
-}
-```
-
-### 3. TS 層（tauri.ts / HiddenTextPage.tsx）
-
-#### 3-1. AnyHit に xobj_xref と内部座標を追加
-
-```ts
-type AnyHit = {
-  // ...既存フィールド...
-  xobjXref: number; // 0 = トップレベル
-  internalOrigin: [number, number];
-};
-```
-
-#### 3-2. toAnyHits で xobjXref と internalOrigin をマッピング
-
-```ts
-xobjXref: h.xobj_xref ?? 0,
-internalOrigin: h.internal_origin ?? [h.origin[0], h.origin[1]],
-```
-
-#### 3-3. sanitizeHiddenText に渡す SanitizeOrigin に xobj 情報を含める
-
-```ts
-const targets: SanitizeOrigin[] = hits
-  .filter(...)
-  .map(h => ({
-    x: h.origin[0],
-    y: h.origin[1],
-    xobj_xref: h.xobjXref,
-    internal_x: h.internalOrigin[0],
-    internal_y: h.internalOrigin[1],
-  }));
-```
-
----
-
-## 座標変換の詳細
-
-XObject の内部座標系とページ座標系の変換は `fz_matrix` で管理される。
-
-```
-ページ座標 = ctm × 内部座標
-
-内部座標 = ctm^(-1) × ページ座標
-```
-
-`begin_group` ハンドラで受け取る `ctm` が「XObject → ページ」の変換行列。
-`fz_invert_matrix` でその逆変換を得て、fill_text 時のページ座標から内部座標を計算する。
+- 解析できないページ (インライン画像、読めない/壊れた内容ストリーム、深すぎる入れ子など) がある
+- その Form を指す参照が文書内に 1 つだけでない。注釈の外観・パターンなど、走査していない所から
+  呼ばれている可能性がある
+- 呼び出しの一部でだけ埋もれている文字 (呼び出しごとの判定が一致しない)
 
 ---
 
 ## エラーケースの処理
 
-| ケース                                 | 対応                                                 |
-| -------------------------------------- | ---------------------------------------------------- |
-| `xobj_xref` のストリームが取得できない | ページ座標での書き換えにフォールバック               |
-| 内部座標でのマッチングに失敗           | その target をスキップ（ログ出力）                   |
-| ネスト XObject（XObject 内の XObject） | 現フェーズでは深さ 1 まで対応（最外 XObject を対象） |
-| `xobj_xref == 0`（トップレベル）       | 従来の処理を使用                                     |
+| ケース                                       | 対応                                                      |
+| -------------------------------------------- | --------------------------------------------------------- |
+| 対象の文字が見つからない                     | その対象をスキップし、件数を `warning` で知らせる         |
+| `xobj_tj_seq` が不明 (-1)                    | ページ内の位置・文字・サイズだけで照合する                |
+| 幅が分からないフォントの文字                 | 検出・無害化の対象にしない                                |
+| 開くのにパスワードが必要な PDF               | エラー                                                    |
+| `/Length` が実際と合わない等の壊れたファイル | エラー (元のバイト列と突き合わせて、落ちた内容を検出する) |
+
+パスワードなしで開ける暗号化 PDF は処理でき、出力では暗号化と権限の制限が外れる (処理の開始時に通知する)。
 
 ---
 
 ## 実装対象外（将来課題）
 
-- **XObject のネスト深さ 2 以上**への対応（現実の PDF では稀）
-- **Type3 フォントの BT ブロック選択的削除**（可視グリフと不可視グリフが混在する場合）
+- **Type3 フォントの BT ブロック選択的削除** (可視グリフと不可視グリフが混在する場合)。
+  Type3 のテキストブロックごと削除する `sanitize_type3` は別にある
+- 縦書き、`Identity-H` 以外の CMap のフォントの文字
 
 ---
 
 ## テストケース
 
-| PDF                        | 検出種別                | 期待結果                  |
-| -------------------------- | ----------------------- | ------------------------- |
-| 文字列                     | buried / XObject内部    | 無害化成功                |
-| 文字列                     | transparent / Type3重複 | Type3スキップ（既存仕様） |
-| トップレベルの隠しテキスト | 全種別                  | 従来通り無害化成功        |
-
----
-
-## 実装完了内容（追記）
-
-### 共通化アプローチ
-
-全4検出関数で統一した実装パターンを適用。
-
-#### `KozouXObjDevice`（共通コンポーネント）
-
-```c
-typedef struct {
-    fz_device      base;
-    KozouXObjFrame stack[KOZOU_XOBJ_MAX_DEPTH];
-    int            depth;
-    KozouCharXObj  chars[KOZOU_XOBJ_CHAR_MAX]; // (page_x, page_y, xref, ix, iy)
-    int            char_count;
-} KozouXObjDevice;
-```
-
-- `kozou_xobj_fill_text`: 文字ごとに `(page_x, page_y, xobj_xref, ix, iy)` を記録
-- `kozou_xobj_begin_group` / `kozou_xobj_end_group`: XObject スタック管理
-- `kozou_xobj_lookup(dev, px, py, tol)`: ページ座標でルックアップ → `KozouCharXObj*` を返す
-
-#### 各検出関数の処理フロー（transparent / low_contrast / tiny）
-
-```
-1. fz_new_stext_page_from_page() → stext 取得
-2. kozou_new_xobj_device() + fz_run_page() → XObject情報を収集
-3. stext をスキャンして文字を検出
-4. ch->origin で kozou_xobj_lookup() → xobj_xref と内部座標を取得
-5. JSON に "xobj_xref" と "internal_origin" を出力
-6. fz_drop_device(xobj_dev) でクリーンアップ
-```
-
-#### buried 関数の処理フロー
-
-buried は既存の `KozouTextEvt` 自体に xobj 情報を記録する方式（`matched->xobj_xref`）。
-stext-based 3関数とは実装経路が異なるが、出力 JSON の形式は同一。
-
-#### JSON 出力形式（全4関数共通）
-
-```json
-{
-  "char": "文",
-  "origin": [443.56, 661.12],
-  "xobj_xref": 123,
-  "internal_origin": [0.0, 125.0],
-  "quad": [...],
-  "size": 10.16,
-  "is_type3": false
-}
-```
-
-### 取り違えが起きない理由
-
-- `xobj_xref` は PDF 内でユニークな整数
-- 同一 `xobj_xref` 内でも `(ix, iy)` の内部座標で文字を特定
-- `kozou_sanitize_is_xobj_target()` が `(xref, ix, iy, tolerance)` の4条件でマッチング
-- トップレベル（`xobj_xref == 0`）と XObject 内部は完全に分離して処理
+| PDF                        | 検出種別                | 期待結果                                                 |
+| -------------------------- | ----------------------- | -------------------------------------------------------- |
+| 文字列                     | buried / XObject内部    | 無害化成功                                               |
+| 文字列                     | transparent / Type3重複 | Type3スキップ（既存仕様）                                |
+| 同位置に重なる複数レイヤー | transparent             | 検出した 1 レイヤーだけを取り除く (`xobj_tj_seq` で区別) |
+| トップレベルの隠しテキスト | 全種別                  | 従来通り無害化成功                                       |
