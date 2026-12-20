@@ -710,11 +710,11 @@ const LicensePage: React.FC = () => {
       </section>
 
       <div style={s.footer}>
-        © 2026 PDF Kozou Project.
+        Copyright © 2026 phoepsilonix
         <br />
-        Copyright (C) 2026 Masato TOYOSHIMA {"<phoepsilonix at gmail dot com>"}
+        https://github.com/phoepsilonix/pdf-kozou
         <br />
-        SPDX-License-Identifier: AGPL-3.0-or-later
+        Licensed under AGPL-3.0-or-later
       </div>
     </div>
   );
