@@ -10348,12 +10348,20 @@ static void kozou_collect_xobj_recursive(
 #ifndef KOZOU_VIS_INK_DIFF
 #define KOZOU_VIS_INK_DIFF 20
 #endif
-/* bbox 内のインク画素が、この画素数以上かつ面積のこの割合以上なら「見えている」 */
+/* bbox 内のインク画素が、この画素数以上かつ面積のこの割合以上なら「見えている」。
+ * 割合は、幾何判定 (cover_ratio 以上が覆われている) で埋没の候補になった文字だけに
+ * 使うので、「ほとんど覆われた文字の、はみ出した切れ端」と「実際に見えている文字」を
+ * 分ける値でなければならない。1% では、80〜90% 覆われた文字の右端・端の細い切れ端
+ * (読めない) のインクでも「見えている」になり、埋没のまま残ってしまった
+ * (cover-samples の 03: 89% 覆われた C の切れ端のインクは bbox の 2.9%)。
+ * 実際に見えている文字は、bbox に対して 1 割以上のインクがあるのが普通なので、5% とする
+ * (lopdf/hayro 版は画素検証をせず、覆われ率だけで判定するので、それに近づく)。
+ * 環境変数 KOZOU_VIS_MIN_INK_FRACTION (0〜1) で、ビルドし直さずに値を試せる。 */
 #ifndef KOZOU_VIS_MIN_INK_PX
 #define KOZOU_VIS_MIN_INK_PX 3
 #endif
 #ifndef KOZOU_VIS_MIN_INK_FRACTION
-#define KOZOU_VIS_MIN_INK_FRACTION 0.01f
+#define KOZOU_VIS_MIN_INK_FRACTION 0.05f
 #endif
 
 typedef struct {
@@ -10361,6 +10369,7 @@ typedef struct {
     fz_pixmap *nt;
     KozouScale scale;
     int        state;   /* 0=未準備, 1=準備済み, -1=不可 (従来動作) */
+    float      min_frac; /* 「見えている」とみなすインク画素の面積割合 (準備時に決める) */
 } KozouVisCheck;
 
 /* bb (ページ座標) の範囲に、文字のインクが実際に見えていれば 1 */
@@ -10370,6 +10379,13 @@ static int kozou_buried_pixels_show_ink(
 {
     if (v->state == 0) {
         const char *env = getenv("KOZOU_BURIED_PIXEL_VERIFY");
+        const char *env_frac = getenv("KOZOU_VIS_MIN_INK_FRACTION");
+        v->min_frac = KOZOU_VIS_MIN_INK_FRACTION;
+        if (env_frac && env_frac[0]) {
+            char *endp = NULL;
+            float f = strtof(env_frac, &endp);
+            if (endp != env_frac && f >= 0.0f && f <= 1.0f) v->min_frac = f;
+        }
         v->state = -1;
         if (!(env && env[0] == '0')) {
             fz_try(ctx) {
@@ -10410,7 +10426,7 @@ static int kozou_buried_pixels_show_ink(
     if (x1 <= x0 || y1 <= y0) return 0;
 
     long area = (long)(x1 - x0) * (long)(y1 - y0);
-    long need = (long)ceilf(KOZOU_VIS_MIN_INK_FRACTION * (float)area);
+    long need = (long)ceilf(v->min_frac * (float)area);
     if (need < KOZOU_VIS_MIN_INK_PX) need = KOZOU_VIS_MIN_INK_PX;
     long ink = 0;
     for (int y = y0; y < y1; y++) {
