@@ -146,6 +146,28 @@ fn intersect(a: &Rect, b: &Rect) -> Option<Rect> {
     (r.x1 > r.x0 && r.y1 > r.y0).then_some(r)
 }
 
+/// 背景を探す、手前の文字の数 (縁取り文字の輪郭は、同じ文字列の直前にある)
+const BACKDROP_GLYPH_WINDOW: usize = 256;
+/// 手前の文字が、この割合以上重なっていれば、背景とみなす
+const BACKDROP_GLYPH_OVERLAP: f64 = 0.5;
+
+/// `events[gi]` の文字 (外接矩形 `rect`) の下に、先に描かれた可視の文字が大きく重なっているか。
+/// 重なっていれば、その文字の背景は分からない (低コントラストと決めつけない)
+fn glyph_underneath(events: &[Ev], gi: usize, rect: &Rect) -> bool {
+    let area = (rect.x1 - rect.x0) * (rect.y1 - rect.y0);
+    if area <= 0.0 {
+        return false;
+    }
+    events[gi.saturating_sub(BACKDROP_GLYPH_WINDOW)..gi]
+        .iter()
+        .any(|e| match e {
+            Ev::Glyph { rect: r, cand, .. } if *cand => intersect(rect, r).is_some_and(|i| {
+                (i.x1 - i.x0) * (i.y1 - i.y0) >= area * BACKDROP_GLYPH_OVERLAP
+            }),
+            _ => false,
+        })
+}
+
 fn overlaps(a: &Rect, b: &Rect) -> bool {
     a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 }
@@ -1707,10 +1729,12 @@ fn scan_page(
             // 背景色の推定: 先に描かれた覆いのうち、文字を完全に含む不透明な塗りの色。
             // 一部だけ重なる物・不透明でない物 (画像・曲線・半透明) があれば分からない
             let mut bg: Option<Option<[u8; 3]>> = Some(Some([255, 255, 255]));
+            let mut touched = false;
             for (_, c, opaque, rgb, _) in &covers[..first] {
                 if !overlaps(rect, c) {
                     continue;
                 }
+                touched = true;
                 let contains = c.x0 <= rect.x0 + EPS
                     && c.y0 <= rect.y0 + EPS
                     && c.x1 >= rect.x1 - EPS
@@ -1720,6 +1744,12 @@ fn scan_page(
                 } else {
                     Some(None)
                 };
+            }
+            // 覆いが無いときは、直前に描かれた別の文字が大きく重なっていないかを見る。
+            // 縁取り文字 (輪郭用のフォントの文字を描いた上に、白や薄い色の文字を重ねる) の
+            // 輪郭は、覆いではないが、その上の文字の背景は白ではない
+            if !touched && glyph_underneath(&events, gi, rect) {
+                bg = Some(None);
             }
             w.glyphs[*rec].bg = bg.flatten();
         }
