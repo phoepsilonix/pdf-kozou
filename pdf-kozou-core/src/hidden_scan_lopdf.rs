@@ -615,6 +615,30 @@ mod tests {
     }
 
     #[test]
+    fn low_contrast_skips_text_over_an_outline_text() {
+        // 縁取り文字 (フォントによる輪郭): 色付きの文字の上に、同じ位置へ白い文字を重ねる
+        let mut doc = build(
+            "0.2 0.6 0.8 rg BT /F1 40 Tf 30 100 Td (AB) Tj ET\n1 g BT /F1 40 Tf 30 100 Td (AB) Tj ET\n",
+            &[],
+            None,
+        );
+        let path = write(&mut doc, "lowc_outline_text");
+        let r = detect_low_contrast(&path, 0, Some(1.5)).unwrap();
+        assert!(r.hits.is_empty(), "{}", r.hits.len());
+        // 離れた場所の文字は背景にならない (白い背景の白い文字のまま)
+        let mut doc = build(
+            "0.2 0.6 0.8 rg BT /F1 40 Tf 30 30 Td (AB) Tj ET\n1 g BT /F1 40 Tf 30 130 Td (AB) Tj ET\n",
+            &[],
+            None,
+        );
+        let path2 = write(&mut doc, "lowc_outline_text2");
+        let r = detect_low_contrast(&path2, 0, Some(1.5)).unwrap();
+        assert_eq!(r.hits.len(), 2);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&path2);
+    }
+
+    #[test]
     fn control_characters_come_from_tounicode() {
         // CID フォント (幅 1000) の 2 バイト文字。ToUnicode で U+200B と U+0041 にする
         let mut doc = build("BT /F2 20 Tf 10 100 Td <00010002> Tj ET\n", &[], None);
