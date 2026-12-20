@@ -146,24 +146,37 @@ fn intersect(a: &Rect, b: &Rect) -> Option<Rect> {
     (r.x1 > r.x0 && r.y1 > r.y0).then_some(r)
 }
 
-/// 背景を探す、手前の文字の数 (縁取り文字の輪郭は、同じ文字列の直前にある)
+/// 重ね書きの相手を探す、手前の文字の数 (縁取り文字の輪郭は、同じ文字列の直前にある)
 const BACKDROP_GLYPH_WINDOW: usize = 256;
-/// 手前の文字が、この割合以上重なっていれば、背景とみなす
-const BACKDROP_GLYPH_OVERLAP: f64 = 0.5;
+/// 相手と認める不透明度 (これ以上は、はっきり塗られた文字)
+const BACKDROP_GLYPH_ALPHA: f64 = 0.78;
 
-/// `events[gi]` の文字 (外接矩形 `rect`) の下に、先に描かれた可視の文字が大きく重なっているか。
-/// 重なっていれば、その文字の背景は分からない (低コントラストと決めつけない)
-fn glyph_underneath(events: &[Ev], gi: usize, rect: &Rect) -> bool {
-    let area = (rect.x1 - rect.x0) * (rect.y1 - rect.y0);
-    if area <= 0.0 {
+/// `events[gi]` の文字 (`me`) の下に、先に描かれた、同じ文字・ほぼ同じ位置・はっきり見える文字
+/// があるか。Canva などの縁取り・影 (同じ文字を、色や形を変えて重ね書きする) で、上の文字の
+/// 背景は、白ではなく下の文字。MuPDF 実装の kozou_lc_is_shadow_duplicate と同じ考え方
+fn glyph_underneath(events: &[Ev], glyphs: &[GlyphRec], gi: usize, me: &GlyphRec) -> bool {
+    if me.text.is_empty() || me.ca < BACKDROP_GLYPH_ALPHA {
         return false;
     }
+    let (cx, cy) = (
+        (me.rect.x0 + me.rect.x1) * 0.5,
+        (me.rect.y0 + me.rect.y1) * 0.5,
+    );
+    let tol = (me.rect.y1 - me.rect.y0) * 0.6 + 2.0;
     events[gi.saturating_sub(BACKDROP_GLYPH_WINDOW)..gi]
         .iter()
         .any(|e| match e {
-            Ev::Glyph { rect: r, cand, .. } if *cand => intersect(rect, r).is_some_and(|i| {
-                (i.x1 - i.x0) * (i.y1 - i.y0) >= area * BACKDROP_GLYPH_OVERLAP
-            }),
+            Ev::Glyph { rec, .. } if *rec != usize::MAX => {
+                let o = &glyphs[*rec];
+                let (ox, oy) = (
+                    (o.rect.x0 + o.rect.x1) * 0.5,
+                    (o.rect.y0 + o.rect.y1) * 0.5,
+                );
+                o.text == me.text
+                    && o.ca >= BACKDROP_GLYPH_ALPHA
+                    && o.tr != 3
+                    && (ox - cx).powi(2) + (oy - cy).powi(2) <= tol * tol
+            }
             _ => false,
         })
 }
@@ -1745,10 +1758,10 @@ fn scan_page(
                     Some(None)
                 };
             }
-            // 覆いが無いときは、直前に描かれた別の文字が大きく重なっていないかを見る。
+            // 覆いが無いときは、同じ文字が下に重ねて描かれていないかを見る。
             // 縁取り文字 (輪郭用のフォントの文字を描いた上に、白や薄い色の文字を重ねる) の
             // 輪郭は、覆いではないが、その上の文字の背景は白ではない
-            if !touched && glyph_underneath(&events, gi, rect) {
+            if !touched && glyph_underneath(&events, &w.glyphs, gi, &w.glyphs[*rec]) {
                 bg = Some(None);
             }
             w.glyphs[*rec].bg = bg.flatten();
