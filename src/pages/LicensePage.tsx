@@ -722,11 +722,12 @@ const LicensePage: React.FC = () => {
 
 const s: Record<string, React.CSSProperties> = {
   container: {
-    padding: "32px",
+    padding: "32px 32px 64px",
     color: "var(--c-text)",
     lineHeight: 1.5,
     overflowY: "auto",
     height: "100%",
+    boxSizing: "border-box",
   },
   title: { fontSize: "24px", marginBottom: "24px", fontWeight: 800 },
   section: { marginBottom: "32px" },
@@ -896,7 +897,16 @@ const s: Record<string, React.CSSProperties> = {
   btnDisabled: { opacity: 0.5, cursor: "not-allowed" as const },
   verifyMsg: { marginTop: 6, fontSize: FS.small, fontWeight: 600 },
   currentPath: { marginTop: 6, fontSize: FS.caption, color: "var(--c-textDim)" },
-  footer: { textAlign: "center", marginTop: "48px", fontSize: "11px", color: "var(--c-textDim)" },
+  footer: {
+    textAlign: "center",
+    marginTop: "48px",
+    paddingBottom: "16px",
+    fontSize: "11px",
+    lineHeight: 1.6,
+    color: "var(--c-textDim)",
+    whiteSpace: "normal",
+    overflowWrap: "anywhere",
+  },
 };
 
 export default LicensePage;
