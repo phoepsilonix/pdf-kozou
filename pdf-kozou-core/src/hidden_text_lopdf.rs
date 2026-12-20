@@ -173,10 +173,7 @@ fn glyph_duplicated_nearby(events: &[Ev], glyphs: &[GlyphRec], gi: usize, me: &G
     (lo..hi).filter(|&j| j != gi).any(|j| match &events[j] {
         Ev::Glyph { rec, .. } if *rec != usize::MAX => {
             let o = &glyphs[*rec];
-            let (ox, oy) = (
-                (o.rect.x0 + o.rect.x1) * 0.5,
-                (o.rect.y0 + o.rect.y1) * 0.5,
-            );
+            let (ox, oy) = ((o.rect.x0 + o.rect.x1) * 0.5, (o.rect.y0 + o.rect.y1) * 0.5);
             o.text == me.text
                 && o.ca >= DUP_GLYPH_ALPHA
                 && o.tr != 3
