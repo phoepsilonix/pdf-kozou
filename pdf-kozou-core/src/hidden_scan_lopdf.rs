@@ -625,6 +625,16 @@ mod tests {
         let path = write(&mut doc, "lowc_outline_text");
         let r = detect_low_contrast(&path, 0, Some(1.5)).unwrap();
         assert!(r.hits.is_empty(), "{}", r.hits.len());
+        // 同じ位置でも、別の文字は背景にならない (白い背景の白い文字のまま)
+        let mut doc = build(
+            "0.2 0.6 0.8 rg BT /F1 40 Tf 30 100 Td (AB) Tj ET\n1 g BT /F1 40 Tf 30 100 Td (CD) Tj ET\n",
+            &[],
+            None,
+        );
+        let path3 = write(&mut doc, "lowc_outline_text3");
+        let r = detect_low_contrast(&path3, 0, Some(1.5)).unwrap();
+        assert_eq!(r.hits.len(), 2);
+        let _ = std::fs::remove_file(&path3);
         // 離れた場所の文字は背景にならない (白い背景の白い文字のまま)
         let mut doc = build(
             "0.2 0.6 0.8 rg BT /F1 40 Tf 30 30 Td (AB) Tj ET\n1 g BT /F1 40 Tf 30 130 Td (AB) Tj ET\n",
