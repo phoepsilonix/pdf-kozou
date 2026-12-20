@@ -1162,16 +1162,8 @@ fn partially_covered_pages(path: &str, pages: Option<&[i32]>) -> Option<Vec<i32>
 /// `cover_ratio`: MuPDF 実装で「隠れている」とみなす覆われ率の下限 (None = 既定の 0.8)。
 /// lopdf 実装は、この値に関わらず、完全に (実質 100%) 隠れた文字だけを除去する
 /// (FULLY_HIDDEN_RATIO)。部分的に隠れた文字は、重ね合わせ (隠し直しパッチ) で再現する。
-pub(crate) fn strip_fully_buried_text_for_keep_text(
-    input: &str,
-    tmp_dir: &std::path::Path,
-    cover_ratio: Option<f32>,
-) -> Option<std::path::PathBuf> {
-    strip_buried_for_keep_text(input, tmp_dir, cover_ratio).0
-}
-
-/// `strip_fully_buried_text_for_keep_text` の本体。戻り値の 2 つ目は、lopdf 実装で処理した
-/// (成否にかかわらず MuPDF 実装へ進まなかった) か。
+///
+/// 戻り値の 2 つ目は、lopdf 実装で処理した (成否にかかわらず MuPDF 実装へ進まなかった) か。
 ///
 /// まず lopdf で、検出と除去を一度に行う (MuPDF を使わない)。読めない入力・暗号化は
 /// MuPDF 実装へフォールバックする。backend=lopdf のときはフォールバックせず、前処理なし

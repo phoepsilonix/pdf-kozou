@@ -5,7 +5,7 @@
 // pdf-kozou-core/src/hidden_text_lopdf.rs
 // 隠しテキスト (後から描かれた物の下に埋もれた文字) の検出と無害化の lopdf 実装。
 //
-// 画像変換 (テキスト保持版) の前処理 (compress::strip_fully_buried_text_for_keep_text) と、
+// 画像変換 (テキスト保持版) の前処理 (compress::strip_buried_for_keep_text) と、
 // 部分的に隠れた文字があるページの判定 (compress::partially_covered_pages) 用。
 // 内容ストリームを 1 回走査して、検出と書き換えを同じ場所で行う (座標の照合が要らない)。
 //

@@ -242,18 +242,6 @@ fn looks_like_pdf(path: &str) -> bool {
     head[..n].windows(5).any(|w| w == b"%PDF-")
 }
 
-/// `cond` が真のときだけ `mupdf_input` する (偽なら、元のパスをそのまま返す)。
-pub(crate) fn mupdf_input_if(cond: bool, input: &str) -> MuInput {
-    if cond && crate::gid_fix::enabled() {
-        mupdf_input(input)
-    } else {
-        MuInput {
-            path: input.to_string(),
-            _keep: None,
-        }
-    }
-}
-
 /// MuPDF で描く (画像化・ビューワー・面付けなど) ときに渡すパス。文字コードが GID の CID キー付き CFF
 /// フォント (◀ など) があるファイルは、直した一時コピー、それ以外は元のパス。
 ///

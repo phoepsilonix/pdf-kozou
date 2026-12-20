@@ -597,6 +597,7 @@ pub(crate) const CROPBOX_EPS: f32 = 0.01;
 /// 座標値どうしの比較は、MediaBox が (0,0) 始まりでないページ (例: 一部PDF の
 /// [0 7.83 595.5 850.08]) で、座標系の違いから誤判定しうる。幅・高さの比較は原点の違いに
 /// 左右されないので、一致判定にはこちらを使う。
+#[cfg(test)]
 pub(crate) fn crop_is_full_media(media_w: f32, media_h: f32, crop_w: f32, crop_h: f32) -> bool {
     (media_w - crop_w).abs() < CROPBOX_EPS && (media_h - crop_h).abs() < CROPBOX_EPS
 }
@@ -637,12 +638,6 @@ impl RedactMargins {
             left: self.left.max(0.0),
             right: self.right.max(0.0),
         }
-    }
-
-    /// 4隅の帯どうしの重なりを保証するための、直交方向はみ出し量
-    /// (4値のうち最大のもの。これより小さいと隅に三角形の隙間が残りうる)
-    fn corner_reach(&self) -> f32 {
-        self.top.max(self.bottom).max(self.left).max(self.right)
     }
 }
 

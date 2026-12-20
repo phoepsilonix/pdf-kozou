@@ -57,6 +57,7 @@ const SUBSET_ERR_PREFIX: &str = "lopdf subset: ";
 /// 解析できない、サブセット化できないフォントがあるなど) なら、通知に使う処理名
 /// ("compress_clean" / "compress_sanitize" / "compress_subset")。
 /// merge_fonts の未対応や、暗号化・読み込み失敗は None。
+#[cfg(test)]
 pub(crate) fn content_rewrite_op(e: &CoreError) -> Option<&'static str> {
     match e {
         CoreError::Unsupported(m) if m.starts_with(CLEAN_ERR_PREFIX) => Some("compress_clean"),
