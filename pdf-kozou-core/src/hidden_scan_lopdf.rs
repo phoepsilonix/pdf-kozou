@@ -622,6 +622,26 @@ mod tests {
         let path = write(&mut doc, "lowc_outline_text");
         let r = detect_low_contrast(&path, 0, Some(1.5)).unwrap();
         assert!(r.hits.is_empty(), "{}", r.hits.len());
+        // 不透明な塗りの上でも、同じ文字が重なっていれば同じ。下に描いた白い輪郭の文字
+        // (濃い文字の後ろの縁取り) も、上に描いた白い文字も、隠しテキストではない
+        let mut doc = build(
+            "1 0.9 0 rg 0 0 300 300 re f\n1 g BT /F1 40 Tf 30 100 Td (AB) Tj ET\n0.2 g BT /F1 40 Tf 30 100 Td (AB) Tj ET\n",
+            &[],
+            None,
+        );
+        let path4 = write(&mut doc, "lowc_outline_text4");
+        let r = detect_low_contrast(&path4, 0, Some(1.5)).unwrap();
+        assert!(r.hits.is_empty(), "{}", r.hits.len());
+        let mut doc = build(
+            "1 g 0 0 300 300 re f\n0.2 0.6 0.8 rg BT /F1 40 Tf 30 100 Td (AB) Tj ET\n1 g BT /F1 40 Tf 30 100 Td (AB) Tj ET\n",
+            &[],
+            None,
+        );
+        let path5 = write(&mut doc, "lowc_outline_text5");
+        let r = detect_low_contrast(&path5, 0, Some(1.5)).unwrap();
+        assert!(r.hits.is_empty(), "{}", r.hits.len());
+        let _ = std::fs::remove_file(&path4);
+        let _ = std::fs::remove_file(&path5);
         // 同じ位置でも、別の文字は背景にならない (白い背景の白い文字のまま)
         let mut doc = build(
             "0.2 0.6 0.8 rg BT /F1 40 Tf 30 100 Td (AB) Tj ET\n1 g BT /F1 40 Tf 30 100 Td (CD) Tj ET\n",

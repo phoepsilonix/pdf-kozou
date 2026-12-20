@@ -146,39 +146,42 @@ fn intersect(a: &Rect, b: &Rect) -> Option<Rect> {
     (r.x1 > r.x0 && r.y1 > r.y0).then_some(r)
 }
 
-/// 重ね書きの相手を探す、手前の文字の数 (縁取り文字の輪郭は、同じ文字列の直前にある)
-const BACKDROP_GLYPH_WINDOW: usize = 256;
+/// 重ね書きの相手を探す、前後の文字の数 (縁取り・影の文字は、同じ文字列のすぐ前後にある)
+const DUP_GLYPH_WINDOW: usize = 256;
 /// 相手と認める不透明度 (これ以上は、はっきり塗られた文字)
-const BACKDROP_GLYPH_ALPHA: f64 = 0.78;
+const DUP_GLYPH_ALPHA: f64 = 0.78;
 
-/// `events[gi]` の文字 (`me`) の下に、先に描かれた、同じ文字・ほぼ同じ位置・はっきり見える文字
-/// があるか。Canva などの縁取り・影 (同じ文字を、色や形を変えて重ね書きする) で、上の文字の
-/// 背景は、白ではなく下の文字。MuPDF 実装の kozou_lc_is_shadow_duplicate と同じ考え方
-fn glyph_underneath(events: &[Ev], glyphs: &[GlyphRec], gi: usize, me: &GlyphRec) -> bool {
-    if me.text.is_empty() || me.ca < BACKDROP_GLYPH_ALPHA {
+/// `events[gi]` の文字 (`me`) と同じ文字が、ほぼ同じ位置に、はっきり見える形で重ねて描かれて
+/// いるか (前でも後でもよい)。Canva などの縁取り・影・ぼかしの文字は、同じ文字を色や形を変えて
+/// 重ね書きする。下に描いた輪郭の文字も、上に描いた文字も、見える文字であって隠しテキストでは
+/// ない。背景が何色でも、同じ文字が重なっていれば、低コントラストとは言わない。
+/// MuPDF 実装の kozou_lc_is_shadow_duplicate と同じ考え方
+fn glyph_duplicated_nearby(events: &[Ev], glyphs: &[GlyphRec], gi: usize, me: &GlyphRec) -> bool {
+    if me.text.is_empty() || me.ca < DUP_GLYPH_ALPHA {
         return false;
     }
     let (cx, cy) = (
         (me.rect.x0 + me.rect.x1) * 0.5,
         (me.rect.y0 + me.rect.y1) * 0.5,
     );
-    let tol = (me.rect.y1 - me.rect.y0) * 0.6 + 2.0;
-    events[gi.saturating_sub(BACKDROP_GLYPH_WINDOW)..gi]
-        .iter()
-        .any(|e| match e {
-            Ev::Glyph { rec, .. } if *rec != usize::MAX => {
-                let o = &glyphs[*rec];
-                let (ox, oy) = (
-                    (o.rect.x0 + o.rect.x1) * 0.5,
-                    (o.rect.y0 + o.rect.y1) * 0.5,
-                );
-                o.text == me.text
-                    && o.ca >= BACKDROP_GLYPH_ALPHA
-                    && o.tr != 3
-                    && (ox - cx).powi(2) + (oy - cy).powi(2) <= tol * tol
-            }
-            _ => false,
-        })
+    // 輪郭・影のずれは小さい。同じ文字が隣に並ぶ (「11」など) 間隔より狭くする
+    let tol = (me.rect.y1 - me.rect.y0) * 0.3 + 2.0;
+    let lo = gi.saturating_sub(DUP_GLYPH_WINDOW);
+    let hi = (gi + DUP_GLYPH_WINDOW + 1).min(events.len());
+    (lo..hi).filter(|&j| j != gi).any(|j| match &events[j] {
+        Ev::Glyph { rec, .. } if *rec != usize::MAX => {
+            let o = &glyphs[*rec];
+            let (ox, oy) = (
+                (o.rect.x0 + o.rect.x1) * 0.5,
+                (o.rect.y0 + o.rect.y1) * 0.5,
+            );
+            o.text == me.text
+                && o.ca >= DUP_GLYPH_ALPHA
+                && o.tr != 3
+                && (ox - cx).powi(2) + (oy - cy).powi(2) <= tol * tol
+        }
+        _ => false,
+    })
 }
 
 fn overlaps(a: &Rect, b: &Rect) -> bool {
@@ -1742,12 +1745,10 @@ fn scan_page(
             // 背景色の推定: 先に描かれた覆いのうち、文字を完全に含む不透明な塗りの色。
             // 一部だけ重なる物・不透明でない物 (画像・曲線・半透明) があれば分からない
             let mut bg: Option<Option<[u8; 3]>> = Some(Some([255, 255, 255]));
-            let mut touched = false;
             for (_, c, opaque, rgb, _) in &covers[..first] {
                 if !overlaps(rect, c) {
                     continue;
                 }
-                touched = true;
                 let contains = c.x0 <= rect.x0 + EPS
                     && c.y0 <= rect.y0 + EPS
                     && c.x1 >= rect.x1 - EPS
@@ -1758,10 +1759,8 @@ fn scan_page(
                     Some(None)
                 };
             }
-            // 覆いが無いときは、同じ文字が下に重ねて描かれていないかを見る。
-            // 縁取り文字 (輪郭用のフォントの文字を描いた上に、白や薄い色の文字を重ねる) の
-            // 輪郭は、覆いではないが、その上の文字の背景は白ではない
-            if !touched && glyph_underneath(&events, &w.glyphs, gi, &w.glyphs[*rec]) {
+            // 同じ文字が重ねて描かれていれば (縁取り・影)、背景の色に関わらず、低コントラストにしない
+            if glyph_duplicated_nearby(&events, &w.glyphs, gi, &w.glyphs[*rec]) {
                 bg = Some(None);
             }
             w.glyphs[*rec].bg = bg.flatten();
