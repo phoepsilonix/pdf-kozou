@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Masato TOYOSHIMA <phoepsilonix at gmail dot com>
+// Copyright (C) 2026 phoepsilonix
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // -------------------------------------------------------------------------
 import { useI18n } from "../lib/i18n";

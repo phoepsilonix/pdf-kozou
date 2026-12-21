@@ -3,9 +3,9 @@ name    = "pdf-kozou-core"
 version = "1.8.39"
 edition = "2024"
 description = "PDF処理エンジン — MuPDF ベース CLI / sidecar"
-license = "AGPL-3.0-only"   # または "AGPL-3.0"（SPDX準拠）
+license = "AGPL-3.0-or-later"
 repository = "https://github.com/phoepsilonix/pdf-kozou.git"
-authors = ["Masato TOYOSHIMA <phoepsilonix@gmail.com>"]
+authors = ["phoepsilonix"]
 
 [features]
 # hayro (純 Rust の PDF ラスタライザ) による描画。埋め込みフォントなしの PDF は
