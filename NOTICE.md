@@ -2,7 +2,7 @@
 
 ## 本ソフトウェア（PDF小僧）
 
-Copyright (C) 2026 Masato TOYOSHIMA <phoepsilonix at gmail dot com>
+Copyright (C) 2026 phoepsilonix
 Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0)  
 Full license: AGPL-3.0-or-later.txt
 

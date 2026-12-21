@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (C) 2026 Masato TOYOSHIMA <phoepsilonix at gmail dot com>
+# Copyright (C) 2026 phoepsilonix
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """cargo-about の HTML 出力 (既定のテンプレート) から、アプリに同梱する
 public/third-party-licenses.txt を作る。

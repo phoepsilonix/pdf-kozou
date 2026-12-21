@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Masato TOYOSHIMA <phoepsilonix at gmail dot com>
+// Copyright (C) 2026 phoepsilonix
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // -------------------------------------------------------------------------
 // src/lib/viewerRender.ts — ビューワの描画解像度の選択と、描画済み画像のキャッシュ
