@@ -1036,6 +1036,14 @@ jobs:
           #
           find src-tauri/gen/android/app/build/outputs/ \( -name "*.apk" -o -name "*.aab" \) -exec ls -lh {} \; || true
           find src-tauri/gen/android/app/build/outputs/ \( -name "*.apk" -o -name "*.aab" \) -exec mv {} bundle/android \; || true
+          # Gradle の出力名は app-*.apk / app-*.aab で、どのアプリか分からない。
+          # productName と version を前置して、PDF-Kozou(-Lite)_X.Y.Z_<ABI>-release.apk の形にする。
+          APP_NAME=$(jq -r '.productName' src-tauri/tauri.conf.json)
+          APP_VER=$(jq -r '.version' package.json)
+          for f in bundle/android/app-*; do
+            [ -e "$f" ] || continue
+            mv -v "$f" "bundle/android/${APP_NAME}_${APP_VER}_${f##*/app-}"
+          done
           #cp -vr src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk bundle/android/ 2>/dev/null || true
           #cp -vr src-tauri/gen/android/app/build/outputs/bundle/universalRelease/*.aab bundle/android/ 2>/dev/null || true
           #cp -vr src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk bundle/android/ || true
