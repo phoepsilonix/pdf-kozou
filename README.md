@@ -129,15 +129,15 @@ Linux,Windows版バイナリは、上記リンクからも入手できます。
 いずれは直したいですが使用しているユーザーの環境によるので、すぐには難しそうです。  
 7zip版のアーカイブのバイナリ(v1.4.8〜)が使用できる場合には、そちらもご検討ください。(`webkit2gtk-4.1`があれば、7-zip版アーカイブのバイナリも動作するかもしれません。Ubuntuランナーでビルドしているバイナリですが、Arch系でも動いています。)
 
-| プラットフォーム | ファイル                                                                       |
-| ---------------- | ------------------------------------------------------------------------------ |
-| Windows (x64)    | `PDF-Kozou_${version}_x64-setup.exe` `PDF-Kozou_${version}_x64_en-US.msi`      |
-| Linux (x64)      | `PDF-Kozou-${version}-1.x86_64.rpm` `PDF-Kozou_${version}_amd64.deb`           |
-|                  | `PDF-Kozou_${version}_amd64.AppImage` `PDF-Kozou_${version}_amd64-linux.7z`    |
-| Android          | `PDF-Kozou_${version}_.apk` `PDF-Kozou_${version}.aab`                         |
-|                  | `app-universal-release.apk` `app-universal-release.aab`                        |
-| MacBook(MacOS)   | `PDF-Kozou_${version}_universal.dmg` `PDF-Kozou_${version}_universal-macos.7z` |
-| iPhone(iOS)      | `PDF-Kozou_${version}_.ipa` `PDF-Kozou_${version}.app`                         |
+| プラットフォーム | ファイル                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| Windows (x64)    | `PDF-Kozou_${version}_x64-setup.exe` `PDF-Kozou_${version}_x64_en-US.msi`                 |
+| Linux (x64)      | `PDF-Kozou-${version}-1.x86_64.rpm` `PDF-Kozou_${version}_amd64.deb`                      |
+|                  | `PDF-Kozou_${version}_amd64.AppImage` `PDF-Kozou_${version}_amd64-linux.7z`               |
+| Android          | `PDF-Kozou_${version}_.apk` `PDF-Kozou_${version}.aab`                                    |
+|                  | `PDF-Kozou_${version}_universal-release.apk` `PDF-Kozou_${version}_universal-release.aab` |
+| MacBook(MacOS)   | `PDF-Kozou_${version}_universal.dmg` `PDF-Kozou_${version}_universal-macos.7z`            |
+| iPhone(iOS)      | `PDF-Kozou_${version}_.ipa` `PDF-Kozou_${version}.app`                                    |
 
 ### Microsoft Store(Windows)
 
