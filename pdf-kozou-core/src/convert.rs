@@ -15,6 +15,7 @@
 //     → フォントスキャンは行われない
 
 use crate::error::{CoreError, Result};
+use lopdf::{Document, Object, Stream, dictionary};
 use serde::{Deserialize, Serialize};
 
 const MUPDF_EXTENSIONS: &[&str] = &[
@@ -95,11 +96,10 @@ pub fn convert_to_pdf(req: &ConvertRequest) -> Result<ConvertResponse> {
         // clean=false のロスレス再シリアライズで、ページを再emitしないためソフトマスクを壊さない。
         //
         // ページサイズ fit / auto_orient:
-        // page_w_pt/page_h_pt が指定されているときは、svg2pdf::to_chunk で SVG を
-        // Form XObject 化し、目標サイズの台紙にアスペクト維持でフィット配置する。
-        // to_chunk は pdf-writer で組み立てるだけで MuPDF 再emit を通らないため、
-        // ソフトマスク（透過）は保持される。未指定（「元サイズ」）のときは従来どおり
-        // svg2pdf::to_pdf の自然サイズ出力をそのまま使う。
+        // page_w_pt/page_h_pt が指定されているときは、svg2pdf の出力ページを
+        // Form XObject にして、目標サイズの台紙にアスペクト維持でフィット配置する。
+        // lopdf で組み立てて MuPDF の再emit を通さないので、ソフトマスク（透過）は保持される。
+        // 未指定（「元サイズ」）のときは svg2pdf の出力をそのまま使う。
         let pw = req.page_w_pt.unwrap_or(0.0);
         let ph = req.page_h_pt.unwrap_or(0.0);
         if pw > 0.0 && ph > 0.0 {
@@ -278,11 +278,66 @@ fn svg_to_pdf(input: &str, output: &str) -> Result<()> {
     Ok(())
 }
 
+fn parse_err(e: lopdf::Error) -> CoreError {
+    CoreError::Parse(e.to_string())
+}
+
+/// svg2pdf が出力した 1 ページ (内容は 1 本のストリーム) を Form XObject に作り替え、
+/// `sheet` の大きさのページに行列 `cm` で配置する。内容のストリームは圧縮されたまま使う。
+fn place_page_on_sheet(doc: &mut Document, sheet: (f32, f32), cm: [f32; 6]) -> Result<()> {
+    let page_id = doc
+        .get_pages()
+        .into_values()
+        .next()
+        .ok_or_else(|| CoreError::Parse("svg2pdf output has no page".into()))?;
+    let page = doc.get_dictionary(page_id).map_err(parse_err)?;
+    let content_id = page
+        .get(b"Contents")
+        .and_then(Object::as_reference)
+        .map_err(parse_err)?;
+    let bbox = page.get(b"MediaBox").map_err(parse_err)?.clone();
+    let resources = page.get(b"Resources").map_err(parse_err)?.clone();
+    // 透過グループ (色空間と分離の指定) は Form にも引き継ぐ
+    let group = page.get(b"Group").ok().cloned();
+
+    let form = doc
+        .get_object_mut(content_id)
+        .and_then(Object::as_stream_mut)
+        .map_err(parse_err)?;
+    form.dict.set("Type", "XObject");
+    form.dict.set("Subtype", "Form");
+    form.dict.set("BBox", bbox);
+    form.dict.set("Resources", resources);
+    if let Some(group) = group {
+        form.dict.set("Group", group);
+    }
+
+    let [a, b, c, d, e, f] = cm;
+    let draw = format!("q {a} {b} {c} {d} {e} {f} cm /S1 Do Q");
+    let draw_id = doc.add_object(Stream::new(dictionary! {}, draw.into_bytes()));
+
+    let page = doc
+        .get_object_mut(page_id)
+        .and_then(Object::as_dict_mut)
+        .map_err(parse_err)?;
+    let (w, h) = sheet;
+    page.set(
+        "MediaBox",
+        vec![0.into(), 0.into(), Object::from(w), Object::from(h)],
+    );
+    page.set(
+        "Resources",
+        dictionary! { "XObject" => dictionary! { "S1" => content_id } },
+    );
+    page.set("Contents", draw_id);
+    Ok(())
+}
+
 /// SVG を指定ページサイズ(pt)の台紙に、アスペクト維持でフィット配置した PDF を生成する。
 ///
-/// svg2pdf::to_chunk で SVG を Form XObject（1×1 ポイントの単位）に変換し、pdf-writer で
-/// 目標サイズのページに content transform で配置する。to_pdf と異なり MuPDF も介さず
-/// pdf-writer のみで組み立てるため、svg2pdf が生成するソフトマスク（透過）を壊さない。
+/// svg2pdf の出力ページを Form XObject にして、目標サイズのページに配置する (MuPDF は介さない)。
+/// ページの内容を直接 cm で拡大すると、パターン（グラデーションなど）の座標がずれるので、
+/// Form に入れてから配置する。
 ///
 /// auto_orient=true のときは SVG の縦横比に合わせて台紙の向き（縦/横）を選ぶ。
 /// SVG サイズが取得できない等の場合は自然サイズ（svg_to_pdf）にフォールバックする。
@@ -293,9 +348,6 @@ fn svg_to_pdf_sized(
     page_h_pt: f32,
     auto_orient: bool,
 ) -> Result<()> {
-    use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref};
-    use std::collections::HashMap;
-
     let svg = std::fs::read_to_string(input)?;
     let mut options = svg2pdf::usvg::Options::default();
     options.fontdb_mut().load_system_fonts();
@@ -324,53 +376,65 @@ fn svg_to_pdf_sized(
 
     // アスペクト維持フィット（レターボックス・中央寄せ）。
     let scale = (tw / svg_w).min(th / svg_h);
-    let draw_w = svg_w * scale;
-    let draw_h = svg_h * scale;
-    let off_x = (tw - draw_w) / 2.0;
-    let off_y = (th - draw_h) / 2.0;
+    let off_x = (tw - svg_w * scale) / 2.0;
+    let off_y = (th - svg_h * scale) / 2.0;
 
-    // SVG を独立 chunk（XObject）へ変換。XObject は 1×1 ポイントの単位。
-    let (svg_chunk, svg_ref) = svg2pdf::to_chunk(&tree, svg2pdf::ConversionOptions::default())
-        .map_err(|e| CoreError::Internal(format!("svg2pdf failed: {e}")))?;
+    let pdf = svg2pdf::to_pdf(
+        &tree,
+        svg2pdf::ConversionOptions::default(),
+        svg2pdf::PageOptions::default(),
+    )
+    .map_err(|e| CoreError::Internal(format!("svg2pdf failed: {e}")))?;
+    let mut doc = Document::load_mem(&pdf).map_err(parse_err)?;
 
-    // 本体側の ID を採番。
-    let mut alloc = Ref::new(1);
-    let catalog_id = alloc.bump();
-    let page_tree_id = alloc.bump();
-    let page_id = alloc.bump();
-    let content_id = alloc.bump();
-    let svg_name = Name(b"S1");
-
-    // chunk を本体の採番空間へ振り直し、root XObject の参照も更新。
-    let mut map: HashMap<Ref, Ref> = HashMap::new();
-    let svg_chunk = svg_chunk.renumber(|old| *map.entry(old).or_insert_with(|| alloc.bump()));
-    let svg_id = *map
-        .get(&svg_ref)
-        .ok_or_else(|| CoreError::Parse("svg root ref not remapped".into()))?;
-
-    let mut pdf = Pdf::new();
-    pdf.catalog(catalog_id).pages(page_tree_id);
-    pdf.pages(page_tree_id).kids([page_id]).count(1);
-
-    let mut page = pdf.page(page_id);
-    page.media_box(Rect::new(0.0, 0.0, tw, th));
-    page.parent(page_tree_id);
-    page.contents(content_id);
-    let mut resources = page.resources();
-    resources.x_objects().pair(svg_name, svg_id);
-    resources.finish();
-    page.finish();
-
-    // 単位正方形を draw_w×draw_h に拡大し (off_x,off_y) へ配置。
-    let mut content = Content::new();
-    content
-        .transform([draw_w, 0.0, 0.0, draw_h, off_x, off_y])
-        .x_object(svg_name);
-    pdf.stream(content_id, &content.finish());
-
-    // SVG の chunk を本体に取り込む。
-    pdf.extend(&svg_chunk);
-
-    std::fs::write(output, pdf.finish())?;
+    place_page_on_sheet(&mut doc, (tw, th), [scale, 0.0, 0.0, scale, off_x, off_y])?;
+    doc.save(output)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod svg_sheet_tests {
+    use super::*;
+
+    /// 台紙への配置では、グラデーションを含むページの内容が Form XObject に入る
+    #[test]
+    fn sized_svg_is_placed_as_form_xobject() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("in.svg");
+        let output = dir.path().join("out.pdf");
+        std::fs::write(
+            &input,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+<linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+<rect width="100" height="50" fill="url(#g)" fill-opacity="0.5"/></svg>"##,
+        )
+        .unwrap();
+        svg_to_pdf_sized(
+            input.to_str().unwrap(),
+            output.to_str().unwrap(),
+            200.0,
+            200.0,
+            false,
+        )
+        .unwrap();
+
+        let doc = Document::load(&output).unwrap();
+        let page_id = doc.get_pages()[&1];
+        let page = doc.get_dictionary(page_id).unwrap();
+        let mb = page.get(b"MediaBox").unwrap().as_array().unwrap();
+        assert_eq!(mb[2].as_float().unwrap(), 200.0);
+        let resources = page.get(b"Resources").unwrap().as_dict().unwrap();
+        let xobjects = resources.get(b"XObject").unwrap().as_dict().unwrap();
+        let id = xobjects.get(b"S1").unwrap().as_reference().unwrap();
+        let form = doc.get_object(id).unwrap().as_stream().unwrap();
+        assert_eq!(
+            form.dict.get(b"Subtype").unwrap().as_name().unwrap(),
+            b"Form"
+        );
+        assert!(form.dict.has(b"Resources") && form.dict.has(b"Group"));
+        assert_eq!(
+            doc.get_page_content(page_id).trim_ascii(),
+            b"q 2 0 0 2 0 50 cm /S1 Do Q"
+        );
+    }
 }

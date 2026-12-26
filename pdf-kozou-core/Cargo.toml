@@ -63,8 +63,6 @@ tempfile   = { workspace = true }
 
 # SVG → PDF 変換（svg2pdf）。usvg は svg2pdf::usvg を使うため別途依存は不要。
 svg2pdf    = { workspace = true }
-# svg2pdf::to_chunk で SVG を XObject 化し目標ページサイズに配置するために使用。
-pdf-writer = { workspace = true }
 
 # hayro 描画 + システムフォント探索 (feature "hayro" のときだけ)
 hayro  = { version = "0.10", optional = true }

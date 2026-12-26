@@ -4132,7 +4132,6 @@ dependencies = [
  "mozjpeg-rs",
  "mupdf",
  "mupdf-sys",
- "pdf-writer",
  "serde",
  "serde_json",
  "subsetter",
