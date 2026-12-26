@@ -24,9 +24,9 @@ cc = "1"   # iOS: フォルダ選択ピッカー(Objective-C)のコンパイル�
 # サイドカー(別プロセス起動)を廃止し、ライブラリとして直接リンクする。
 # Android/iOS は外部プロセスの起動ができないため、これが唯一の構成。
 pdf-kozou-core       = { path = "../pdf-kozou-core", features = ["hayro"] }
-tauri                = { version = "~2", features = ["protocol-asset"] }
-tauri-plugin-fs      = "~2.7"
-tauri-plugin-dialog  = "~2.8"
+tauri                = { version = "~2.13", features = ["protocol-asset"] }
+tauri-plugin-fs      = "~2.8"
+tauri-plugin-dialog  = "~2.9"
 tauri-plugin-opener  = "~2.7"
 tauri-plugin-process = "~2.4"
 tauri-plugin-shell   = "~2.6"
@@ -45,7 +45,7 @@ tracing    = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # OS 標準の既知フォルダパス取得 (Linux=XDG, macOS=NSFileManager, Windows=SHGetKnownFolderPath)
-dirs = "6"
+dirs = "7"
 which = "8"
 
 # モバイルのファイルピッカーが返す content:// / file:// URL から
@@ -71,17 +71,17 @@ tauri-plugin-single-instance = "2"
 
 # ── Linux デスクトップのみ ─────────────────────────────────────────────────────
 [target.'cfg(target_os = "linux")'.dependencies]
-rfd     = { version = "0.17", default-features = false, features = ["gtk3"] }
+rfd     = { version = "0.18", default-features = false, features = ["gtk3"] }
 # arboard はコードからは直接使っていない。Wayland のクリップボードを使えるようにするため
 # wayland-data-control feature を有効にする目的の指定 (feature 統一)。削除しないこと。
 # cargo の unused_dependencies 警告は、この意図的な指定に対するもの。
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
-x11rb   = { version = "0.13", features = ["allow-unsafe-code", "randr"] }
+x11rb   = { version = "0.14", features = ["allow-unsafe-code", "randr"] }
 wayland-client        = "0.31"
 wayland-protocols     = { version = "0.32", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3",  features = ["client"] }
 
 # ── Windows / macOS ───────────────────────────────────────────────────────────
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
-rfd     = { version = "0.17" }
+rfd     = { version = "0.18" }
 arboard = { version = "3" }

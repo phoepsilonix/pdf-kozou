@@ -70,10 +70,10 @@ hayro  = { version = "0.10", optional = true }
 hayro-svg = { version = "0.10", optional = true, default-features = false }
 fontdb = { version = "0.24", optional = true }
 # JPEG の可逆最適化 (feature "jpeg-optimize")
-libjpeg-turbo-rs = { version = "0.9", optional = true }
+libjpeg-turbo-rs = { version = "0.10", optional = true }
 
 # JPEG エンコーダ (feature "mozjpeg")。fast-yuv / imgref は使わないので既定 feature は切る
-mozjpeg-rs = { version = "0.9", optional = true, default-features = false }
+mozjpeg-rs = { version = "0.10", optional = true, default-features = false }
 
 # CLI 引数
 clap = { version = "4", features = ["derive"] }
@@ -107,4 +107,4 @@ cc = "1"
 
 [dev-dependencies]
 # font_subset_lopdf のテストで、サブセット化したフォントのグリフ (アウトライン・送り幅) を読む
-ttf-parser = "0.21"
+ttf-parser = "0.25"
