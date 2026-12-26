@@ -1304,7 +1304,7 @@ fn num_of(doc: &lopdf::Document, o: &lopdf::Object) -> Option<f32> {
     use lopdf::Object;
     match o {
         Object::Integer(i) => Some(*i as f32),
-        Object::Real(r) => Some(*r),
+        Object::Real(r) => Some(*r as f32),
         Object::Reference(id) => doc.get_object(*id).ok().and_then(|o| num_of(doc, o)),
         _ => None,
     }

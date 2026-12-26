@@ -1994,7 +1994,7 @@ fn rewrite_show(op: &Operation, remove: &BTreeMap<usize, (f64, u8)>) -> Option<O
         .into_iter()
         .map(|o| match o {
             Out::Str(b, f) => Object::String(b, f),
-            Out::Adj(n) => Object::Real(n as f32),
+            Out::Adj(n) => Object::from(n as f32),
         })
         .collect();
     Some(Operation::new("TJ", vec![Object::Array(arr)]))

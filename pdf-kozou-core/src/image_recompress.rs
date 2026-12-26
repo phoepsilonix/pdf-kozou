@@ -130,7 +130,7 @@ impl Matrix {
 fn obj_to_f64(o: &Object) -> f64 {
     match o {
         Object::Integer(i) => *i as f64,
-        Object::Real(r) => *r as f64,
+        Object::Real(r) => *r,
         _ => 0.0,
     }
 }

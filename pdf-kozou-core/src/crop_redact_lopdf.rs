@@ -136,7 +136,7 @@ pub(crate) fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
 pub(crate) fn num(o: &Object) -> Option<f64> {
     match o {
         Object::Integer(i) => Some(*i as f64),
-        Object::Real(r) => Some(f64::from(*r)),
+        Object::Real(r) => Some(*r),
         _ => None,
     }
 }
@@ -1002,7 +1002,7 @@ impl<'a> Walker<'a> {
                                     let n = (-adv * 1000.0 / step) as f32;
                                     out.push(Operation::new(
                                         "TJ",
-                                        vec![Object::Array(vec![Object::Real(n)])],
+                                        vec![Object::Array(vec![Object::from(n)])],
                                     ));
                                 }
                             } else {

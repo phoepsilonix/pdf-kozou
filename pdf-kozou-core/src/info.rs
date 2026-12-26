@@ -270,7 +270,7 @@ fn lp_dict<'a>(doc: &'a Document, obj: &'a Object) -> Option<&'a Dictionary> {
 pub(crate) fn lp_num(doc: &Document, obj: &Object) -> Option<f64> {
     match lp_resolve(doc, obj)? {
         Object::Integer(n) => Some(*n as f64),
-        Object::Real(f) => Some(*f as f64),
+        Object::Real(f) => Some(*f),
         _ => None,
     }
 }

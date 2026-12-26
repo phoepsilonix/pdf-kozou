@@ -207,7 +207,7 @@ impl Rect {
 fn obj_to_f64(o: &Object) -> f64 {
     match o {
         Object::Integer(i) => *i as f64,
-        Object::Real(r) => *r as f64,
+        Object::Real(r) => *r,
         _ => 0.0,
     }
 }
@@ -1100,12 +1100,12 @@ fn rewrite_stream(
             new_ops.push(Operation::new(
                 "cm",
                 vec![
-                    Object::Real(s.a as f32),
-                    Object::Real(s.b as f32),
-                    Object::Real(s.c as f32),
-                    Object::Real(s.d as f32),
-                    Object::Real(s.e as f32),
-                    Object::Real(s.f as f32),
+                    Object::from(s.a as f32),
+                    Object::from(s.b as f32),
+                    Object::from(s.c as f32),
+                    Object::from(s.d as f32),
+                    Object::from(s.e as f32),
+                    Object::from(s.f as f32),
                 ],
             ));
             new_ops.push(op.clone());

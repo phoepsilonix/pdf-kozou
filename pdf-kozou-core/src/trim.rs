@@ -384,10 +384,10 @@ fn lp_rotate(doc: &lopdf::Document, page_id: lopdf::ObjectId) -> i32 {
 fn rect_obj(r: Rect4) -> lopdf::Object {
     use lopdf::Object;
     Object::Array(vec![
-        Object::Real(r.0),
-        Object::Real(r.1),
-        Object::Real(r.2),
-        Object::Real(r.3),
+        Object::from(r.0),
+        Object::from(r.1),
+        Object::from(r.2),
+        Object::from(r.3),
     ])
 }
 

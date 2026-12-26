@@ -112,7 +112,7 @@ fn page_to_xobject(doc: &mut Document, pid: ObjectId) -> Result<(ObjectId, [f32;
     dict.set("Subtype", "Form");
     dict.set(
         "BBox",
-        Object::Array(bbox.iter().map(|&v| Object::Real(v)).collect()),
+        Object::Array(bbox.iter().map(|&v| Object::from(v)).collect()),
     );
     dict.set("Resources", resources);
     let id = doc.add_object(Object::Stream(Stream::new(dict, content)));
@@ -310,8 +310,8 @@ pub(crate) fn compose_with_lopdf(req: &ComposeImpositionPdfRequest) -> Result<()
             Object::Array(vec![
                 Object::Real(0.0),
                 Object::Real(0.0),
-                Object::Real(tw),
-                Object::Real(th),
+                Object::from(tw),
+                Object::from(th),
             ]),
         );
         page.set("Resources", Object::Dictionary(res));

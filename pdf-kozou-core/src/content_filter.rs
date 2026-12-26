@@ -201,7 +201,7 @@ pub struct ClipSite {
 
 /// クリップのパスを、`m l c h` の命令列にする
 fn clip_path_ops(segs: &ClipPathSegs) -> Vec<Operation> {
-    let n = |b: u64| Object::Real(f64::from_bits(b) as f32);
+    let n = |b: u64| Object::from(f64::from_bits(b) as f32);
     let mut out = Vec::with_capacity(segs.len());
     for (op, v) in segs {
         match *op {
@@ -1071,10 +1071,10 @@ pub(crate) fn reencode_with(bytes: &[u8], sanitize: bool) -> Result<(Vec<u8>, us
 }
 
 /// operand (配列・辞書の中を含む) に、有限でない実数 (f32 に収まらない値) があるか。
-/// lopdf の実数は f32 なので、極端に大きな数は inf になり、書き出すと壊れる。
+/// lopdf の実数は f64 だが、描画側や本クレートの計算は f32 を使うので、f32 で inf になる数は壊れた値とみなす。
 fn has_non_finite(o: &Object) -> bool {
     match o {
-        Object::Real(r) => !r.is_finite(),
+        Object::Real(r) => !(*r as f32).is_finite(),
         Object::Array(a) => a.iter().any(has_non_finite),
         Object::Dictionary(d) => d.iter().any(|(_, v)| has_non_finite(v)),
         _ => false,
@@ -1088,7 +1088,7 @@ fn is_clip_render_mode(op: &Operation) -> bool {
     }
     let v = match op.operands.first() {
         Some(Object::Integer(i)) => *i as f64,
-        Some(Object::Real(r)) => *r as f64,
+        Some(Object::Real(r)) => *r,
         _ => return false,
     };
     (4.0..=7.0).contains(&v)
@@ -1097,7 +1097,7 @@ fn is_clip_render_mode(op: &Operation) -> bool {
 /// インライン画像を含まない部分を加工する
 /// 四角形 (`[x, y; 4 点]`) の一覧のパス (`m l l l h` を四角形の数だけ)
 fn quads_path_ops(quads: &[[f64; 8]]) -> Vec<Operation> {
-    let n = |v: f64| Object::Real(v as f32);
+    let n = |v: f64| Object::from(v as f32);
     let mut out = Vec::with_capacity(quads.len() * 5);
     for q in quads {
         out.push(Operation::new("m", vec![n(q[0]), n(q[1])]));
@@ -1174,7 +1174,7 @@ fn transform_chunk(
                         ops.push(Operation::new(
                             "re",
                             [-1e7, -1e7, 2e7, 2e7]
-                                .map(|v| Object::Real(v as f32))
+                                .map(|v| Object::from(v as f32))
                                 .to_vec(),
                         ));
                         ops.extend(quads_path_ops(&clip));

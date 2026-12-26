@@ -59,7 +59,7 @@ fn repaired(doc: &Document, pat: &Dictionary) -> Option<Dictionary> {
     };
     let color = constant_color(doc, shading)?;
 
-    let real = |v: f32| Object::Real(v);
+    let real = |v: f32| Object::from(v);
     let mut func = Dictionary::new();
     func.set("FunctionType", Object::Integer(2));
     func.set("Domain", Object::Array(vec![real(0.0), real(1.0)]));
@@ -204,7 +204,7 @@ mod tests {
     use super::*;
 
     fn r(v: f32) -> Object {
-        Object::Real(v)
+        Object::from(v)
     }
     fn arr(v: Vec<Object>) -> Object {
         Object::Array(v)

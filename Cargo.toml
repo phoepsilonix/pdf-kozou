@@ -17,7 +17,7 @@ image      = { version = "0.25", features = ["jpeg", "png", "bmp", "gif", "tiff"
 uuid       = { version = "1", features = ["v4", "fast-rng"] }
 tempfile   = "3"
 tracing    = "0.1"
-lopdf      = "0.47"
+lopdf      = "0.48"
 flate2     = "1"
 # SVG 入力を正しい PDF（ソフトマスク・不透明度保持）に変換するため。
 # MuPDF の SVG リーダは画像 luminance マスクを解釈できず透明部分が黒くなる。
