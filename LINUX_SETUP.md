@@ -1,24 +1,15 @@
-# PDF小僧 — バイナリ同梱 & Linux 動作要件
+# PDF小僧 — Linux 動作要件
 
 ## オフライン動作について
 
-PDF小僧はインターネット接続なしで完全動作します。  
-以下のツールをアプリに同梱します。
+PDF小僧はインターネット接続なしで動作します。PDF の処理は組み込みのエンジンで行い、
+外部プログラムがなくても全機能を使えます。
 
-| ツール                      | バージョン   | ライセンス | 用途                                 |
-| --------------------------- | ------------ | ---------- | ------------------------------------ |
-| Ghostscript                 | 10.x         | AGPL v3\*  | 変換・圧縮・透かし・ページ番号       |
-| qpdf                        | 11.x         | Apache 2.0 | 事前最適化・分割・結合・回転・暗号化 |
-| pdftoppm                    | Poppler 24.x | GPL v2     | ページラスタライズ (プレビュー)      |
-| pdftotext                   | Poppler 24.x | GPL v2     | テキスト抽出                         |
-| pdftohtml                   | Poppler 24.x | GPL v2     | HTML変換                             |
-| pdftocairo                  | Poppler 24.x | GPL v2     | SVG変換                              |
-| Tesseract                   | 5.x          | Apache 2.0 | OCR                                  |
-| tessdata (eng/jpn/jpn_vert) | —            | Apache 2.0 | OCR言語データ                        |
-
-> **Ghostscript 商用利用について:**  
-> AGPL v3 の Ghostscript を商用製品に同梱する場合、  
-> [Artifex 商用ライセンス](https://www.artifex.com/licensing/) の取得を検討してください。
+> **Ghostscript について:**  
+> 本アプリには含まれず、必須でもありません。デスクトップ版の「圧縮」で、別途インストールされた Ghostscript が
+> 見つかったときに、標準エンジンの代わりとしてユーザーが選べる外部プロセス連携です。  
+> Ghostscript は AGPL v3 です。同梱・配布する場合は、Ghostscript 側のライセンス条件
+> ([Artifex 商用ライセンス](https://www.artifex.com/licensing/) など) に従ってください。
 
 ---
 
@@ -92,19 +83,6 @@ DISPLAY=:0
 
 ## 初期セットアップ
 
-### バイナリのダウンロード
-
-```bash
-# Linux x86_64
-./build-scripts/download-binaries.sh
-
-# Windows (Git Bash)
-./build-scripts/download-binaries.sh x86_64-pc-windows-msvc
-
-# 特定ターゲットを指定
-./build-scripts/download-binaries.sh aarch64-unknown-linux-gnu
-```
-
 ### 開発サーバー起動
 
 ```bash
@@ -117,28 +95,3 @@ pnpm run tauri dev
 ```bash
 pnpm run tauri build
 ```
-
----
-
-## PDF 事前最適化について
-
-すべての PDF 処理の前に以下の qpdf 処理を自動実行します:
-
-```
-qpdf --optimize-images \
-     --object-streams=generate \
-     --compress-streams=y \
-     --decode-level=generalized \
-     --linearize \
-     input.pdf  optimized_tmp.pdf
-```
-
-**効果:**
-
-- 重複オブジェクトをストリームに統合 → ファイルサイズ削減
-- 画像の最適化 → 不要な高解像度データを削減
-- クロスリファレンスを最新形式に更新 → 後続処理が高速・安定
-- Linearize → Fast Web View 対応
-
-処理後の一時ファイルは OS の temp ディレクトリに生成され、
-処理完了後に自動削除されます。

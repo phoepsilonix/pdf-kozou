@@ -834,7 +834,7 @@
     "license_usage_ui": "User interface",
     "notices_heading": "📄 Copyright Notices",
     "notices_intro": "The libraries used by PDF Kozou include data such as fonts. Their copyright notices, and the licenses of all dependencies, are shown here.",
-    "notices_gs_note": "Ghostscript (AGPL v3) is not included in this application. A separately installed copy is run as a separate process, so no notice is shown here. Its own license applies.",
+    "notices_gs_note": "Ghostscript (AGPL v3) is not included in this application. A separately installed copy is run as a separate process only when the user chooses it for desktop compression (it is optional), so no notice is shown here. Its own license applies.",
     "notices_all_show": "Show licenses of all dependencies",
     "notices_all_hide": "Hide licenses of all dependencies",
     "notices_all_loading": "Loading…",
