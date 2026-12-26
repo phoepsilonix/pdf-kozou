@@ -431,7 +431,7 @@ jobs:
       - name: Clear corrupted mupdf-rs git cache
         run: |
           if (Test-Path "C:\Users\runneradmin\.cargo\git\checkouts\mupdf-rs-*") {
-              Remove-Item -Recress -Force "C:\Users\runneradmin\.cargo\git\checkouts\mupdf-rs-*"
+              Remove-Item -Recurse -Force "C:\Users\runneradmin\.cargo\git\checkouts\mupdf-rs-*"
           }
         shell: powershell
         continue-on-error: true # ディレクトリが存在しない場合のエラーを無視
