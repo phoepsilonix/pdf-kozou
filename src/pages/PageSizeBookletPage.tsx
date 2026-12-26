@@ -122,24 +122,21 @@ export default function PageSizeBookletPage({ filePath, pdfInfo, batchFiles }: P
   );
 
   const {
-    pageSizeId,
-    pageOrientation,
+    bookletSizeId,
+    bookletOrientation,
     impositionMode,
-    setPageSize,
+    setBookletSize,
     setImpositionMode,
-    setOrientation,
+    setBookletOrientation,
   } = usePdfStore();
 
   const [mode, setMode] = useState<ImpositionMode>(impositionMode);
-  // 「画像に合わせる」(image) はページごとにサイズが異なり、固定シートサイズが前提の
-  // このページでは扱えないため、その場合は既定値(A4)にフォールバックする。
-  const [sizeId, setSizeId] = useState<Exclude<PageSizeId, "image">>(
-    pageSizeId === "image" ? "A4" : pageSizeId,
-  );
-  const [orient, setOrient] = useState<Orient>(pageOrientation);
+  // 用紙サイズと向きは、画像追加時のページサイズ(pageSizeId)とは別に保存する。
+  const [sizeId, setSizeId] = useState<Exclude<PageSizeId, "image">>(bookletSizeId);
+  const [orient, setOrient] = useState<Orient>(bookletOrientation);
   // カスタムサイズ(mm)。幅・高さの大小は問わず、内部で「縦向き基準(短辺×長辺)」に
   // 正規化する(向きボタン・自動向き判定が定型サイズと同じ規則で動くように)。
-  // プリセットのサイズはストアと共有するが、カスタムはこの画面のローカル状態のみ。
+  // プリセットのサイズはストアに保存するが、カスタムはこの画面のローカル状態のみ。
   const [isCustom, setIsCustom] = useState(false);
   const [customWmm, setCustomWmm] = useState(210);
   const [customHmm, setCustomHmm] = useState(297);
@@ -277,18 +274,19 @@ export default function PageSizeBookletPage({ filePath, pdfInfo, batchFiles }: P
     setImpositionMode(m);
     // booklet / booklet-rtl / 2up は横向き、1up / 4up は縦向きがデフォルト
     const isWide = m === "2up" || m === "booklet" || m === "booklet-rtl";
-    setOrient((prev) => (prev === "auto" ? "auto" : isWide ? "landscape" : "portrait"));
-    setOrientation(pageOrientation === "auto" ? "auto" : isWide ? "landscape" : "portrait");
+    const next: Orient = orient === "auto" ? "auto" : isWide ? "landscape" : "portrait";
+    setOrient(next);
+    setBookletOrientation(next);
   };
   const onPageSizeChange = (id: Exclude<PageSizeId, "image">) => {
     setIsCustom(false);
     setSizeId(id);
-    setPageSize(id, orient);
+    setBookletSize(id);
   };
 
   const onOrientChange = (o: Orient) => {
     setOrient(o);
-    setOrientation(o);
+    setBookletOrientation(o);
   };
 
   const layout = useMemo(() => calcComposeLayout(mode, totalPages), [mode, totalPages]);

@@ -131,7 +131,12 @@ interface PdfStore {
     orientation: import("../lib/pageSize").PageOrientation,
   ) => void;
   setImpositionMode: (mode: ImpositionMode) => void;
-  setOrientation: (orientation: import("../lib/pageSize").PageOrientation) => void;
+
+  // --- サイズ変更・製本の用紙設定（上の画像用ページサイズとは別に保存する）---
+  bookletSizeId: Exclude<import("../lib/pageSize").PageSizeId, "image">;
+  bookletOrientation: import("../lib/pageSize").PageOrientation;
+  setBookletSize: (id: Exclude<import("../lib/pageSize").PageSizeId, "image">) => void;
+  setBookletOrientation: (orientation: import("../lib/pageSize").PageOrientation) => void;
   /// 特定ファイルのページ数を更新（レイアウト変更後に呼ぶ）
   updatePageCount: (path: string, pageCount: number) => void;
 
@@ -285,6 +290,8 @@ export const usePdfStore = create<PdfStore>()(
       pageSizeId: "A4",
       pageOrientation: "auto",
       impositionMode: "1up",
+      bookletSizeId: "A4",
+      bookletOrientation: "auto",
       setPageSize: (id, orientation) => {
         set((_state) => {
           return {
@@ -294,7 +301,8 @@ export const usePdfStore = create<PdfStore>()(
         });
       },
       setImpositionMode: (mode) => set({ impositionMode: mode }),
-      setOrientation: (orientation) => set({ pageOrientation: orientation }),
+      setBookletSize: (id) => set({ bookletSizeId: id }),
+      setBookletOrientation: (orientation) => set({ bookletOrientation: orientation }),
 
       updatePageCount: (path, pageCount) =>
         set((s) => ({
@@ -344,6 +352,8 @@ export const usePdfStore = create<PdfStore>()(
         pageSizeId: state.pageSizeId,
         pageOrientation: state.pageOrientation,
         impositionMode: state.impositionMode,
+        bookletSizeId: state.bookletSizeId,
+        bookletOrientation: state.bookletOrientation,
         previewEnabled: state.previewEnabled,
         layoutModeOverride: state.layoutModeOverride,
         floatingMenuNarrow: state.floatingMenuNarrow,
