@@ -12,8 +12,8 @@
 PDF小僧は [MuPDF](https://mupdf.com/) を処理エンジンとする PDF ユーティリティです。
 分割、結合、回転、トリミング、圧縮、画像変換、簡易ビューワーなどの機能を備えています。
 
-PDF小僧は、インストール後すぐに PDF の分割・結合・トリミング・回転・圧縮・画像変換などが可能です。  
-さらに、より高度な画質調整やクリーンアップを求めるプロユーザー向けに、外部エンジン（Ghostscript）との連携オプションも提供しています。
+PDF小僧は、インストール後すぐに PDF の分割・結合・並べ替え・トリミング・回転・圧縮・サイズ変更・製本・画像変換などが可能です。  
+さらに圧縮時に、より高度な画質調整やクリーンアップを求めるプロユーザー向けに、外部エンジン（Ghostscript）との連携オプションも提供しています。
 
 The app is a fully functional PDF tool out-of-the-box using the built-in MuPDF engine.  
 Ghostscript is strictly an optional enhancement for advanced users.  
@@ -33,18 +33,6 @@ GhostScriptがセットアップされているシステムの場合、パスな
 Windowsの方は、[GhostScript for Windows版](https://ghostscript.com/releases/gsdnld.html)のセットアップをご検討ください。  
 管理者権限でのインストールが難しい場合、ユーザー権限でPortable版をインストールすることもご検討ください。  
 [Ghostscript Portable](https://portableapps.com/apps/utilities/ghostscript_portable)
-
-v1.4.5以降  
-インストール後、ユーザー環境変数のPATHに`gswin64c`がある場所のPATHを設定するか、あるいは環境変数`PDF_KOZOU_GS_HOME`または`GHOSTSCRIPTHOME`にGhostScriptをインストールしたフォルダ(gswin64cがある一つ上のフォルダ)のPATHを設定してみてください。
-
-v1.4.6以降
-PDF小僧が使用するGhostScriptをユーザーが明示的に指定できるようにしました。  
-GhostScriptがインストールされているフォルダを指定するなどで、GhostScriptを認識させることができます。  
-複数バージョン混在の環境でも、ユーザーが明示的に指定したものを優先して用いる形になります。  
-About画面から設定できます。「フォルダから検索」を押して、GhostScriptのあるフォルダを選び、「確認して保存」を押してみてください。
-
-試験的機能
-[隠しテキスト検出](hidden-text-spec.md)
 
 ### 環境変数の設定例
 
@@ -77,14 +65,9 @@ Downloadsフォルダの下に展開してインストールした例。user_nam
 [Environment]::SetEnvironmentVariable("PDF_KOZOU_GS_HOME", $null, "User")
 ```
 
-### 備考
+## 試験的機能
 
-トリミング、CropBoxをもちいられたPDFのファイルサイズ削減、圧縮は、そこまで有能ではありません。(〜v1.8.1まで)  
-そういうタイプのファイルはGhostScript連携の圧縮を試してみてください。  
-v1.8.2から、圧縮オプションにCropbox領域外にapply_redactionsを利用する設定を加えました。  
-(GhostScriptのほうが綺麗に圧縮できるとは思います。安全のため標準でトリミング領域の上下左右20ptを残しています。境界にある部品が消える可能性があるためです。この数値はユーザーが指定できます。)  
-v1.8.4より、画像のダウンサンプリングを追加しました。必要解像度より15%以上大きいJpeg画像や無圧縮タイプの画像を再圧縮します。  
-おすすめの圧縮方法はGhostScriptで圧縮後、MuPDFとの連携圧縮でオブジェクトストリームの圧縮のみオンにする流れです。
+[隠しテキスト検出](hidden-text-spec.md)
 
 ---
 
@@ -110,7 +93,7 @@ v1.8.4より、画像のダウンサンプリングを追加しました。必�
 [コマンドライン詳細](cli-reference.md)
 
 v1.8.0からサイドカー構成廃止。
-pdf-kozou-coreコマンドラインはv1.7.20以前のパッケージから取得または自力でビルドをしてください。
+pdf-kozou-coreコマンドラインは自力でビルドをしてください。
 
 ---
 
@@ -171,7 +154,7 @@ GhostScriptは呼び出せないので、圧縮でのGS連携機能は取り除�
 
 - **pdf-kozou-core** — CLI ツール兼ライブラリ。MuPDF の Rust バインディングで PDF を処理します。
 - **src** — TauriとCLIを繋ぐ部分。
-- **src-tauri** — Tauri v2 製のデスクトップ GUI。pdf-kozou-core を sidecar として呼び出します。
+- **src-tauri** — Tauri v2 製のデスクトップ GUI。
 
 ```
 pdf-kozou/
